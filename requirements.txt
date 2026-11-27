@@ -1,0 +1,24 @@
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+asyncpg==0.30.0
+redis==5.2.1
+pydantic==2.10.4
+pydantic-settings==2.7.0
+httpx==0.28.1
+prometheus-client==0.21.1
+opentelemetry-api==1.29.0
+opentelemetry-sdk==1.29.0
+opentelemetry-exporter-otlp-proto-grpc==1.29.0
+opentelemetry-instrumentation-fastapi==0.50b0
+opentelemetry-instrumentation-asyncpg==0.50b0
+opentelemetry-instrumentation-redis==0.50b0
+opentelemetry-instrumentation-httpx==0.50b0
+pytest==8.3.4
+pytest-asyncio==0.25.0
+minio==7.2.10
+python-multipart==0.0.20
+PyJWT==2.10.1
+# Embedding service: sentence-transformer model run with ONNX (no PyTorch). numpy/onnxruntime pinned for python 3.12.
+fastembed==0.4.2
+onnxruntime==1.19.2
+numpy==2.1.3

@@ -1,0 +1,344 @@
+# =====================================================================
+#  Voice Agent - local stack (every Google Cloud part has a local twin)
+#
+#  Infra:    postgres + pgvector, redis (streams = "Pub/Sub", sorted set =
+#            "Cloud Tasks"), object-storage ("Cloud Storage", S3 API), jaeger, prometheus,
+#            alertmanager, grafana
+#  Services: api, outbox-relay, call-dispatcher, call-lifecycle,
+#            usage-metering, billing, notification, audit-writer,
+#            event-telemetry, workflow-engine, task-queue, scheduler,
+#            commerce-mock, voice-simulator
+#
+#  Every python worker serves /health/live + /health/ready on port 8080
+#  (inside the container) and Prometheus metrics on METRICS_PORT.
+# =====================================================================
+
+x-python-service: &python-service
+  build: .
+  env_file: .env
+  environment: &common-env
+    DATABASE_URL: postgresql://voice:voice@postgres:5432/voice_agent
+    REDIS_URL: redis://redis:6379/0
+    OTEL_EXPORTER_ENDPOINT: http://jaeger:4317
+    API_BASE_URL: http://api:8010
+    SIMULATOR_URL: http://voice-simulator:8100
+    CALL_DISPATCHER_URL: http://call-dispatcher:8080
+    BILLING_URL: http://billing:8080
+    COMMERCE_BASE_URL: http://commerce-mock:8130
+    STORAGE_PROVIDER: minio
+    MINIO_ENDPOINT: object-storage:8333
+    HTTP_PORT: "8080"
+    # real provider adapters, each pointed at a local official mock / twin
+    PAYMENT_PROVIDER: stripe
+    STRIPE_API_BASE: http://stripe-mock:12111
+    NOTIFICATION_PROVIDER: smtp
+    SMTP_HOST: mailpit
+    SMTP_PORT: "1025"
+    SMS_PROVIDER: twilio
+    TWILIO_API_BASE: http://sms-gateway-mock:8150
+    EMBEDDING_PROVIDER: openai
+    OPENAI_BASE_URL: http://embedding-service:8140/v1
+    OPENAI_API_KEY: local-dev-key
+    EMBEDDING_DIMENSIONS: "384"
+    NO_ANSWER_REDIAL_DELAY_SECONDS: "5"
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health/live', timeout=2)"]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+    start_period: 10s
+  restart: unless-stopped
+
+services:
+  # ---------------- infrastructure ----------------
+  postgres:
+    # pgvector image = PostgreSQL 16 + the "vector" extension (tenant-scoped RAG)
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: voice
+      POSTGRES_PASSWORD: voice
+      POSTGRES_DB: voice_agent
+    ports: ["5440:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voice -d voice_agent"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["6390:6379"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  # Local "Cloud Storage": SeaweedFS speaking the S3 API (the official MinIO image
+  # is not pullable from this machine's registry). Our MinioStorageProvider is a
+  # generic S3 client, so it works against SeaweedFS, MinIO or real S3 alike.
+  # Credentials come from infra/object-storage/s3.json (dev values only).
+  object-storage:
+    image: chrislusf/seaweedfs:3.80
+    command: ["server", "-ip.bind=0.0.0.0", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-master.volumeSizeLimitMB=64", "-volume.max=0"]
+    volumes:
+      - object-storage-data:/data
+      - ./infra/object-storage/s3.json:/etc/seaweedfs/s3.json:ro
+    ports: ["9010:8333"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9333/cluster/status || exit 1"]
+      interval: 5s
+      retries: 20
+
+  # Official Stripe API mock: our StripePaymentProvider talks real Stripe HTTP to it.
+  stripe-mock:
+    image: stripe/stripe-mock:v0.188.0
+    # Our PaymentIntent fixture answers "succeeded" like real Stripe test mode (see the file's _comment).
+    command: ["-http-port", "12111", "-fixtures", "/fixtures/fixtures.json"]
+    volumes: ["./infra/stripe-mock/fixtures.json:/fixtures/fixtures.json:ro"]
+    ports: ["12111:12111"]
+
+  # Real SMTP server with a web inbox (http://localhost:8025): e-mails are actually sent.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports: ["8025:8025", "1025:1025"]
+
+  # --- Google Cloud emulators (optional): docker compose --profile emulators up -d ---
+  fake-gcs:
+    image: fsouza/fake-gcs-server:1.50.2
+    command: ["-scheme", "http", "-port", "4443", "-external-url", "http://localhost:4443"]
+    ports: ["4443:4443"]
+    profiles: ["emulators"]
+
+  pubsub-emulator:
+    image: thekevjames/gcloud-pubsub-emulator:594.0.1
+    ports: ["8085:8681"]
+    profiles: ["emulators"]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686", "4317:4317"]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus-config/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+    volumes: ["./infra/prometheus:/etc/prometheus-config:ro"]
+    ports: ["9090:9090"]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    command: ["--config.file=/etc/alertmanager-config/alertmanager.yml"]
+    volumes: ["./infra/alertmanager:/etc/alertmanager-config:ro"]
+    ports: ["9093:9093"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3030:3000"]
+    depends_on: [prometheus]
+
+  # ---------------- one-off: database migrations ----------------
+  migrate:
+    build: .
+    env_file: .env
+    environment:
+      <<: *common-env
+      SERVICE_NAME: migrate
+    command: ["python", "-m", "shared.database.migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # ---------------- lane 01: call initiation & live requests ----------------
+  api:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: api-service
+    command: ["python", "-m", "services.api_service.main"]
+    ports: ["8010:8010"]
+    depends_on:     # knowledge is embedded at start-up, so the embedding service must be ready
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      embedding-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health/live', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  scheduler:            # "Cloud Scheduler": named cron jobs, triggered by timer or HTTP
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: scheduler
+      METRICS_PORT: "9108"
+    command: ["python", "-m", "services.scheduler.main"]
+    ports: ["8120:8080"]
+    depends_on:     # its HTTP jobs call these, so start them first
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      call-dispatcher:
+        condition: service_healthy
+      billing:
+        condition: service_healthy
+
+  task-queue:           # "Cloud Tasks": delivers delayed "dial job X" commands
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: task-queue
+      METRICS_PORT: "9107"
+    command: ["python", "-m", "services.task_queue.main"]
+
+  call-dispatcher:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: call-dispatcher
+      METRICS_PORT: "9102"
+    command: ["python", "-m", "services.call_dispatcher.main"]
+
+  commerce-mock:        # stand-in for the tenant's Commerce / CRM APIs
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: commerce-mock
+    command: ["python", "-m", "services.commerce_mock.main"]
+    ports: ["8130:8130"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8130/health/live', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  sms-gateway-mock:     # Twilio-compatible SMS API (our TwilioSmsSender talks real Twilio HTTP to it)
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: sms-gateway-mock
+    command: ["python", "-m", "services.sms_gateway_mock.main"]
+    ports: ["8150:8150"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8150/health/live', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  embedding-service:    # OpenAI-compatible /v1/embeddings backed by a local sentence-transformer model
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: embedding-service
+    command: ["python", "-m", "services.embedding_service.main"]
+    ports: ["8140:8140"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8140/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  voice-simulator:      # fake Vapi
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: voice-simulator
+    command: ["python", "-m", "services.voice_simulator.main"]
+    ports: ["8100:8100"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health/live', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---------------- lane 02: event capture & processing ----------------
+  outbox-relay:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: outbox-relay
+      METRICS_PORT: "9101"
+    command: ["python", "-m", "services.outbox_relay.main"]
+
+  workflow-engine:      # "Event Processing / workflow handlers"
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: workflow-engine
+      METRICS_PORT: "9109"
+    command: ["python", "-m", "services.workflow_engine.main"]
+
+  # ---------------- lane 03: event subscribers ----------------
+  call-lifecycle:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: call-lifecycle
+      METRICS_PORT: "9103"
+    command: ["python", "-m", "services.call_lifecycle.main"]
+
+  usage-metering:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: usage-metering
+      METRICS_PORT: "9104"
+    command: ["python", "-m", "services.usage_metering.main"]
+
+  billing:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: billing
+      METRICS_PORT: "9110"
+    command: ["python", "-m", "services.billing.main"]
+
+  notification:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: notification-service
+      METRICS_PORT: "9105"
+    command: ["python", "-m", "services.notification_service.main"]
+
+  audit-writer:
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: audit-writer
+      METRICS_PORT: "9106"
+    command: ["python", "-m", "services.audit_writer.main"]
+
+  event-telemetry:      # observability consumes event metrics too
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: event-telemetry
+      METRICS_PORT: "9111"
+    command: ["python", "-m", "services.event_telemetry.main"]
+
+volumes:
+  postgres-data:
+  redis-data:
+  object-storage-data:

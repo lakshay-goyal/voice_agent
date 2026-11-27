@@ -1,0 +1,43 @@
+# Alertmanager: where Prometheus alerts are routed.
+#
+# Every alert goes to ONE receiver: our own API (POST /webhooks/alertmanager).
+# The API stores the alert in the inbox (dedupe) and emits an `alert.raised`
+# domain event; the notification service then e-mails it. So alert delivery
+# uses the same reliable event path as everything else.
+#
+# AUTH: the API checks `Authorization: Bearer <INTERNAL_API_TOKEN>`.
+#   Local dev uses the default token from .env.example ("change-me-internal-token").
+#   PRODUCTION: do not put the token in this file. Mount a secret and use
+#       authorization:
+#         credentials_file: /run/secrets/internal_api_token
+#   instead of `credentials`.
+#
+# Validate:  docker run --rm -v $PWD/infra/alertmanager:/cfg --entrypoint amtool \
+#              prom/alertmanager:v0.27.0 check-config /cfg/alertmanager.yml
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: voice-agent-api
+  group_by: ["alertname"]
+  group_wait: 30s        # wait a bit so alerts that fire together arrive in one request
+  group_interval: 5m     # new alerts in an existing group are sent at most every 5 minutes
+  repeat_interval: 4h    # re-send a still-firing alert every 4 hours (the API dedupes re-sends)
+
+receivers:
+  - name: voice-agent-api
+    webhook_configs:
+      - url: http://api:8010/webhooks/alertmanager
+        send_resolved: true   # the API ignores resolved alerts today, but keeps the door open
+        max_alerts: 50
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: change-me-internal-token
+
+# A critical alert makes the matching warning alert redundant (same alertname + instance).
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: ["alertname", "instance"]
