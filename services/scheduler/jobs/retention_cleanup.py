@@ -1,0 +1,83 @@
+"""
+retention_cleanup - delete data we are no longer allowed (or need) to keep.
+
+Per tenant (each tenant chooses its own retention in the `tenants` table):
+    audit_log        older than tenants.audit_retention_days
+    call_artifacts   older than tenants.artifact_retention_days (only once the table exists)
+Platform bookkeeping (fixed 30 days):
+    inbox_events, processed_events
+
+Why 30 days for processed_events is safe: consumers only need it to skip
+REDELIVERED events, and the event bus never redelivers anything that old.
+
+The deleted row counts are returned and stored in scheduled_job_runs.details
+("retention bookkeeping"), so an auditor can see what was removed and when.
+"""
+
+from shared.telemetry import get_logger, get_tracer
+
+from services.scheduler import repository
+from services.scheduler.jobs.base import JobContext, ScheduledJob
+from services.scheduler.metrics import SCHEDULER_RETENTION_ROWS_DELETED
+
+logger = get_logger(__name__)
+tracer = get_tracer(__name__)
+
+INBOX_RETENTION_DAYS = 30
+PROCESSED_EVENTS_RETENTION_DAYS = 30
+
+
+def parse_deleted_count(status_text: str) -> int:
+    """asyncpg returns a status like 'DELETE 42'. Pure function."""
+    last_word = status_text.split()[-1] if status_text else "0"
+    return int(last_word) if last_word.isdigit() else 0
+
+
+class RetentionCleanupJob(ScheduledJob):
+    name = "retention_cleanup"
+    interval_seconds = 3600
+    kind = "local_sql"
+    description = "audit_log / inbox / processed_events / artifacts past tenant retention"
+
+    async def run(self, context: JobContext) -> dict:
+        database = context.database
+        deleted_per_table = {"audit_log": 0, "inbox_events": 0, "processed_events": 0, "call_artifacts": 0}
+        artifacts_table_ready = await repository.call_artifacts_table_is_ready(database)
+
+        with tracer.start_as_current_span("scheduler.retention_cleanup"):
+            tenants = await repository.list_tenant_retention_settings(database)
+            for tenant in tenants:
+                tenant_id = tenant["id"]
+                deleted_per_table["audit_log"] += parse_deleted_count(
+                    await repository.delete_old_audit_log(database, tenant_id, tenant["audit_retention_days"])
+                )
+                deleted_per_table["inbox_events"] += parse_deleted_count(
+                    await repository.delete_old_inbox_events(database, tenant_id, INBOX_RETENTION_DAYS)
+                )
+                deleted_per_table["processed_events"] += parse_deleted_count(
+                    await repository.delete_old_processed_events(database, tenant_id, PROCESSED_EVENTS_RETENTION_DAYS)
+                )
+                if artifacts_table_ready:
+                    deleted_per_table["call_artifacts"] += parse_deleted_count(
+                        await repository.delete_old_call_artifacts(
+                            database, tenant_id, tenant["artifact_retention_days"]
+                        )
+                    )
+
+            # Rows saved without a tenant (nullable tenant_id on the bookkeeping tables).
+            deleted_per_table["inbox_events"] += parse_deleted_count(
+                await repository.delete_old_inbox_events(database, None, INBOX_RETENTION_DAYS)
+            )
+            deleted_per_table["processed_events"] += parse_deleted_count(
+                await repository.delete_old_processed_events(database, None, PROCESSED_EVENTS_RETENTION_DAYS)
+            )
+
+        for table_name, deleted_count in deleted_per_table.items():
+            SCHEDULER_RETENTION_ROWS_DELETED.labels(table=table_name).inc(deleted_count)
+
+        logger.info("retention cleanup finished", extra={"deleted": deleted_per_table, "tenants": len(tenants)})
+        return {
+            "tenants": len(tenants),
+            "deleted": deleted_per_table,
+            "call_artifacts_checked": artifacts_table_ready,
+        }
