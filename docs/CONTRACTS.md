@@ -253,6 +253,8 @@ Public: `GET /health/live`, `GET /health/ready`, `GET /metrics`. Webhooks: `/web
 
 `POST /jobs/close-billing-period` body `{"force_current_period": bool}`. "Run now" (`POST /jobs/{name}/run`) accepts an optional body `{"http_body": {...}}` that replaces an HTTP job's JSON body for that one run (demo: `close_billing_period` with `{"http_body": {"force_current_period": true}}`). `GET /jobs` lists the cron table + last runs.
 
+- retention_cleanup and stored objects (001-architecture-revamp T13): per tenant, up to 500 expired call_artifacts rows per run, oldest first; the stored object is deleted first (StorageProvider.delete_object, missing = done, 10 s deadline), then the row (WHERE tenant_id, id, storage_key). A failed delete, or a key outside tenants/<row tenant>/, keeps the row for the next run and is counted in run details call_artifact_objects_failed; 5 failures in a row stop artifact cleanup for that run (call_artifact_cleanup_aborted).
+
 ## Dead-letter replay
 
 `POST /api/dead-letters/{id}/replay` (platform admin): consumer dead letters are re-published to the bus; `outbox-relay` dead letters (quarantined poison rows) reset the outbox row so the relay publishes it again (only publisher stays the relay). Response has `replay_method: "republished"|"outbox_reset"`; 422 = envelope unreadable, 409 = outbox row gone/already published.
