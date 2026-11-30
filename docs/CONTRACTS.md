@@ -70,6 +70,7 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 016_tenant_scoped_tool_call_ids.sql | 001 T03 | `tool_invocations` / `call_transfers`: `UNIQUE (tenant_id, provider_tool_call_id)` replaces global UNIQUE; only tool_invocations changes its conflict target |
 | 017_report_timeouts.sql | call-dispatcher (001 T05) | calls.report_missing_at + partial index (tenant_id, status, updated_at) WHERE status IN (ended, forwarding) |
 | 018_agent_config_providers.sql | 001 T08 | `agent_configs.llm_provider` (default openai), `voice_provider` (default vapi); nullable copies on `agent_config_versions` |
+| 019_notification_delivery_state.sql | notification (001 T09) | notifications.sending_started_at, status CHECK (pending/sending/sent/failed/unknown), index (tenant_id, status, sending_started_at) |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -454,3 +455,46 @@ automatic HTTPX telemetry may still include the phone query (known T17 follow-up
 - `LlmClient.complete_json(system, user, schema, max_tokens) -> dict` (async): raises `LlmUnavailableError` for HTTP/transport failures, `LlmResponseError` for unusable replies, `ValueError` for invalid requests. Supported schema keywords: type, properties, required, additionalProperties (false), enum, items, description.
 - Settings: `LLM_PROVIDER=fake`, `LLM_MODEL=claude-haiku-5-5`, `LLM_API_KEY=`, `LLM_BASE_URL=https://api.anthropic.com`, `LLM_TIMEOUT_SECONDS=15`. Anthropic needs a nonblank key. This client is separate from Vapi's per-assistant LLM selection. No caller is wired by T07.
 - Anthropic: POST `/v1/messages`, version `2026-10-21`, `output_config.format` JSON schema, effort low, 3 attempts with a per-attempt deadline. Authentication and spend-cap errors fail fast; response errors never retry. Logs, errors and spans exclude prompt/reply content and keys.
+
+
+## Two-phase notification delivery (001-architecture-revamp T09)
+
+Supersedes golden rule 4's handle_event-only wording for notifications: T04
+`prepare` commits a short claim transaction (`pending` → `sending`, timestamp),
+sends without a transaction, then commits a second short record transaction
+(`sent`/`failed` plus the source event's notification.sent/notification.failed).
+`handle_event` and `handle_prepared` write nothing; the base class records
+processed_events. A source_event_id is globally unique. Only pending rows are
+claimable; sending, sent, failed, unknown or another tenant's source never resend.
+Invalid tenant UUIDs and requests with no recipient are acknowledged without a
+notification row; unknown valid tenants fail the FK and retry. Request builders
+use an event-type dispatch table; alert address reads use the pool outside a tx.
+
+Notification delivery attempts have a 15 s timeout (three attempts, 46.5 s budget).
+After send/record failure, the committed sending claim prevents redelivery from
+sending again. Record writes require status=sending; a late result cannot replace
+unknown. Outcome metrics increment only after record/sweep commit. Error messages
+are PII masked. Retry-within-delivery retains the existing SMTP timeout ambiguity:
+a timed out SMTP thread may still send, so provider-level exactly-once is not promised.
+
+`POST /jobs/sweep-stuck-notifications` on notification worker :8080 requires
+X-Internal-Token; 200 {"repaired": int}, 401 invalid token, 500 sweep error.
+The cross-tenant scan selects at most 200 oldest sending rows. Per tenant, the
+sweep rechecks tenant/id/status/age, atomically marks unknown + error_message
+`delivery_unknown`, emits notification.failed {notification_id, channel, recipient,
+error: "delivery_unknown"}, and one alert.raised for that tenant when non-alert
+rows were marked. Alert name notification_delivery_unknown, severity warning;
+details count only non-alert rows and list at most 20 notification_ids, never
+recipients. Alert-sourced rows emit no further alert. Failed tenant transactions
+propagate; earlier tenant commits remain. No resends. Notification.failed uses
+row source_event_id as causation_id and call_id as correlation_id when present.
+
+| Job | Interval | Owner | Behavior |
+|---|---|---|---|
+| sweep_stuck_notifications | 60s | HTTP → notification /jobs/sweep-stuck-notifications | sending > NOTIFICATION_SENDING_TIMEOUT_MINUTES → unknown + notification.failed delivery_unknown + alert.raised (one per tenant per run; none for alert-sourced rows) |
+
+Settings: NOTIFICATION_SENDING_TIMEOUT_MINUTES defaults 10;
+NOTIFICATION_SERVICE_URL defaults http://notification:8080 (outside Compose,
+set the notification worker's reachable URL). notifications.status flow:
+pending → sending → sent | failed | unknown. Migration 019 adds the nullable
+sending_started_at, the tenant/status/clock index and the status CHECK.

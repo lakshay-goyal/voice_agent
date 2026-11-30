@@ -66,6 +66,12 @@ def build_job_registry(settings: Settings) -> dict[str, ScheduledJob]:
         ),
         TrimEventStreamJob(),
         EventStreamHealthJob(),
+        HttpTriggerJob(
+            name="sweep_stuck_notifications",
+            interval_seconds=60,
+            url=_join_url(settings.notification_service_url, "/jobs/sweep-stuck-notifications"),
+            description="mark expired sending notifications unknown without resending",
+        ),
     ]
 
     registry: dict[str, ScheduledJob] = {}
