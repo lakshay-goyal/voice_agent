@@ -43,6 +43,7 @@ from services.api_service.webhooks.routes import router as webhooks_router
 from shared.config import get_settings
 from shared.database.connection import Database
 from shared.events import create_event_bus
+from shared.security.secret_guard import ensure_secure_settings
 from shared.telemetry import get_logger, setup_logging, setup_tracing, shutdown_tracing
 
 API_PORT = 8010
@@ -54,6 +55,7 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI):
     """Open the database and event bus when the app starts, close them when it stops."""
     settings = get_settings()
+    ensure_secure_settings(settings)
 
     database = Database(settings.database_url)
     await database.connect()

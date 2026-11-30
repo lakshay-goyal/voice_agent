@@ -168,6 +168,10 @@ class Settings(BaseSettings):
     # Ended calls wait this long before lifecycle finalizes from hang-up facts.
     report_grace_minutes: int = 10
 
+    # --- environment (001-architecture-revamp T02: start-up secret guard) ---
+    # "local" / "test" allow placeholders; all other environments refuse them.
+    app_env: str = "local"
+
 
 @lru_cache
 def get_settings() -> Settings:
