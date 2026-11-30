@@ -93,6 +93,10 @@ EXPECTED_TOOL_DEFINITIONS = {
         "description": "Find the caller's store account (recent orders) using the phone number they are calling from.",
         "parameters": {"type": "object", "properties": {}},
     },
+    "lookup_crm_contact": {
+        "description": "Look up the caller's CRM contact (name, masked e-mail, tags, last call outcome) using the phone number they are calling from.",
+        "parameters": {"type": "object", "properties": {}},
+    },
 }
 
 
@@ -190,3 +194,16 @@ def test_factory_rejects_an_implementation_missing_from_the_catalog(monkeypatch)
 def test_registry_rejects_duplicate_implementation_names():
     with pytest.raises(ValueError, match="Duplicate tool name: unadvertised_tool"):
         registry.ToolRegistry([UnadvertisedTool(), UnadvertisedTool()])
+
+
+def test_tp01_crm_catalog_is_last_and_matches_snapshot():
+    assert TOOL_DEFINITIONS == EXPECTED_TOOL_DEFINITIONS
+    assert ALL_TOOL_NAMES[-1] == "lookup_crm_contact"
+
+
+def test_tp02_crm_registry_matches_catalog_order():
+    from services.api_service.tools.lookup_crm_contact import LookupCrmContactTool
+
+    tools = registry.create_tool_registry()
+    assert tools.names() == list(TOOL_DEFINITIONS)
+    assert isinstance(tools.get("lookup_crm_contact"), LookupCrmContactTool)
