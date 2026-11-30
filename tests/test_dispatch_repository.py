@@ -135,3 +135,19 @@ def test_retry_updates_the_job_and_attempt_without_failing_the_call():
     assert connection.operations[0][1] == ("job", "tenant", retry_at, "timeout")
     assert "status = 'pending'" in normalized_sql(connection.operations[0])
     assert connection.operations[1][1] == ("tenant", "job:1", "failed", None, "timeout")
+
+
+def test_t16_tp07_recovery_facade_returns_dicts_and_preserves_argument_order():
+    from tests.test_call_job_repository import RecoveryRecordingConnection
+
+    connection = RecoveryRecordingConnection()
+    repository = DispatchRepository(None)
+
+    async def scenario():
+        assert await repository.reset_claimed_job(connection, "tenant", "job") == {"id": "job"}
+        assert await repository.fail_undialed_call(connection, "tenant", "call") is True
+        rows = await repository.lock_stuck_claimed_jobs(connection, 5, 100)
+        assert rows == [{"id": "job"}] and type(rows[0]) is dict
+
+    asyncio.run(scenario())
+    assert [args for sql, args in connection.operations] == [("job", "tenant"), ("call", "tenant"), (5, 100)]

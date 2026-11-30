@@ -185,13 +185,29 @@ class DispatchRepository:
             tenant_id, connection, job_id, dial_idempotency_key
         )
 
-    async def reset_stuck_claimed_jobs(
+    async def lock_stuck_claimed_jobs(
         self,
         connection: asyncpg.Connection,
         stuck_minutes: int,
         limit: int,
     ) -> list[dict]:
-        return await call_job_repository.reset_stuck_claimed_jobs(connection, stuck_minutes, limit)
+        return await call_job_repository.lock_stuck_claimed_jobs(connection, stuck_minutes, limit)
+
+    async def reset_claimed_job(
+        self,
+        connection: asyncpg.Connection,
+        tenant_id: str | UUID,
+        job_id: str | UUID,
+    ) -> dict | None:
+        return await call_job_repository.reset_claimed_job(tenant_id, connection, job_id)
+
+    async def fail_undialed_call(
+        self,
+        connection: asyncpg.Connection,
+        tenant_id: str | UUID,
+        call_id: str | UUID,
+    ) -> bool:
+        return await call_job_repository.fail_undialed_call(tenant_id, connection, call_id)
 
     async def fail_calls_missing_webhooks(
         self,

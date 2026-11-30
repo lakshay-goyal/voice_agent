@@ -187,6 +187,10 @@ class Settings(BaseSettings):
     # Ask the voice provider before timing out a silent call or missing report.
     provider_status_poll_enabled: bool = True
 
+    # --- stuck call-job recovery cap (001-architecture-revamp T16) ---
+    # Lifetime resets allowed before an abandoned claimed job is failed.
+    max_stuck_job_resets: int = 3
+
 
 @lru_cache
 def get_settings() -> Settings:
