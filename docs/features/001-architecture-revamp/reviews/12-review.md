@@ -39,4 +39,6 @@ None. Blockers: 0 · majors: 0 · minors: 0.
 - Verifier cache workaround: temporary bytecode prefix with direct timestamp-cache writes, Mypy cache disabled, pytest cache disabled. No source or verifier changes for this host-filesystem issue.
 - Docker migration, API rebuild and health → not run before merge, required from main checkout after merge. CRM-specific simulator/demo → not run, owned by T17 with demo config enablement and API CRM URL wiring. Real external CRM/Vapi behavior not established by these tests.
 
+- Post-merge validation → pass on BASE: --no-ff merge3727f0bb10262bd87684a160f58d6e6ebc6f236b, additive CONTRACTS conflict resolution, lint/format525/structure/repo/frozen/whitespace,45 owned/no skips. Migration021 applied; rebuilt API/all health-enabled services healthy; readiness200/database+redis true; API logs0 errors/tracebacks; both demo tenants expose persisted allowed CRM permission over HTTP. CRM demo and live configuration wiring remain T17; external providers not run.
+
 Ready: yes
