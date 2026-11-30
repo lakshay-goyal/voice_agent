@@ -165,6 +165,12 @@ TDD order: contracts and pure logic first, then implementations, then factory. A
 - **TP21** (R15, E1) phone `""` / `"   "`, store id `""` / `"   "`, or `record.call_id` `""` / `"  "` on mock-HTTP → `find_contact` `None`, `record_call_outcome` `False`, `FakeCrmServer` received zero requests; the same inputs on in-memory with `unavailable=True` return `None` / `False` without raising (parametrized) · `tests/test_crm_provider.py`
 - **TP22** (R4, R7, E9) mock-HTTP write with call id `../admin` → the received `request.url.raw_path` is `b"/stores/acme-store/call-outcomes/..%2Fadmin"`; `find_contact` with store id `../x` → received `raw_path` starts with `b"/stores/..%2Fx/customers"` · `tests/test_crm_provider.py`
 
+- **TP25** (R4, R12) Interleaved outcomes for two contacts in one store stay scoped to each phone, on both memory and HTTP providers · `tests/test_crm_provider.py`
+- **TP26** (R11, R12) The same call id in two stores retains independent outcomes on memory and HTTP providers · `tests/test_crm_provider.py`
+- **TP27** (R6) Customer found, outcomes 404 → `CrmUnavailableError` · `tests/test_crm_provider.py`
+- **TP28** (R6) Outcomes invalid JSON, non-object root, scalar last item, non-string resolution → `CrmUnavailableError` · `tests/test_crm_provider.py`
+- **TP29** (R6) Either read returning 204 or 307 → `CrmUnavailableError`, with no redirect request · `tests/test_crm_provider.py`
+
 ## Out of scope
 - Switching the post-call CRM write from `services/post_call_processor/crm/` to `CrmProvider`, deleting the old package and its `CONTRACTS.md` row — T11.
 - The in-call `lookup_crm_contact` tool, masking `email` for the agent, permission seed — T12 (migration 021).
