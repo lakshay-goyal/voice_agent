@@ -10,19 +10,31 @@ every minute over HTTP (see routes.py). Each returns how many rows it repaired.
 2. recover_stuck_jobs  jobs stuck in 'claimed' (dispatcher died before dialing)
                        -> back to 'pending' + call_job.failed(will_retry) so the
                           task queue enqueues them again
-3. reconcile_calls     calls that never got their webhooks -> 'failed' + call.failed
+3. reconcile_calls     poll silent calls without locks; active -> new timeout, ended -> call.ended
+                       unknown/unavailable -> timeout failure + call.failed
                        ended without a report -> marker + call.report.missing for lifecycle
 
 Architecture note (RELIABILITY): "reconciliation of uncertain dial outcomes".
 """
 
-from datetime import timezone
+import time
+from datetime import datetime, timezone
+from itertools import zip_longest
 
 from shared.config import Settings
 from shared.database.connection import Database
 from shared.events.event_types import EventType
 from shared.events.outbox import save_event_to_outbox
 from shared.telemetry import get_logger, get_tracer
+from services.call_dispatcher import call_repository
+from services.call_dispatcher.voice_providers.status_poll import (
+    POLL_ACTIVE,
+    POLL_ENDED,
+    POLL_DEFERRED,
+    PROVIDER_STATUS_POLLS,
+    PollResult,
+    poll_call_status,
+)
 from services.call_dispatcher.job_events import DialFailureRecorder, DispatchEvents, iso_or_none
 from services.call_dispatcher.metrics import REPAIRS
 from services.call_dispatcher.repository import DispatchRepository
@@ -36,6 +48,28 @@ IN_PROGRESS_TIMEOUT_MINUTES = 60  # a real conversation may be long; only give u
 MISSED_WEBHOOK_REASON = "missed_webhook_timeout"
 REPORT_TIMEOUT_REASON = "report_timeout"
 ROWS_PER_RUN = 100
+PROVIDER_POLLS_PER_RUN = 25
+PROVIDER_POLL_BUDGET_SECONDS = 20.0
+PROVIDER_ENDED_ACTION = "provider_ended"
+ACTION_FAIL, ACTION_TOUCH, ACTION_SKIP, ACTION_EMIT_ENDED, ACTION_MARK_REPORT_MISSING = (
+    "fail",
+    "touch",
+    "skip",
+    "emit_ended",
+    "mark_report_missing",
+)
+
+
+def decide_silent_call_action(poll_kind: str | None) -> str:
+    """A known live or ended call overrides the existing silent-call timeout."""
+    return {POLL_ACTIVE: ACTION_TOUCH, POLL_ENDED: ACTION_EMIT_ENDED, POLL_DEFERRED: ACTION_SKIP}.get(
+        poll_kind, ACTION_FAIL
+    )
+
+
+def decide_missing_report_action(poll_kind: str | None) -> str:
+    """Only a live or deferred provider answer delays report reconciliation."""
+    return {POLL_ACTIVE: ACTION_TOUCH, POLL_DEFERRED: ACTION_SKIP}.get(poll_kind, ACTION_MARK_REPORT_MISSING)
 
 
 class DispatchReconciler:
@@ -168,15 +202,144 @@ class DispatchReconciler:
     # 3. Calls that never got their webhooks
     # ------------------------------------------------------------------
     async def reconcile_calls(self) -> int:
-        """
-        Silent queued / ringing / in_progress / forwarding calls -> failed + call.failed.
-        Ended calls without reports -> one marker + call.report.missing; lifecycle finalizes.
-        A call whose call.started / call.ended the lifecycle has not read yet is not
-        "silent": the query checks the API's inbox markers too (see the repository).
+        """Read, poll outside transactions, then re-check and repair each candidate atomically."""
+        if not self.settings.provider_status_poll_enabled:
+            return await self._reconcile_calls_by_timeout()
+        with tracer.start_as_current_span("dispatcher.reconcile_calls"):
+            silent = await call_repository.find_calls_missing_webhooks(
+                self.database,
+                self.settings.missed_webhook_minutes,
+                max(IN_PROGRESS_TIMEOUT_MINUTES, self.settings.missed_webhook_minutes),
+                ROWS_PER_RUN,
+            )
+            reports = await call_repository.find_reports_missing(
+                self.database,
+                self.settings.report_grace_minutes,
+                ROWS_PER_RUN,
+            )
+            candidates = [
+                (call, decide)
+                for pair in zip_longest(silent, reports)
+                for call, decide in zip(pair, (decide_silent_call_action, decide_missing_report_action))
+                if call is not None
+            ]
+            started = time.monotonic()
+            polls = 0
+            decisions = []
+            for call, decide in candidates:
+                poll = None
+                polled_at = datetime.now(timezone.utc)
+                if call["provider_call_id"]:
+                    if (
+                        polls >= PROVIDER_POLLS_PER_RUN
+                        or time.monotonic() - started >= PROVIDER_POLL_BUDGET_SECONDS
+                    ):
+                        poll = PollResult(POLL_DEFERRED, None)
+                        PROVIDER_STATUS_POLLS.labels(
+                            provider=self.voice_provider.name, result=POLL_DEFERRED
+                        ).inc()
+                    else:
+                        poll = await poll_call_status(self.voice_provider, call["provider_call_id"])
+                        polls += 1
+                        polled_at = datetime.now(timezone.utc)
+                decisions.append((call, decide(poll.kind if poll else None), poll, polled_at))
+            repaired = 0
+            for call, action, poll, polled_at in decisions:
+                if action == ACTION_SKIP:
+                    continue
+                async with self.database.transaction() as connection:
+                    repaired += await self._act_on_candidate(connection, call, action, poll, polled_at)
+            return repaired
 
-        (A provider status check per call could be added here; today the
-        timeout alone decides, which is what the old recovery loop did too.)
-        """
+    async def _act_on_candidate(self, connection, call, action, poll, polled_at) -> int:
+        """Re-check the selected call while keeping each action and its event together."""
+        tenant_id, call_id = call["tenant_id"], call["id"]
+        if action == ACTION_TOUCH:
+            await call_repository.touch_active_call(tenant_id, connection, call_id, call["status"])
+            return 0
+        if action == ACTION_EMIT_ENDED:
+            status = poll.status
+            ended_at = (status.ended_at or polled_at).astimezone(timezone.utc).isoformat()
+            payload = {
+                "provider_call_id": call["provider_call_id"],
+                "ended_reason": status.ended_reason,
+                "ended_at": ended_at,
+            }
+            raw = {"source": "provider_status_poll", "status": "ended", **payload}
+            if not await call_repository.insert_provider_ended_marker(tenant_id, connection, call_id, raw):
+                return 0
+            event = self.events.new_event(
+                EventType.CALL_ENDED, tenant_id, str(call_id), str(call_id), payload
+            )
+            await save_event_to_outbox(connection, event)
+            REPAIRS.labels(job="reconcile_calls", action=PROVIDER_ENDED_ACTION).inc()
+            return 1
+        if action == ACTION_FAIL:
+            rows = await call_repository.fail_calls_missing_webhooks(
+                connection,
+                self.settings.missed_webhook_minutes,
+                max(IN_PROGRESS_TIMEOUT_MINUTES, self.settings.missed_webhook_minutes),
+                MISSED_WEBHOOK_REASON,
+                1,
+                tenant_id=tenant_id,
+                call_id=call_id,
+            )
+            for row in rows:
+                await self._save_timeout_event(connection, row)
+        else:
+            rows = await call_repository.mark_reports_missing(
+                connection,
+                self.settings.report_grace_minutes,
+                1,
+                tenant_id=tenant_id,
+                call_id=call_id,
+            )
+            for row in rows:
+                await self._save_report_missing_event(connection, row)
+        return len(rows)
+
+    async def _save_timeout_event(self, connection, call) -> None:
+        """Save the same timeout event for bulk and per-candidate reconciliation."""
+        call_id = str(call["id"])
+        event = self.events.new_event(
+            EventType.CALL_FAILED,
+            call["tenant_id"],
+            call_id,
+            call_id,
+            {
+                "reason": MISSED_WEBHOOK_REASON,
+                "call_job_id": str(call["call_job_id"]) if call["call_job_id"] else None,
+                "provider_call_id": call["provider_call_id"],
+            },
+        )
+        await save_event_to_outbox(connection, event)
+        REPAIRS.labels(job="reconcile_calls", action="timed_out").inc()
+        logger.warning(
+            "call timed out waiting for webhooks",
+            extra={"call_id": call_id, "tenant_id": str(call["tenant_id"])},
+        )
+
+    async def _save_report_missing_event(self, connection, call) -> None:
+        """Save a lifecycle request using the stored hang-up facts."""
+        call_id = str(call["id"])
+        event = self.events.new_event(
+            EventType.CALL_REPORT_MISSING,
+            call["tenant_id"],
+            call_id,
+            call_id,
+            {
+                "reason": REPORT_TIMEOUT_REASON,
+                "ended_at": iso_or_none(call["ended_at"]),
+                "started_at": iso_or_none(call["started_at"]),
+                "ended_reason": call["ended_reason"],
+                "call_job_id": str(call["call_job_id"]) if call["call_job_id"] else None,
+            },
+        )
+        await save_event_to_outbox(connection, event)
+        REPAIRS.labels(job="reconcile_calls", action="report_missing").inc()
+
+    async def _reconcile_calls_by_timeout(self) -> int:
+        """Retain T05 bulk reconciliation in one transaction when polling is disabled."""
         with tracer.start_as_current_span("dispatcher.reconcile_calls"):
             async with self.database.transaction() as connection:
                 timed_out_calls = await self.repository.fail_calls_missing_webhooks(
@@ -189,42 +352,10 @@ class DispatchReconciler:
                     limit=ROWS_PER_RUN,
                 )
                 for call in timed_out_calls:
-                    call_id = str(call["id"])
-                    event = self.events.new_event(
-                        EventType.CALL_FAILED,
-                        call["tenant_id"],
-                        call_id,
-                        call_id,  # one correlation id per call
-                        {
-                            "reason": MISSED_WEBHOOK_REASON,
-                            "call_job_id": str(call["call_job_id"]) if call["call_job_id"] else None,
-                            "provider_call_id": call["provider_call_id"],
-                        },
-                    )
-                    await save_event_to_outbox(connection, event)
-                    REPAIRS.labels(job="reconcile_calls", action="timed_out").inc()
-                    logger.warning(
-                        "call timed out waiting for webhooks",
-                        extra={"call_id": call_id, "tenant_id": str(call["tenant_id"])},
-                    )
+                    await self._save_timeout_event(connection, call)
                 missing_reports = await self.repository.mark_reports_missing(
                     connection, self.settings.report_grace_minutes, ROWS_PER_RUN
                 )
                 for call in missing_reports:
-                    call_id = str(call["id"])
-                    event = self.events.new_event(
-                        EventType.CALL_REPORT_MISSING,
-                        call["tenant_id"],
-                        call_id,
-                        call_id,
-                        {
-                            "reason": REPORT_TIMEOUT_REASON,
-                            "ended_at": iso_or_none(call["ended_at"]),
-                            "started_at": iso_or_none(call["started_at"]),
-                            "ended_reason": call["ended_reason"],
-                            "call_job_id": str(call["call_job_id"]) if call["call_job_id"] else None,
-                        },
-                    )
-                    await save_event_to_outbox(connection, event)
-                    REPAIRS.labels(job="reconcile_calls", action="report_missing").inc()
+                    await self._save_report_missing_event(connection, call)
             return len(timed_out_calls) + len(missing_reports)
