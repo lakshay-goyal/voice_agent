@@ -283,3 +283,24 @@ with the call row lock (`calls.post_processed_at` set = already done, skipped). 
 | - | Result | `call.post_processed` (payload above) |
 
 Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
+## T06 — Shared CRM provider
+
+Commerce mock API: `GET /stores/{store_id}/customers?phone=` and
+`GET /stores/{store_id}/call-outcomes?phone=` are also read on the live path by
+`shared/crm` `MockHttpCrmProvider.find_contact`.
+
+| Interface | Contract | Factory | Implementations |
+|---|---|---|---|
+| CRM provider | `shared/crm/base.py::CrmProvider` | `create_crm_provider` | `MockHttpCrmProvider` (commerce-mock customers + CRM API), `InMemoryCrmProvider` (tests), `DisabledCrmProvider` — replaces CrmUpdater when T11 lands |
+
+- `CrmProvider.find_contact(tenant_id: UUID, store_id: str, phone: str) -> CrmContact | None`
+- `CrmProvider.record_call_outcome(tenant_id: UUID, store_id: str, record: CallOutcomeRecord) -> bool`
+
+The caller resolves the store from trusted tenant integrations. Customer 404 means
+absent; all other read errors, including unusable bodies, raise `CrmUnavailableError`.
+Writes accept only 200/201, return False for permanent 4xx excluding 408/429, and
+raise `CrmUnavailableError` otherwise. Reads use a 3 s per-phase timeout, writes 5 s.
+Blank store/phone/call-id returns absence before I/O. Retry belongs to the caller.
+Provider-owned logs and spans contain tenant/store/call context without contact PII;
+automatic HTTPX telemetry may still include the phone query (known T17 follow-up).
