@@ -17,7 +17,7 @@ routes are served next to the health endpoints. This is how the scheduler
 ("Cloud Scheduler") and the task queue ("Cloud Tasks") reach a worker over
 "scheduled HTTP", e.g. POST http://call-dispatcher:8080/tasks/dial-call-job.
 
-run_worker handles: logging, tracing, metrics endpoint, DB + Redis
+run_worker handles: logging, startup secret validation, tracing, metrics endpoint, DB + Redis
 connections, a small HTTP server (/health/live, /health/ready + optional
 routes) and graceful shutdown on Ctrl+C / docker stop (SIGTERM).
 """
@@ -35,6 +35,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from shared.config import Settings, get_settings
 from shared.database.connection import Database
 from shared.events.event_bus import EventBus, create_event_bus
+from shared.security.secret_guard import ensure_secure_settings
 from shared.telemetry.logging_setup import get_logger, setup_logging
 from shared.telemetry.metrics import start_metrics_server
 from shared.telemetry.tracing import setup_tracing, shutdown_tracing
@@ -92,6 +93,7 @@ def build_worker_http_app(database: Database, event_bus: EventBus, extra_router:
 async def _main(build_worker: WorkerFactory) -> None:
     settings = get_settings()
     setup_logging(settings.service_name, settings.log_level)
+    ensure_secure_settings(settings)
     setup_tracing(settings)
     start_metrics_server(settings.metrics_port)
 
