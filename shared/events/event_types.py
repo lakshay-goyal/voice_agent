@@ -69,6 +69,11 @@ class EventType:
     CALL_REPORT_MISSING = "call.report.missing"
     CALL_REPORT_ENRICHED = "call.report.enriched"
 
+    # --- post-call follow-ups (001 T11) ---
+    POST_CALL_ARTIFACTS_REQUESTED = "post_call.artifacts_requested"
+    POST_CALL_ANALYSIS_REQUESTED = "post_call.analysis_requested"
+    POST_CALL_CRM_UPDATE_REQUESTED = "post_call.crm_update_requested"
+
 
 # Every commerce event type, handy for consumers that want "commerce.*".
 COMMERCE_EVENT_TYPES = {
