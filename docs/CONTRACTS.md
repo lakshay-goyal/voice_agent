@@ -69,6 +69,7 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 015_post_call_processing.sql | api ingress / post-call-processor | `call_reports` (one end-of-call report per call, UNIQUE (tenant_id, call_id)); `calls.intent`, `calls.resolution_status`, `calls.post_processed_at`; index `(tenant_id, intent)` |
 | 016_tenant_scoped_tool_call_ids.sql | 001 T03 | `tool_invocations` / `call_transfers`: `UNIQUE (tenant_id, provider_tool_call_id)` replaces global UNIQUE; only tool_invocations changes its conflict target |
 | 017_report_timeouts.sql | call-dispatcher (001 T05) | calls.report_missing_at + partial index (tenant_id, status, updated_at) WHERE status IN (ended, forwarding) |
+| 018_agent_config_providers.sql | 001 T08 | `agent_configs.llm_provider` (default openai), `voice_provider` (default vapi); nullable copies on `agent_config_versions` |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -404,3 +405,21 @@ Tenant resolved (read-only) → config loaded once (cache; DB when no cache; bui
 (new row: `agent_config_id` = id of that config, NULL for the fallback) + `call.received` → `{"assistant": ...}` built from the
 call row's stored value: an id → that config; NULL or an id this tenant cannot read → the tenant's default chain (as the tool
 authorizer reads it). Existing rows keep their stored value. Unknown line → 403, no config read or writes.
+
+### Agent config providers (001 T08)
+
+Agent configs and every new version snapshot store `llm_provider` and
+`voice_provider`, versioned like `llm_model`. Config defaults are `openai` /
+`vapi`; versions saved before migration 018 keep NULL providers.
+The API accepts exact, case-sensitive provider IDs from `SUPPORTED_LLM_PROVIDERS`
+(openai, anthropic, google, groq, azure-openai) and `SUPPORTED_VOICE_PROVIDERS`
+(vapi, 11labs, azure, cartesia, deepgram, openai, playht) in
+`shared/voice/assistant_builder.py`. Invalid IDs return 422 naming the field.
+An update with null ignores that field; identical values create no version or event.
+`AgentConfigOut` exposes both strings; `AgentConfigVersionOut` exposes nullable
+strings. `config.created` / `config.updated.changed_fields` includes provider
+names when changed. `build_assistant` reads the stored providers, falling back
+to openai / vapi for absent, null or empty values. These are per-assistant fields,
+separate from the VOICE_PROVIDER dialer and LLM_PROVIDER post-call settings.
+The simulator knowledge helper accepts only a dictionary with an `articles` list,
+returning its first dictionary or None, matching `search_knowledge_base`.
