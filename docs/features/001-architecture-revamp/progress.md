@@ -233,3 +233,95 @@ Spec06 merge queue: explicit handoff 05 → 04 → 02 → 01 → 08 → 06 → 0
 ## 2026-11-30 · merge 07
 07 · 28/28 rows green · findings 0 open · Ready: yes · merge b696aba3c5a3701195b1dcaaea01c9d48057eeb5
 Source commit 4d34d40 on feat/001-architecture-revamp-07; feature evidence commit 6aa3493; merged --no-ff into BASE integrate/001-architecture-revamp only after review ended Ready: yes. Shared atomic merge lock acquired after explicit 06→07 handoff; held through source/docs commits, merge, merged quick checks and this merge-SHA commit. Conflicts in .env.example, shared/config.py and docs/CONTRACTS.md resolved by retaining every BASE line plus complete T07 additions; no conflict markers or unmerged paths. Merged quick verification: Ruff lint and format (507 files), structure, added-line repo checks, frozen-test hashes and whitespace checks pass; 89 owned cases passed with no skips (2.40 s). Final worktree full verifier: 796 tests passed/no skips, measured coverage 74.12%; one existing Starlette/AnyIO deprecation warning. Docker rebuild, live demo and real Anthropic API not run for T07: provider-only addition with no runtime caller, explicitly excluded by spec Verification. Final shared-log ordering normalized to committed order while retaining every nonblank peer line and the outstanding Spec06 queue note. No pushes.
+
+worktree 10 · .claude/worktrees/001-architecture-revamp-10 · feat/001-architecture-revamp-10 · base integrate/001-architecture-revamp @ 94487f1
+- T10 prerequisite confirmed: spec05 merge 7e138c3 is an ancestor of BASE; wave1 specs01–08 merged. Queue 09→10→11→12→13 with atomic shared merge lock and explicit handoffs. Dev dependencies installed using uv pip (shared venv).
+
+## 2026-11-30 · worktree 11
+worktree 11 · .claude/worktrees/001-architecture-revamp-11 · feat/001-architecture-revamp-11 · base integrate/001-architecture-revamp @ 94487f1
+Prerequisites T04/T06 verified ancestors of BASE. Spec check OK. Requirements-dev installed with uv pip (venv has no pip). Merge queue agreed 09 → 10 → 11 → 12 → 13; shared atomic .git/architecture-revamp-merge.lock and explicit handoff before BASE mutations.
+
+## 2026-11-30 · worktree 13
+worktree 13 · .claude/worktrees/001-architecture-revamp-13 · feat/001-architecture-revamp-13 · base integrate/001-architecture-revamp @ 94487f114730bd66ad39a7419bcc1226564533be
+Development dependencies installed with uv pip (main venv); smoke test_shared.py: 5 passed. BASE uses the last BASE decision. Merge queue acknowledged 09 → 10 → 11 → 12 → 13; shared atomic .git/architecture-revamp-merge.lock and explicit T12 handoff required for BASE commits/merge.
+
+## 2026-11-30 · worktree 09
+worktree 09 · .claude/worktrees/001-architecture-revamp-09 · feat/001-architecture-revamp-09 · base integrate/001-architecture-revamp @ 94487f1
+T04 source a806622 is an ancestor of BASE (merge ed9923e). Using merged BASE rather than the stale dependency branch so all wave-1 changes are present. Smoke test_shared: 5 passed. Requirements-dev installed via uv (venv has no pip). Shared BASE merge queue 09 → 10 → 11 → 12 → 13, atomic .git/architecture-revamp-merge.lock and explicit handoffs.
+
+
+## 2026-11-30 · worktree 12
+worktree 12 · .claude/worktrees/001-architecture-revamp-12 · feat/001-architecture-revamp-12 · base integrate/001-architecture-revamp @ 94487f1
+Spec06 source a878dd7 confirmed ancestor of BASE; spec03 also merged. Spec check OK; smoke test_shared 5 passed. Development dependencies installed via uv pip (main venv lacks pip). Feature docs stay in main; isolated source/tests in WT12. Edge-case-finder added TP26–30 (R3/R5/R8/R13). Wave2 queue confirmed 09→10→11→12→13; atomic shared lock and explicit handoffs before BASE mutations.
+
+## 2026-11-30 · tdd 13
+27/27 rows red (31 parametrized cases, 0 skips). Each fails on the specified missing function/accessor/constructor/detail or the expected misconfiguration assertion; real Postgres rows executed within rollback-only transactions. Test-only guard and snapshot → OK. Edge-case-finder added TP21–27; spec check → OK; no unresolved questions.
+
+## 2026-11-30 · tdd 12
+30/30 TP rows red: missing specified CRM tool module, absent migration, catalog lacks entry. Baseline: 5 failed / 33 missing-symbol fixture errors / 7 preexisting catalog regressions passed, no skips (1.84 s). No collection/import-path typos. Test-only guard OK; 3 files frozen.
+
+- T10 worktree smoke: 5 passed. TDD edge review added TP31–37; 37/37 new rows red (missing behavior/symbols), 12 existing compatibility tests green, zero skips. Initial test import typo corrected before final red run.
+
+T12 TDD correction: first execute run exposed fixture SQL customers.name (should be full_name). Returned to TDD, corrected only that schema name, removed production changes temporarily, reran entire baseline (5 failed / 33 missing-symbol errors / 7 passed; no skips), tests-only guard OK, re-froze 3 files, then restored production changes unchanged. No assertion weakened.
+
+## 2026-11-30 · tdd 11
+42/42 rows red (46 parametrized cases), no skips. Missing specified builders, prepare/handle interfaces and repository methods; no collection errors. Edge finder added TP38–42. Smoke 5 passed. Test-only guard OK; tests frozen. No production code changed during TDD.
+
+## 2026-11-30 · tdd 09
+41 TP rows: 32 red / 9 baseline regression green; 44 owned cases plus scheduler regression tests. Missing routes/sweeper/claim/PreparedDelivery/settings/schema and changed transaction behavior fail for expected reasons; test import corrected before final red capture. Test-only guard and snapshot frozen. Five edge rows TP37-41 trace to R2/R3/R4/R8/R10/R13/R14/R16.
+
+## 2026-11-30 · execute 12 · owned green
+30 green / 30 total; 0 red/disputed/stalled. Owned pytest 45 passed, no skips (7.19 s); real Postgres gateway + migration cases rolled back. Ruff/structure/repo checks/frozen guard passed. Full verifier follows.
+
+## 2026-11-30 · execute 13
+27 green / 27 total, 0 red / disputed / stalled. Owned+scheduler tests: 41 passed, no skips; standalone unit suite: 1069 passed, no skips. Frozen-test guard, added-line repo checks and whitespace check → OK.
+`python scripts/verify_repository.py --coverage` → pass: Ruff lint/format (508 files), Mypy (configured eight files only), structure, compileall and full pytest. Detailed count and measured coverage recorded below. Used MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1, pytest cache disabled and COVERAGE_FILE=/tmp/spec13-execute.coverage; source/verifier unchanged.
+Docker rebuild/health, authenticated job trigger/GET jobs and SeaweedFS missing-object validation → deferred until post-merge main checkout, per spec; no compose mutation from worktree. Demo call → not run (no live-path change, per spec). Passing checks do not establish all production behavior.
+T13 execute full verifier totals: 1080 passed / 0 skipped; 79.15% measured overall coverage (60% gate). One existing Starlette/AnyIO deprecation warning. All full-verifier stages passed.
+
+## 2026-11-30 · execute 12 · full verification
+30/30 rows green, 0 red/disputed/stalled. scripts/verify_repository.py --coverage → pass: Ruff lint/format (510 files), Mypy (eight configured modules), repository structure, compileall, pytest 1086 passed/no skips (41.76 s), 79.09% measured coverage; one existing Starlette/AnyIO deprecation warning. Frozen test, added-line repo and whitespace guards pass. Used MYPY_CACHE_DIR=/dev/null, PYTHONPYCACHEPREFIX=/tmp/t12-pycache, PYTHONDONTWRITEBYTECODE=1, disabled pytest cache, COVERAGE_FILE=/tmp/t12-execute.coverage and direct timestamp-bytecode prewarm to avoid the filesystem atomic-rename issue observed in wave1. No source/verifier changes for workaround. Docker migration/API build/health deferred to main after merge per spec; CRM demo and simulator scenario owned by T17. These checks do not establish every production behavior.
+
+T12 standalone unit suite → pass: 1075 passed/no skips (20.85 s), one existing Starlette/AnyIO warning.
+
+- T10 TP31 harness corrected in a TDD revisit: installed repository JSON codec on second raw connection. Reproved red on archived BASE 94487f1 (missing marker symbol), green on implementation; regenerated frozen hash with this documented setup-only amendment. First owned run 70 pass / 1 harness error; corrected row passes.
+
+## 2026-11-30 · review 13
+27/27 rows green. Independent reviewer: 0 blockers / majors / minors; no fixer required. Lead post-review full verifier → pass: 1080 tests/no skips, 79.15% measured coverage, Ruff/format/Mypy-eight-files/structure/compileall pass. Owned+scheduler 41 passed/no skips; standalone unit1069 passed/no skips. Added-line repo/frozen/spec/whitespace guards → OK. reviews/13-review.md ends Ready: yes. Docker scheduler rebuild/health and real S3+HTTP retention smoke deferred until main after merge per spec; no demo (no live-path change). Awaiting explicit T12 merge-lock handoff in queue 09→10→11→12→13. No BASE commit/merge yet.
+
+## 2026-11-30 · review 12
+Independent deep review: 0 blockers/majors/minors, no fixer required. Parent confirmation full verifier passed: 1086 tests/no skips (43.15 s), 79.09% coverage; all static/compile/repo/frozen/whitespace guards passed. Standalone unit1075, owned45, no skips. 30/30 rows green; reviews/12-review.md ends Ready: yes. Worktree source can now be committed; BASE mutations remain queued until T11 handoff and atomic lock acquisition. Migration/API build/health post-merge; CRM demo T17.
+
+- T10 execute: 37/37 green, 0 red/disputed/stalled. Owned + regression suite 71 passed/no skips; unit suite 1075 passed/no skips (34.71 s). Ruff lint/format, Mypy configured eight modules, structure, compileall, added-line checks and frozen guard passed. Full coverage verifier finishing. Docker dispatcher/simulator/scheduler rebuild and demo reserved for main after merge.
+
+T12 source committed at 6a51e4f on feat/001-architecture-revamp-12 after Ready: yes. Worktree clean. Awaiting explicit T11 merge handoff; no BASE commits/merges by T12 yet.
+
+## 2026-11-30 · execute 09
+41/41 rows green; 0 red / disputed / stalled. Owned + shared consumer tests: 74 passed/no skips.
+- Requirements-dev via uv pip: pass (venv has no pip).
+- Migration019: applied successfully to local Postgres.
+- Ruff lint/format, repository structure, added-line repo checks, frozen-test guard, diff whitespace: pass.
+- Standalone unit suite: 1081 passed/no skips, one existing Starlette/AnyIO warning.
+- Full scripts/verify_repository.py --coverage: pass; lint/format, Mypy (configured eight files only), structure, compileall, 1092 tests passed/no skips, measured coverage 79.79% (60% gate).
+Verifier ran with MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1, pytest cache disabled, COVERAGE_FILE=/tmp/spec09-execute.coverage; no verifier changes. Actual owned TP case count is43 (41 rows plus TP37/TP38 parametrization), with ten existing scheduler tests and21 base-consumer tests in the74-case combined run; earlier tdd line's44 was a counting typo.
+Docker rebuild, compose health, scheduler HTTP probe and demo pending post-merge (worktrees never own containers). Real SMTP/Twilio providers not exercised; deterministic fakes and Postgres prove these tested paths, not every production behavior. Ready for independent deep review.
+T13 reviewed source committed on isolated feat/001-architecture-revamp-13: c5cf515da394696eb5b56f38d6211ee01c383a02 (4 owned files); worktree clean. BASE untouched; still queued after explicit T12 handoff.
+
+- T10 full verification PASS: scripts/verify_repository.py --coverage completed lint, format (513 files), Mypy eight configured modules, structure, compileall, and 1086 tests/no skips; measured coverage 79.34% (60% floor). Independent deep review in progress. Runtime rebuild/demo pending main-only post-merge checks; real Vapi not exercised. Static checks/unit tests do not prove every production behavior.
+
+## 2026-11-30 · execute 11 · owned checks
+42/42 rows green (46 split cases; 140 owned/related tests passed, no skips). Migration 020 applied successfully to local Postgres. Ruff lint/format, structure, frozen-test guard, added-line repo checks and whitespace check pass. Full unit suite and full --coverage verifier running. TDD helper corrections and repeated baseline red proof recorded in decisions.md.
+
+## 2026-11-30 · execute 11 · full verification
+42 green / 42 total; 0 red, disputed, stalled.
+- Development dependencies via uv pip → pass (shared venv has no pip module).
+- Smoke test_shared → pass: 5 passed.
+- Migration runner → pass: 020 applied; no live test fixtures committed.
+- Owned/related pytest → pass: 140 passed, no skips.
+- Ruff check + format check → pass (508 files); structure → pass; Mypy → pass (8 configured modules only); compileall → pass.
+- `pytest tests -q --ignore=tests/integration -p no:cacheprovider` → pass: 1067 passed, no skips.
+- `scripts/verify_repository.py --coverage` → pass: 1078 passed, no skips; measured coverage 79.22%, 60% gate.
+- Added-line repo checks, frozen-test hashes and whitespace guards → pass.
+Full verifier used PYTHONDONTWRITEBYTECODE=1, MYPY_CACHE_DIR=/dev/null, PYTEST_ADDOPTS='-p no:cacheprovider', COVERAGE_FILE=/tmp/t11-execute.coverage; no source/verifier changes. One existing Starlette/AnyIO deprecation warning. Docker rebuild/health and demo not run in the worktree: explicitly post-merge, main checkout only. Passing these checks does not prove all production behavior.
+
+T13 merge queue update: T09 explicitly handed the unoccupied slot to reviewed T13; revised order13 → 09 → 10 → 11 → 12. T09 confirmed no BASE mutation until T13 release/handoff; T10/11/12 notified. T13 atomically acquired .git/architecture-revamp-merge.lock before any BASE commit and holds it through evidence, merge, verification/runtime checks and SHA-log commit. Older queue notes above remain historical.

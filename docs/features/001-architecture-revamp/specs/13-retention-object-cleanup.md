@@ -146,6 +146,15 @@ Postgres rows (TP13-TP18) skip when Postgres is unreachable and commit nothing. 
 - **TP19** (R9, R11, E10) `FakeRetentionDatabase` (table not ready, one tenant) and `RetentionCleanupJob()` with `Settings(storage_provider="not-a-provider")` → `run` returns without error, `call_artifacts_checked is False`, `call_artifact_objects_failed == 0`, `call_artifact_cleanup_aborted is False` · `tests/test_retention_cleanup.py`
 - **TP20** (R12, E3, E4) `FakeArtifactDatabase` with 20 expired rows of A, `FakeStorage.hang_keys` = every key, `delete_timeout_seconds=0.05` → returns in under 1 s with `objects_failed == 5`, `aborted is True`, `rows_deleted == 0`, all 20 rows kept; with `fail_keys` = keys 1, 2 and 4 only (key 3 succeeds) → no abort, `objects_failed == 3`, `rows_deleted == 17` · `tests/test_retention_cleanup.py`
 
+
+- **TP21** (R11, R12) Fake job with two tenants: five object failures for A abort artifact cleanup for B, but expired audit/inbox/processed rows for both tenants and NULL bookkeeping are removed; exactly one cutoff warning. · `tests/test_retention_cleanup.py`
+- **TP22** (R5, R12) Two object failures, foreign keys, then three failures abort after five; foreign keys alone never abort. Guards neither increment nor reset the streak. · `tests/test_retention_cleanup.py`
+- **TP23** (R2, R3, R7) DB row delete raises after object deletion: error propagates and row survives; retry deletes the row despite missing object. · `tests/test_retention_cleanup.py`
+- **TP24** (R2) Provider observes its row still present and no transaction active; DB row deletion observes the object absent. · `tests/test_retention_cleanup.py`
+- **TP25** (R4) CancelledError from storage propagates, preserves all rows and later objects, and records no ordinary failure warning. · `tests/test_retention_cleanup.py`
+- **TP26** (R1, R8, R11) Postgres: equal-age rows sort by id; exact-cutoff rows survive; zero retention selects only past rows; empty selection returns zero result. · `tests/test_retention_cleanup.py`
+- **TP27** (R7, R11) Job with one DELETE 1 and one DELETE 0 increments the call_artifacts metric by exactly one, matching returned details. · `tests/test_retention_cleanup.py`
+
 ## Out of scope
 - A Prometheus counter for failed object deletes (`services/scheduler/metrics.py` is not owned) — Q1.
 - Registering or rescheduling the job (`jobs/registry.py` is owned by T09 in wave 2; interval stays 1 h).
