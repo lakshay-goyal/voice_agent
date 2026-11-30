@@ -230,6 +230,10 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP21** (R16) Consumer replay of a masked dead letter: `services.api_service.admin.service.replay_dead_letter` with repository fakes like `tests/test_admin_dead_letter_replay.py` and an envelope from `mask_dead_letter_envelope` → `replay_method == "republished"`, `result["event_id"]` and the published event's `event_id` and `tenant_id` equal the original · `tests/test_masked_dead_letter_replay.py`
 - **TP22** (R16) Relay replay of a masked dead letter (consumer `outbox-relay`) → `replay_method == "outbox_reset"`, `result["event_id"]` equals the original id, the reset used the raw `event_id` column · `tests/test_masked_dead_letter_replay.py`
 
+- **TP23** (R3) Preparing consumer returns a sentinel object; handle_prepared records whether it received the exact same object → committed True · `tests/test_base_consumer.py`
+- **TP24** (R10) Mask JSON scalars (null, booleans, numbers, empty string), mixed nested lists, and a UUID under customer_name → scalars unchanged, phone masked, UUID name first letter + ***, input unchanged · `tests/test_base_consumer.py`
+- **TP25** (R5) Failing preparing consumer driven by due pending entries through reclaim_pending_messages → prepare runs exactly 1 + consumer_max_retries times, no early ack, next reclaim dead-letters once with remembered error and acks · `tests/test_base_consumer.py`
+
 ## Out of scope
 - Moving notification delivery (T09) or post-call I/O (T11, T14, T15) into `prepare` — they build on this hook.
 - Changing `services/api_service/admin/service.py` replay to read the raw `outbox_events.envelope` — see Q1.
