@@ -132,3 +132,4 @@ Append-only. `decision · why · source`. `OPEN:` lines carry a default that sta
 - OPEN: T17 HTML static "What changed on this branch" list (render code) — default: unchanged — source: P17
 - T17 Q1 answered by feature lead: T17 may fix stale comments/docstrings/README text (no behaviour change) in files that no wave-3 task owns, including the `shared/config.py:146` analyzer comment (T17 Q3, T14 Q5); files owned by T14-T16 are left to those tasks · T17 merges last, so no parallel edit · workflow.md
 - T17 Q2 answered: T17 adds README §7 rows to `tests/test_readme.py` (created in wave 1 by T08) · no W3 owner · specs/17
+- BASE: integrate/001-architecture-revamp
