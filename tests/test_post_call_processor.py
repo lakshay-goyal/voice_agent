@@ -6,6 +6,10 @@ every write, so we can check the call row update and the events saved in the
 outbox. The real repository, outbox and scheduling-interface code is used.
 """
 
+import os
+
+os.environ.setdefault("TELEMETRY_ENABLED", "false")
+
 import asyncio
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -13,14 +17,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from services.post_call_processor.analysis.keyword_analyzer import KeywordCallAnalyzer
-from services.post_call_processor.artifacts.archiver import CallArtifactArchiver
-from services.post_call_processor.crm import CrmUnavailableError
-from services.post_call_processor.crm.base import CallOutcomeRecord, CrmUpdater
-from services.post_call_processor.crm.in_memory_updater import InMemoryCrmUpdater
 from services.post_call_processor.processor import PostCallProcessor
 from shared.config import Settings
 from shared.events import DomainEvent, EventType
-from shared.storage.local_provider import LocalStorageProvider
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
 
@@ -113,133 +112,153 @@ def finalized_event(outcome: str = "completed") -> DomainEvent:
     )
 
 
-def make_processor(tmp_path, crm_updater: CrmUpdater | None = None) -> PostCallProcessor:
-    settings = Settings(service_name="post-call-processor", post_call_callback_delay_seconds=60)
-    archiver = CallArtifactArchiver(LocalStorageProvider(str(tmp_path)), settings.service_name)
-    return PostCallProcessor(settings, archiver, KeywordCallAnalyzer(), crm_updater or InMemoryCrmUpdater())
+class CountingAnalyzer(KeywordCallAnalyzer):
+    def __init__(self):
+        self.count = 0
+
+    async def analyze(self, facts):
+        self.count += 1
+        return await super().analyze(facts)
 
 
-def test_unresolved_call_gets_callback_crm_entry_and_summary(tmp_path):
-    connection = FakeConnection(
-        call_row(),
-        messages=[{"role": "user", "content": "That doesn't solve it.", "spoken_at": None}],
-        tools=[],
+def make_processor(database, analyzer=None):
+    return PostCallProcessor(
+        database,
+        Settings(service_name="post-call-processor", post_call_callback_delay_seconds=60),
+        analyzer or KeywordCallAnalyzer(),
     )
-    crm_updater = InMemoryCrmUpdater()
-    asyncio.run(make_processor(tmp_path, crm_updater).process(finalized_event(), connection))
 
-    # call row: intent + final resolution status (the callback changed it)
-    _, _, intent, resolution_status, summary = connection.call_updates[0]
-    assert resolution_status == "callback_scheduled"
-    assert summary.startswith("The customer said:")
 
-    # callback job booked through the scheduling interface, with our idempotency key
+async def analyze(connection, outcome="completed"):
+    processor = make_processor(connection)
+    event = finalized_event(outcome).model_copy(update={"event_type": "post_call.analysis_requested"})
+    prepared = await processor.prepare(event)
+    await processor.handle_prepared(event, connection, prepared)
+    return connection.events_of_type(EventType.CALL_POST_PROCESSED)[0]["payload"]
+
+
+def test_tp06_unresolved_call_requests_callback_crm_and_summary():
+    connection = FakeConnection(
+        call_row(), [{"role": "user", "content": "That doesn't solve it.", "spoken_at": None}], []
+    )
+    result = asyncio.run(analyze(connection))
+    assert connection.call_updates[0][3] == "callback_scheduled"
     assert len(connection.call_jobs) == 1
-    assert "callback:00000000-0000-0000-0000-00000000c001" in connection.call_jobs[0]
     assert len(connection.events_of_type(EventType.CALL_JOB_SCHEDULED)) == 1
-
-    # transcript stored + CRM updated + summary e-mail requested
-    assert connection.events_of_type(EventType.ARTIFACT_STORED)[0]["payload"]["kind"] == "transcript"
-    assert crm_updater.records_by_store["acme-store"]["00000000-0000-0000-0000-00000000c001"].intent == intent
-    notification = connection.events_of_type(EventType.NOTIFICATION_REQUESTED)[0]
-    assert notification["payload"]["template"] == "call_summary"
-
-    post_processed = connection.events_of_type(EventType.CALL_POST_PROCESSED)[0]["payload"]
-    assert post_processed["resolution_status"] == "callback_scheduled"
-    assert post_processed["crm_updated"] is True
-    assert post_processed["notification_requested"] is True
-    assert post_processed["callback_call_job_id"]
-
-
-def test_failed_call_alerts_support_and_books_no_callback(tmp_path):
-    connection = FakeConnection(
-        call_row(ended_reason="customer-did-not-answer", transcript=None, customer_id=None),
-        messages=[],
-        tools=[],
+    crm = connection.events_of_type("post_call.crm_update_requested")[0]["payload"]
+    assert crm["customer_id"] == str(connection.call_row["customer_id"])
+    assert crm["resolution_status"] == "callback_scheduled"
+    assert crm["summary"] == result["summary"]
+    assert (
+        connection.events_of_type(EventType.NOTIFICATION_REQUESTED)[0]["payload"]["template"]
+        == "call_summary"
     )
-    asyncio.run(make_processor(tmp_path).process(finalized_event("failed"), connection))
+    assert result["crm_update_requested"] is True
+    assert "crm_updated" not in result
+    assert connection.events_of_type(EventType.ARTIFACT_STORED) == []
 
+
+def test_tp07_failed_call_alerts_without_callback():
+    connection = FakeConnection(
+        call_row(ended_reason="customer-did-not-answer", transcript=None, customer_id=None), [], []
+    )
+    result = asyncio.run(analyze(connection, "failed"))
     assert connection.call_jobs == []
-    assert connection.events_of_type(EventType.ARTIFACT_STORED) == []  # nothing was said, no transcript file
     assert (
         connection.events_of_type(EventType.NOTIFICATION_REQUESTED)[0]["payload"]["template"]
         == "call_failed_alert"
     )
-    post_processed = connection.events_of_type(EventType.CALL_POST_PROCESSED)[0]["payload"]
-    assert post_processed["resolution_status"] == "failed"
-    assert post_processed["crm_updated"] is False
-    assert post_processed["callback_call_job_id"] is None
+    assert result["resolution_status"] == "failed"
+    assert result["crm_update_requested"] is False
 
 
-def test_callback_booked_by_the_tool_is_not_booked_again(tmp_path):
+def test_tp08_callback_booked_by_tool_not_booked_again():
     connection = FakeConnection(
         call_row(summary="Customer wants a call tomorrow."),
-        messages=[{"role": "user", "content": "Still not working, call me back", "spoken_at": None}],
-        tools=[{"tool_name": "schedule_callback", "status": "succeeded"}],
+        [{"role": "user", "content": "Still not working, call me back"}],
+        [{"tool_name": "schedule_callback", "status": "succeeded"}],
     )
-    asyncio.run(make_processor(tmp_path).process(finalized_event(), connection))
-
+    result = asyncio.run(analyze(connection))
     assert connection.call_jobs == []
-    post_processed = connection.events_of_type(EventType.CALL_POST_PROCESSED)[0]["payload"]
-    assert post_processed["resolution_status"] == "callback_scheduled"
-    assert post_processed["summary"] == "Customer wants a call tomorrow."  # provider summary registered
+    assert result["resolution_status"] == "callback_scheduled"
+    assert result["summary"] == "Customer wants a call tomorrow."
 
 
-def test_already_processed_call_is_skipped(tmp_path):
-    connection = FakeConnection(call_row(post_processed_at=datetime.now(timezone.utc)), messages=[], tools=[])
-    asyncio.run(make_processor(tmp_path).process(finalized_event(), connection))
+@pytest.mark.parametrize("redial,expected_alerts", [(0, 0), (2, 1)])
+def test_tp09_only_last_no_answer_redial_alerts(redial, expected_alerts):
+    connection = FakeConnection(
+        call_row(
+            ended_reason="customer-did-not-answer",
+            transcript=None,
+            direction="outbound",
+            call_job_redial_number=redial,
+        ),
+        [],
+        [],
+    )
+    asyncio.run(analyze(connection, "failed"))
+    assert len(connection.events_of_type(EventType.NOTIFICATION_REQUESTED)) == expected_alerts
+
+
+def test_tp10_analysis_commit_rechecks_processed_marker():
+    from services.post_call_processor.processor import PreparedAnalysis
+    from services.post_call_processor.analysis.base import CallAnalysis
+
+    connection = FakeConnection(call_row(post_processed_at=datetime.now(timezone.utc)), [], [])
+    asyncio.run(
+        make_processor(connection).handle_prepared(
+            finalized_event(), connection, PreparedAnalysis(CallAnalysis("refund", "unresolved", "S", True))
+        )
+    )
     assert connection.outbox_events == []
     assert connection.call_updates == []
 
 
-class BrokenCrmUpdater(CrmUpdater):
-    async def record_call_outcome(self, tenant_id: str, store_id: str, record: CallOutcomeRecord) -> bool:
-        raise CrmUnavailableError("down")
+def test_tp11_processed_call_never_invokes_analyzer():
+    connection = FakeConnection(call_row(post_processed_at=datetime.now(timezone.utc)), [], [])
+    analyzer = CountingAnalyzer()
+    prepared = asyncio.run(make_processor(connection, analyzer).prepare(finalized_event()))
+    assert prepared.analysis is None
+    assert analyzer.count == 0
 
 
-def test_crm_outage_raises_so_the_event_is_retried(tmp_path):
-    connection = FakeConnection(call_row(), messages=[], tools=[])
-    with pytest.raises(CrmUnavailableError):
-        asyncio.run(make_processor(tmp_path, BrokenCrmUpdater()).process(finalized_event(), connection))
-    # The base class rolls the transaction back; call.post_processed was never saved.
-    assert connection.events_of_type(EventType.CALL_POST_PROCESSED) == []
+@pytest.mark.parametrize(
+    "overrides,store,result",
+    [
+        ({"customer_id": None}, "store", "skipped_no_customer"),
+        ({"customer_phone": None, "customer_phone_number": None}, "store", "skipped_no_customer"),
+        ({}, None, "skipped_no_store"),
+    ],
+)
+def test_tp12_crm_inapplicable_emits_no_request(overrides, store, result):
+    from services.post_call_processor.metrics import POST_CALL_CRM_UPDATES
+
+    connection = FakeConnection(call_row(**overrides), [], [], store)
+    metric = POST_CALL_CRM_UPDATES.labels(result)._value
+    before = metric.get()
+    payload = asyncio.run(analyze(connection))
+    assert payload["crm_update_requested"] is False
+    assert connection.events_of_type("post_call.crm_update_requested") == []
+    assert metric.get() == before + 1
 
 
-def test_unanswered_call_that_will_be_redialed_does_not_alert_support(tmp_path):
-    # Outbound reminder, nobody picked up, first attempt: the workflow engine redials by itself,
-    # so support must not get a "please follow up" e-mail for every unanswered attempt.
-    connection = FakeConnection(
-        call_row(
-            ended_reason="customer-did-not-answer",
-            transcript=None,
-            direction="outbound",
-            call_job_redial_number=0,
-        ),
-        messages=[],
-        tools=[],
-    )
-    asyncio.run(make_processor(tmp_path).process(finalized_event("failed"), connection))
+@pytest.mark.parametrize("change", ["consent", "tool"])
+def test_tp38_commit_uses_current_consent_and_callback_tools(change):
+    async def scenario():
+        connection = FakeConnection(
+            call_row(), [{"role": "user", "content": "Still not working, call me back"}], []
+        )
+        processor = make_processor(connection)
+        event = finalized_event()
+        prepared = await processor.prepare(event)
+        assert prepared.analysis.needs_callback
+        if change == "consent":
+            connection.call_row["customer_consent_status"] = "revoked"
+        else:
+            connection.tools.append({"tool_name": "schedule_callback", "status": "succeeded"})
+        await processor.handle_prepared(event, connection, prepared)
+        assert connection.call_jobs == []
+        assert len(connection.call_updates) == 1
+        assert len(connection.events_of_type(EventType.CALL_POST_PROCESSED)) == 1
 
-    assert connection.events_of_type(EventType.NOTIFICATION_REQUESTED) == []
-    assert (
-        connection.events_of_type(EventType.CALL_POST_PROCESSED)[0]["payload"]["resolution_status"]
-        == "failed"
-    )
-
-
-def test_last_unanswered_redial_alerts_support(tmp_path):
-    # max_no_answer_redials defaults to 2: after redial #2 nobody dials again -> support is told.
-    connection = FakeConnection(
-        call_row(
-            ended_reason="customer-did-not-answer",
-            transcript=None,
-            direction="outbound",
-            call_job_redial_number=2,
-        ),
-        messages=[],
-        tools=[],
-    )
-    asyncio.run(make_processor(tmp_path).process(finalized_event("failed"), connection))
-
-    notification = connection.events_of_type(EventType.NOTIFICATION_REQUESTED)[0]
-    assert notification["payload"]["template"] == "call_failed_alert"
+    asyncio.run(scenario())
