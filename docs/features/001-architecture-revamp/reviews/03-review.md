@@ -33,4 +33,12 @@ The reviewer did not rerun the parent's full suite. The parent owns final verifi
 - Initial verifier/cache attempts were interrupted during slow atomic file renames; one unit run was interrupted by another agent's mistaken PID cancellation. Successful final verifier used MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1 and PYTEST_ADDOPTS='-p no:cacheprovider', after prewarming ignored bytecode with direct writes. No source/check changes were needed. One existing Starlette/AnyIO deprecation warning remains.
 - Docker API rebuild/health and demo: not run in the worktree, per repository contract; queued for main after merge. Live Vapi: not run (local simulator scope). Static checks and passing tests do not prove every production behavior.
 
+## Post-merge checks
+
+- Merge `9915eedb3f6deb9f9957d5dc4b40dd784231007c` into `integrate/001-architecture-revamp`: no conflicts, `--no-ff`; serialized under the shared merge lock.
+- Merged quick verification: Ruff and structure pass; 42 owned/resolver tests pass, no skips.
+- `docker compose up -d --build api`: pass; migration 016 completed and API plus embedding dependency healthy.
+- `scripts/demo_call.py`: pass; every simulator check passed (tools, transfer, tenant isolation, call finalization and billing).
+- Live Vapi: not run; production behavior beyond these local checks remains unproven. No tests were skipped in the completed test runs. No pushes.
+
 Ready: yes

@@ -77,3 +77,7 @@ Smoke: 5 passed. uv pip installed requirements-dev.txt (venv has no pip). Spec c
 
 ## 2026-11-30 · review 03
 Deep code-reviewer: 0 blockers / 0 majors / 0 minors; no fixer needed. Parent confirmed full verification, repo-checks and frozen tests. Ready: yes. Docker API rebuild/health and demo are deferred to the main checkout after merge (worktrees must not run Compose); live Vapi is not exercised. Passing tests and static checks do not prove every production behavior.
+
+## 2026-11-30 · merged 03
+03 · 23/23 green · findings 0 open · Ready: yes · merge 9915eedb3f6deb9f9957d5dc4b40dd784231007c
+Committed feat/001-architecture-revamp-03 at a09e7aa; lifecycle docs ec67727; merged --no-ff into integrate/001-architecture-revamp with no conflicts. Shared atomic .git/architecture-revamp-merge.lock held across commits, merge, merged quick checks, runtime checks and this merge-log commit; all seven peer agents acknowledged waiting. Merged quick verify: Ruff PASS, structure PASS, owned + resolver 42 passed/no skips. docker compose up -d --build api PASS (migration016 completed; api and embedding-service healthy). scripts/demo_call.py PASS: every check passed, including tenant isolation, synchronous tools, transfers, finalization and billing. Live Vapi not run (simulator scope). No pushes.
