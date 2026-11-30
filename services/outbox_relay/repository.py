@@ -8,6 +8,7 @@ tenant-scoped: the relay publishes every tenant's events the same way.
 import asyncpg
 
 from shared.database.connection import Database
+from shared.events.base_consumer import mask_dead_letter_envelope, mask_dead_letter_value
 
 
 async def lock_unpublished_batch(
@@ -74,7 +75,7 @@ async def insert_dead_letter(
     error_message: str,
     tenant_id,
 ) -> None:
-    """Copy a quarantined row into dead_letter_events.
+    """Copy a quarantined row into dead_letter_events with its envelope masked.
 
     Not shared with BaseEventConsumer._dead_letter on purpose: that INSERT only
     keeps the tenant when it still exists (`SELECT id FROM tenants ...`) and runs
@@ -89,7 +90,9 @@ async def insert_dead_letter(
         consumer_name,
         event_id,
         event_type,
-        envelope,
+        mask_dead_letter_envelope(envelope)
+        if isinstance(envelope, dict)
+        else mask_dead_letter_value(envelope),
         error_message,
         tenant_id,
     )

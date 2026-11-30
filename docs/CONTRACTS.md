@@ -283,3 +283,45 @@ with the call row lock (`calls.post_processed_at` set = already done, skipped). 
 | - | Result | `call.post_processed` (payload above) |
 
 Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
+## Consumer prepare step and masked dead letters (001-architecture-revamp T04)
+
+Amends golden rule 4: for network I/O override `prepare(event) -> Any` and
+`handle_prepared(event, connection, prepared) -> None`; `handle_event` stays the
+abstract default hook. The default `prepare` returns `None`; the default
+`handle_prepared` awaits `handle_event` with the transaction connection.
+
+Only consumers overriding `prepare` read `processed_events` through the pool
+before opening a transaction (`consumer_name`, `event_id`). An existing row
+skips preparation and returns `duplicate`. Otherwise `prepare` runs without a
+transaction or row lock, then the normal transaction claims `processed_events`
+and passes the exact prepared result to `handle_prepared`. The claim remains
+the idempotency guarantee: a losing claim discards the result. Preparation must
+be idempotent and provider calls must pass a timeout; it may run again after
+rollback or a racing delivery. Pre-check and preparation errors follow the
+normal retry/dead-letter path. The consumer span and processing timer include
+preparation. Consumers using only `handle_event` retain one transaction per
+delivery and no pool pre-check.
+
+Both the consumer and relay mask stored dead-letter envelopes. Header fields
+`event_id`, `event_type`, `schema_version`, `occurred_at`, `source_service`,
+`tenant_id`, `call_id`, `tool_invocation_id`, `correlation_id`, `causation_id`,
+`trace_context` retain their values. All other keys use `mask_pii` semantics,
+with hyphenated UUID substrings preserved; secret and name key rules still
+apply to UUID-valued strings. Broken relay envelopes also mask unknown
+top-level keys, and non-dict envelopes use the same recursive value masking.
+Consumer unparseable envelopes store `{"raw": <masked raw text>}`. Columns
+`consumer_name`, `event_id`, `event_type`, `tenant_id`, `error_message` keep
+existing values (unknown consumer tenant is NULL).
+
+The consumer computes masked forms before INSERT and sends the masked copy to
+the dead-letter stream even when INSERT fails; failure leaves the delivery
+pending. Parsed stream copies are JSON of the masked envelope, and unparsed
+copies are masked raw text. `mask_dead_letter_value` and
+`mask_dead_letter_envelope` live in `shared/events/base_consumer.py` and are
+reused by `services/outbox_relay/repository.py::insert_dead_letter`.
+
+Replay trade-off: consumer replay republishes the masked stored envelope under
+its original ids, so handlers needing PII receive masked values and can fail
+visibly; relay replay resets the original raw outbox row. No migration, event,
+route or job changes.
