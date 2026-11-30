@@ -1,0 +1,63 @@
+# Progress — 001-architecture-revamp
+
+## 2026-11-30 · init · folder created
+PRD written from `docs/architecture_insights.html` + `docs/ARCHITECTURE_REVIEW.md` §2, §6, §8f, §9.
+
+- P1 Config-first inbound: load the agent config once through the cache before registering the call; the call row's `agent_config_id` is the config sent to Vapi (G2).
+- P2 A call ended without a report is finalized from `call.ended` facts by the lifecycle, and a late report is accepted without double billing (G3).
+- P3 Calls stuck in `forwarding` are reconciled like `in_progress` (G4).
+- P4 The reconciler asks the voice provider for the real call status before failing or timing out a call; the simulator answers locally (F19).
+- P5 The agent config stores LLM and voice providers; `build_assistant` reads them; a manual real-Vapi checklist covers steps 12-15, 24 (G5, S16).
+- P6 Notifications: commit `pending`, send outside any transaction, record the result in a second short transaction, never send twice (G6, F24).
+- P7 One `CrmProvider` with read and write, local fake + HTTP adapter, used by an in-call tool and the post-call update (G7).
+- P8 An LLM-backed `CallAnalyzer` selected by configuration, falling back to keyword rules on failure (G8).
+- P9 The `call.finalized` handler does DB work only; artifacts, CRM and analysis run in their own handlers and short transactions (G9, S7).
+- P10 Outside the local environment, services refuse to start with any `change-me` secret (F3).
+- P11 `dead_letter_events.envelope` is stored PII-masked by consumer and relay (F14).
+- P12 Stuck call-job recovery has an attempt cap and then fails the job with `call_job.failed` (F18).
+- P13 Normalizer: unknown call types are not mapped to outbound; dedupe key has no raw timestamp (F28).
+- P14 `find_first_article` reads `result["articles"]` only (S18).
+- P15 Retention deletes the stored object together with its `call_artifacts` row.
+- P16 `tool_invocations.provider_tool_call_id` is unique per tenant.
+- P17 Demo + integration tests cover the new paths; architecture review and workflow map show every step matching.
+
+## 2026-11-30 · explore · context.md + contracts.md written
+Apps touched: api_service (webhooks, tools, agent_configs, transfers), call_dispatcher, call_lifecycle, post_call_processor, notification_service, outbox_relay, scheduler, voice_simulator, shared (config, events, security, voice, new crm, new llm). Seams: 5 HTTP, 9 event rows, 6 interfaces, 7 migrations, 1 settings block. Open questions: 5.
+
+## 2026-11-30 · workflow · 17 tasks, 3 waves
+Wave 1: T01-T08 · Wave 2: T09-T13 · Wave 3: T14-T17. Deep: T01, T02, T03, T04, T05, T07, T09, T10, T11, T12, T14, T15, T16. File ownership disjoint per wave.
+
+## 2026-11-30 · spec · T06 CRM provider, T07 LLM provider
+- T06 `specs/06-crm-provider.md`: 15 requirements, 24 test rows, check-spec OK; spec-reviewer 3 majors + 13 minors, all fixed, gate rerun OK. Open questions: 5.
+- T07 `specs/07-llm-provider.md`: 17 requirements, 23 test rows, check-spec OK; spec-reviewer 6 majors + 10 minors (+1 duplicate question), all fixed, gate rerun OK. Open questions: 3.
+
+## 2026-11-30 · spec · T01, T03, T08 written
+- T01 `specs/01-config-first-inbound.md` · 12 R · 21 TP · check OK · spec-reviewer: 10 findings, all fixed, check OK again.
+- T03 `specs/03-webhook-keys-and-tool-ids.md` · 11 R · 20 TP · check OK · spec-reviewer: 15 findings, all fixed (two as Open questions for the feature lead: contracts.md row 016 wording, CONTRACTS.md lines 178/189 cleanup owner), check OK again.
+- T08 `specs/08-agent-config-providers.md` · 13 R · 23 TP · check OK · spec-reviewer: 10 findings, all fixed, check OK again.
+- Postgres tests in all three run inside a rolled-back transaction (savepoints for code that opens its own transactions); nothing is committed to the shared dev database.
+
+## 2026-11-30 · spec · T02 secret guard, T04 consumer prepare + masked dead letters, T05 missing report + forwarding reconcile
+- T02 `specs/02-startup-secret-guard.md`: 8 requirements, 11 test rows, check-spec OK; spec-reviewer 2 majors + 4 medium + 4 minor, all fixed (empty-secret refusal dropped: every secret check already fails closed), gate rerun OK. Open questions: 4.
+- T04 `specs/04-consumer-prepare-and-masked-dead-letters.md`: 16 requirements, 22 test rows, check-spec OK; spec-reviewer 3 majors + 4 medium + 10 minor, all fixed, gate rerun OK. Open questions: 7.
+- T05 `specs/05-missing-report-and-forwarding-reconcile.md`: 16 requirements, 28 test rows, check-spec OK; spec-reviewer 2 majors + 4 medium + 5 low, all fixed (index + stuck-after-marker as open questions), gate rerun OK. Open questions: 6.
+
+## 2026-11-30 · spec · T12 in-call CRM read tool, T13 retention object cleanup
+- T12 `specs/12-crm-read-tool.md`: 14 requirements, 25 test rows, check-spec OK; spec-reviewer 12 findings (1 untestable row, 2 weak "CRM not asked" rows, missing R5/R8/R9 error paths and rows, DB-state-dependent migration rows, Depends T03), all fixed, gate rerun OK. Open questions: 7.
+- T13 `specs/13-retention-object-cleanup.md`: 12 requirements, 20 test rows, check-spec OK; spec-reviewer 14 findings (storage-down run blocking the scheduler → R12 cutoff of 5 consecutive failures, 10 s/object; untestable ordering/audit rows; missing table-not-ready row), all fixed, gate rerun OK. Open questions: 6.
+
+## 2026-11-30 · spec · T11 post-call event split, T14 LLM call analyzer, T15 late report enrichment
+- T11 `specs/11-post-call-event-split.md`: 20 requirements, 37 test rows, check-spec OK; spec-reviewer 3 majors + 6 medium + 13 minor, all fixed (pg_locks-based no-lock test, step attributes + handler adapters on the consumer, CRM conclusions from payload / customer from DB, analyzer-raises and E19/E9 rows added), gate rerun OK. Open questions: 5.
+- T14 `specs/14-llm-call-analyzer.md`: 12 requirements, 17 test rows, check-spec OK; spec-reviewer 4 majors + 14 minors, all fixed (mask-then-shorten, 45 s analyzer deadline under the 60 s reclaim idle time, validation via `find_schema_errors`, `transfer_to_human` kept as a fact rule), gate rerun OK. Open questions: 5.
+- T15 `specs/15-late-report-enrichment.md`: 11 requirements, 19 test rows, check-spec OK; spec-reviewer 7 medium + 10 low, all fixed (fixed ValueError messages, empty-report / lines-only / partial-artifact rows, repository SQL guards tested, summary replacement made an open question), gate rerun OK. Open questions: 4.
+
+## 2026-11-30 · spec · T09 two-phase notifications, T10 provider status poll, T16 stuck-job reset cap
+- T09 `specs/09-two-phase-notification-delivery.md`: 21 requirements, 36 test rows, check-spec OK; spec-reviewer 3 major + 14 minor + 3 nit, all fixed (result now recorded in `prepare`'s second short transaction, correlation id only with a call id, absolute BASE path), gate rerun OK. Open questions: 10.
+- T10 `specs/10-provider-status-poll.md`: 19 requirements, 30 test rows, check-spec OK; spec-reviewer 4 major + 15 minor, all fixed (malformed provider bodies → unavailable, provider-active calls get a new timeout window via `updated_at`, alternating poll lists, `$3::jsonb`, SavepointDatabase defined), gate rerun OK. Open questions: 9.
+- T16 `specs/16-stuck-job-reset-cap.md`: 12 requirements, 16 test rows, check-spec OK; spec-reviewer 2 major + 4 medium + 12 minor, all fixed (`call.failed` only when an undialed call was actually failed; slow-dispatcher race recorded as Q7 for T17), gate rerun OK. Open questions: 8.
+
+## 2026-11-30 · spec · T17 live-path proof and docs
+- T17 `specs/17-live-path-proof-and-docs.md`: 39 requirements, 53 test rows, check-spec OK; spec-reviewer 1 major + 10 medium + 13 minor, all fixed (bounded waits R39, scheduler 200 `failed` and 2xx `{"error"}` treated as FAILED, injectable `http_client` so failure branches are unit-tested, probe moved to `scripts/demo_call.py`, CONTRACTS cleanup list widened to :17-18/:81/:96/:112/:205-209, distinct limit keywords, `max(60, missed_webhook_minutes)` window), gate rerun OK. Open questions: 10.
+
+## 2026-11-30 · spec · all 17 specs written, check-spec OK, spec-reviewer findings fixed
+Wave 1: 01-08 · Wave 2: 09-13 · Wave 3: 14-17. Contracts.md amended from writer reports (016, 019, 022, dead-letter masking, guard envs, CRM read routes, LLM base URL). Next: commit `docs/features/` on BASE, then `/feature-worktree 001-architecture-revamp NN` for every wave-1 spec.
