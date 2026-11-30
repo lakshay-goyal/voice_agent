@@ -352,6 +352,12 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP35** (R17) `main.create_notification_worker(FakeDatabase(), FakeEventBus(), Settings(_env_file=None))` returns a `NotificationConsumer` whose `http_router`, mounted in a `FastAPI` app, answers `401` on `POST /jobs/sweep-stuck-notifications` without a token (route exists, guarded) · `tests/test_notification_routes.py`
 - **TP36** (R18) `build_job_registry(Settings(call_dispatcher_url=..., billing_url=..., notification_service_url="http://notification:8080/"))` → `sweep_stuck_notifications` is the last job, `kind == "http"`, interval 60, URL `http://notification:8080/jobs/sweep-stuck-notifications`; `Settings(_env_file=None).notification_service_url == "http://notification:8080"` · `tests/test_scheduler_registry.py`
 
+- **TP37** (R3, R4, R10) Outbox save raises after a successful/failed record UPDATE: transaction rolls back to sending, no result event/counter; redelivery never resends · `tests/test_notification_consumer.py`
+- **TP38** (R2) Existing failed/unknown rows return None from prepare, remain unchanged, count exact status skip and never send · `tests/test_notification_consumer.py`
+- **TP39** (R13, R14) Candidate changes to sent after scan: sweep emits no failed/alert event, records no unknown metric and repairs none of that row · `tests/test_notification_stuck_sweep.py`
+- **TP40** (R13, R14, R16) Aggregate alert save fails after two same-tenant unknown updates: both rows/events roll back, unknown metrics unchanged · `tests/test_notification_stuck_sweep.py`
+- **TP41** (R8) Alert-email pool read rejects any open transaction; alert still selects tenant recipient and delivers · `tests/test_notification_consumer.py`
+
 ## Out of scope
 - Making an SMTP attempt that times out after the server accepted the message safe — see Q6.
 - `docker-compose.yml` `NOTIFICATION_SERVICE_URL` override and scheduler `depends_on: notification` — see Q1.
