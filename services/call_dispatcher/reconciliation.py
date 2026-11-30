@@ -11,7 +11,7 @@ every minute over HTTP (see routes.py). Each returns how many rows it repaired.
                        -> back to 'pending' + call_job.failed(will_retry) so the
                           task queue enqueues them again
 3. reconcile_calls     calls that never got their webhooks -> 'failed' + call.failed
-                       (also calls that hung up but never got their end-of-call report)
+                       ended without a report -> marker + call.report.missing for lifecycle
 
 Architecture note (RELIABILITY): "reconciliation of uncertain dial outcomes".
 """
@@ -23,7 +23,7 @@ from shared.database.connection import Database
 from shared.events.event_types import EventType
 from shared.events.outbox import save_event_to_outbox
 from shared.telemetry import get_logger, get_tracer
-from services.call_dispatcher.job_events import DialFailureRecorder, DispatchEvents
+from services.call_dispatcher.job_events import DialFailureRecorder, DispatchEvents, iso_or_none
 from services.call_dispatcher.metrics import REPAIRS
 from services.call_dispatcher.repository import DispatchRepository
 from services.call_dispatcher.voice_providers.base import VoiceProvider
@@ -34,6 +34,7 @@ tracer = get_tracer(__name__)
 DIALING_UNCERTAIN_AFTER_SECONDS = 60  # a dial request times out after 10s, so 60s is safely "stuck"
 IN_PROGRESS_TIMEOUT_MINUTES = 60  # a real conversation may be long; only give up after an hour
 MISSED_WEBHOOK_REASON = "missed_webhook_timeout"
+REPORT_TIMEOUT_REASON = "report_timeout"
 ROWS_PER_RUN = 100
 
 
@@ -168,8 +169,8 @@ class DispatchReconciler:
     # ------------------------------------------------------------------
     async def reconcile_calls(self) -> int:
         """
-        Calls stuck in queued / ringing / in_progress, or 'ended' without a report
-        -> 'failed' + call.failed (the call lifecycle then finalizes them as failed).
+        Silent queued / ringing / in_progress / forwarding calls -> failed + call.failed.
+        Ended calls without reports -> one marker + call.report.missing; lifecycle finalizes.
         A call whose call.started / call.ended the lifecycle has not read yet is not
         "silent": the query checks the API's inbox markers too (see the repository).
 
@@ -206,4 +207,24 @@ class DispatchReconciler:
                         "call timed out waiting for webhooks",
                         extra={"call_id": call_id, "tenant_id": str(call["tenant_id"])},
                     )
-            return len(timed_out_calls)
+                missing_reports = await self.repository.mark_reports_missing(
+                    connection, self.settings.report_grace_minutes, ROWS_PER_RUN
+                )
+                for call in missing_reports:
+                    call_id = str(call["id"])
+                    event = self.events.new_event(
+                        EventType.CALL_REPORT_MISSING,
+                        call["tenant_id"],
+                        call_id,
+                        call_id,
+                        {
+                            "reason": REPORT_TIMEOUT_REASON,
+                            "ended_at": iso_or_none(call["ended_at"]),
+                            "started_at": iso_or_none(call["started_at"]),
+                            "ended_reason": call["ended_reason"],
+                            "call_job_id": str(call["call_job_id"]) if call["call_job_id"] else None,
+                        },
+                    )
+                    await save_event_to_outbox(connection, event)
+                    REPAIRS.labels(job="reconcile_calls", action="report_missing").inc()
+            return len(timed_out_calls) + len(missing_reports)

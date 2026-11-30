@@ -67,6 +67,7 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 013_redials.sql | workflow-engine | `call_jobs.redial_of_job_id`, `call_jobs.redial_number` (no-answer redial chain) |
 | 014_users.sql | api auth | `users` (email per tenant, scrypt `password_hash`, role owner/admin/viewer) |
 | 015_post_call_processing.sql | api ingress / post-call-processor | `call_reports` (one end-of-call report per call, UNIQUE (tenant_id, call_id)); `calls.intent`, `calls.resolution_status`, `calls.post_processed_at`; index `(tenant_id, intent)` |
+| 017_report_timeouts.sql | call-dispatcher (001 T05) | calls.report_missing_at + partial index (tenant_id, status, updated_at) WHERE status IN (ended, forwarding) |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -110,6 +111,8 @@ Version-1 envelopes (no tenant) are upgraded on read by `upgrade_envelope()` (te
 | `payment.succeeded` / `payment.failed` | billing / api (payment webhook) | `{payment_id, invoice_id, amount, currency, provider_payment_id, error?}` |
 | `artifact.stored` | post-call-processor / api | `{artifact_id, kind: "transcript"\|"recording"\|"knowledge_document", storage_key, content_type, size_bytes}` |
 | `alert.raised` | scheduler / dispatcher / api (alertmanager webhook) | `{alert_name, severity: "warning"\|"critical", message, details}` |
+| `call.report.missing` | call-dispatcher | `{reason: "report_timeout", ended_at, started_at, ended_reason, call_job_id}`; nullable timestamps are ISO 8601; lifecycle finalizes from locked facts |
+| `call.report.enriched` | call-lifecycle | `{call_report_id, previous_status: "finalized"\|"failed", summary_present: bool, recording_present: bool}`; follow-up of a late report |
 
 Failed call outcome: `ended_reason` in `{"customer-did-not-answer", "customer-busy", "voicemail", "error", "pipeline-error"}` or starts with `"error"` or `duration_seconds == 0` -> `"failed"`; `"assistant-forwarded-call"` -> `"transferred"`; else `"completed"`.
 
@@ -126,6 +129,7 @@ Failed call outcome: `ended_reason` in `{"customer-did-not-answer", "customer-bu
 | notification-service (compose service `notification`) | `notification.requested`, `alert.raised` (emits `notification.sent` / `notification.failed`) |
 | workflow-engine | `commerce.*`, `campaign.created`, `payment.failed`, `call.finalized` (no-answer redial) |
 | task-queue | `call_job.scheduled`, `call_job.deferred`, `call_job.failed` (only `will_retry=true`) |
+| call-lifecycle (001 T05 addition) | also `call.report.missing`; also emits `call.report.enriched` |
 
 ## Call / job status values
 
@@ -283,3 +287,33 @@ with the call row lock (`calls.post_processed_at` set = already done, skipped). 
 | - | Result | `call.post_processed` (payload above) |
 
 Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
+
+## Report timeouts and late reports (001-architecture-revamp T05)
+
+`REPORT_GRACE_MINUTES` / `Settings.report_grace_minutes` defaults to 10. Dispatcher
+`reconcile_calls` fails silent `forwarding` calls like `in_progress` calls after
+`max(60, missed_webhook_minutes)` minutes, provided no call.ended marker/report exists.
+It never fails an `ended` call: after the report grace period it sets
+`report_missing_at` once, preserving status and `updated_at`, and saves
+`call.report.missing` in the same transaction. Reconcile returns failures + marked reports.
+The lifecycle locks the tenant's call; only `ended` without a saved report finalizes
+from row facts. Duration is rounded elapsed seconds, clamped to zero; either missing
+timestamp means zero. Existing duration wins. Outcome uses `decide_call_outcome`;
+the job completes and one `call.finalized` carries the re-read duration. A saved report
+wins a race with the timeout. Unknown/wrong-tenant missing-report calls warn and ack.
+
+A report arriving for `finalized` or `failed` fills only empty timestamps/text
+(`COALESCE`, text also `NULLIF(column, '')`), saves messages, and emits
+`call.report.enriched` once through consumer deduplication. Status and billed
+`duration_seconds` stay unchanged, including NULL (billed zero). No new
+`call.finalized` or billing event is emitted. Histogram
+`late_report_duration_drift_seconds` observes absolute reported minus billed duration
+(NULL billed duration = zero), including zero; absent reported duration is not observed.
+Unknown/wrong-tenant report.received retains its ValueError/retry behavior.
+`report_missing_at` is historical and is not cleared by a late report.
+
+This section supersedes the earlier lifecycle sentence "emits only call.finalized",
+the dispatcher sentence about failing ended calls without a report, and the scheduler
+`reconcile_calls` row's "or ended without a report" failure rule. T17 removes those
+superseded descriptions after the waves merge.

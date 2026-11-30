@@ -204,3 +204,9 @@ class DispatchRepository:
         return await call_repository.fail_calls_missing_webhooks(
             connection, waiting_minutes, in_progress_minutes, reason, limit
         )
+
+    async def mark_reports_missing(
+        self, connection: asyncpg.Connection, grace_minutes: int, limit: int
+    ) -> list[dict]:
+        """Expose the atomic report-timeout claim on the caller's transaction."""
+        return await call_repository.mark_reports_missing(connection, grace_minutes, limit)

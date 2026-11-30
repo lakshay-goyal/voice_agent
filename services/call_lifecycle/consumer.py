@@ -8,7 +8,8 @@ CallLifecycleConsumer - keeps the `calls` table in sync with what happens on the
                                 the live heads-up to support is sent by the post-call processor)
     call.transferred         -> status forwarding (the caller is with a human now)
     call.ended               -> status ended (the customer hung up; we wait for the report)
-    call.report.received     -> save the report + conversation, then FINALIZE
+    call.report.received     -> FINALIZE, or enrich terminal calls without re-billing
+    call.report.missing      -> FINALIZE an ended call from stored hang-up facts
     call.failed              -> FINALIZE with outcome failed
 
 This worker is the ONLY owner of the call status moves in_progress, forwarding,
@@ -17,8 +18,8 @@ call status"). The API only records webhooks and emits the events. Events can co
 late or twice, so every move is checked with call_status.can_move_to() on the
 locked row: a status never moves backwards and a duplicate changes nothing.
 
-The call is finalized only when the required information - the end-of-call
-report - is there. A report without a call.ended before it also counts as the end.
+The call is finalized from its report or, after the report timeout, its stored
+hang-up facts. A report without a call.ended before it also counts as the end.
 The tool count for call.finalized is read from `tool_invocations`, so tool events
 are not needed here.
 
@@ -36,7 +37,7 @@ import asyncpg
 
 from shared.config import Settings
 from shared.database.connection import Database
-from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType
+from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType, save_event_to_outbox
 from shared.telemetry.logging_setup import get_logger
 
 from services.call_lifecycle import repository
@@ -47,12 +48,20 @@ from services.call_lifecycle.call_status import (
     can_move_to,
 )
 from services.call_lifecycle.finalizer import CallFinalizer
-from services.call_lifecycle.metrics import CALL_LIFECYCLE_TRANSFERS
+from services.call_lifecycle.metrics import CALL_LIFECYCLE_TRANSFERS, LATE_REPORT_DURATION_DRIFT_SECONDS
 from services.call_lifecycle.outcome import (
     OUTCOME_FAILED,
     decide_call_outcome,
     parse_timestamp,
     should_finalize,
+)
+
+from services.call_lifecycle.report_timeout import (
+    build_report_enriched_payload,
+    duration_drift_seconds,
+    duration_from_ended_facts,
+    is_late_report,
+    may_finalize_from_ended_facts,
 )
 
 logger = get_logger(__name__)
@@ -61,7 +70,7 @@ TRANSFER_STATUS_FORWARDED = "forwarded"
 
 
 class CallLifecycleConsumer(BaseEventConsumer):
-    """Apply call events to stored state and finalize calls when reports arrive."""
+    """Apply call events, finalize finished calls, and retain late report material."""
 
     consumer_name = "call-lifecycle"
     interested_event_types = {
@@ -69,6 +78,7 @@ class CallLifecycleConsumer(BaseEventConsumer):
         EventType.CALL_STARTED,
         EventType.CALL_ENDED,
         EventType.CALL_REPORT_RECEIVED,
+        EventType.CALL_REPORT_MISSING,
         EventType.CALL_FAILED,
         EventType.CALL_TRANSFER_REQUESTED,
         EventType.CALL_TRANSFERRED,
@@ -83,6 +93,7 @@ class CallLifecycleConsumer(BaseEventConsumer):
             EventType.CALL_STARTED: self.handle_call_started,
             EventType.CALL_ENDED: self.handle_call_ended,
             EventType.CALL_REPORT_RECEIVED: self.handle_call_report_received,
+            EventType.CALL_REPORT_MISSING: self.handle_call_report_missing,
             EventType.CALL_FAILED: self.handle_call_failed,
             EventType.CALL_TRANSFER_REQUESTED: self.handle_transfer_requested,
             EventType.CALL_TRANSFERRED: self.handle_call_transferred,
@@ -148,6 +159,9 @@ class CallLifecycleConsumer(BaseEventConsumer):
         if call is None:
             # Raising makes the base class retry, then dead-letter (so nothing is lost silently).
             raise ValueError(f"call.report.received for unknown call {event.call_id}")
+        if is_late_report(call["status"]):
+            await self._enrich_from_late_report(event, connection, call)
+            return
         if not should_finalize(call["status"], event.event_type):
             logger.info("call already finalized, ignoring its report", extra={"call_id": event.call_id})
             return
@@ -174,6 +188,59 @@ class CallLifecycleConsumer(BaseEventConsumer):
         updated_call = await repository.lock_call(connection, tenant_id, event.call_id)
         outcome = decide_call_outcome(ended_reason, duration_seconds)
         await self.finalizer.finalize(event, connection, updated_call, outcome, ended_reason)
+
+    async def handle_call_report_missing(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
+        """Finalize an unreported hang-up from the locked row, letting any saved report win."""
+        call = await repository.lock_call(connection, event.tenant_id, event.call_id)
+        if call is None:
+            logger.warning(
+                "call.report.missing for unknown call",
+                extra={"tenant_id": event.tenant_id, "call_id": event.call_id},
+            )
+            return
+        has_report = await repository.has_call_report(connection, event.tenant_id, event.call_id)
+        if not may_finalize_from_ended_facts(call["status"], has_report):
+            return
+        await repository.set_duration_if_missing(
+            connection,
+            event.tenant_id,
+            event.call_id,
+            duration_from_ended_facts(call["started_at"], call["ended_at"]),
+        )
+        updated_call = await repository.lock_call(connection, event.tenant_id, event.call_id)
+        outcome = decide_call_outcome(updated_call["ended_reason"], updated_call["duration_seconds"])
+        await self.finalizer.finalize(event, connection, updated_call, outcome, updated_call["ended_reason"])
+
+    async def _enrich_from_late_report(
+        self, event: DomainEvent, connection: asyncpg.Connection, call: asyncpg.Record
+    ) -> None:
+        """Store late material and announce it without changing the first billable outcome."""
+        payload = event.payload
+        await repository.enrich_call_from_late_report(
+            connection,
+            event.tenant_id,
+            event.call_id,
+            started_at=parse_timestamp(payload.get("started_at")),
+            ended_at=parse_timestamp(payload.get("ended_at")),
+            ended_reason=payload.get("ended_reason"),
+            summary=payload.get("summary"),
+            transcript=payload.get("transcript"),
+            recording_url=payload.get("recording_url"),
+        )
+        await self._save_conversation(
+            connection, event.tenant_id, event.call_id, payload.get("messages") or []
+        )
+        enriched = event.create_follow_up(
+            EventType.CALL_REPORT_ENRICHED,
+            build_report_enriched_payload(payload["call_report_id"], call["status"], payload),
+            self.settings.service_name,
+        )
+        await save_event_to_outbox(connection, enriched)
+        drift = duration_drift_seconds(
+            call["duration_seconds"], _to_int_or_none(payload.get("duration_seconds"))
+        )
+        if drift is not None:
+            LATE_REPORT_DURATION_DRIFT_SECONDS.observe(drift)
 
     async def handle_call_failed(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """

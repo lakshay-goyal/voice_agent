@@ -30,3 +30,16 @@ See the [test navigation index](../../tests/README.md) for additional directly r
 Keep SQL in repositories, business decisions in services/handlers, and HTTP
 translation in routes. Reuse `shared/` contracts and factories; preserve the
 tenant, idempotency, and transaction rules in the contracts.
+
+
+## Missing and late reports
+
+`call.report.missing` finalizes an `ended` call from its stored timestamps and
+ended reason after `REPORT_GRACE_MINUTES` (default 10). A report already saved by
+the API wins over that timeout. Other statuses are unchanged.
+
+Late `call.report.received` events fill empty fields and store conversation lines
+on `finalized`/`failed` calls, then emit `call.report.enriched` for downstream
+processing. They preserve status and billed duration and never finalize again.
+`late_report_duration_drift_seconds` records the absolute difference from the
+first billed duration; a NULL stored duration counts as zero.
