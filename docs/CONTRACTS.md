@@ -70,6 +70,7 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 016_tenant_scoped_tool_call_ids.sql | 001 T03 | `tool_invocations` / `call_transfers`: `UNIQUE (tenant_id, provider_tool_call_id)` replaces global UNIQUE; only tool_invocations changes its conflict target |
 | 017_report_timeouts.sql | call-dispatcher (001 T05) | calls.report_missing_at + partial index (tenant_id, status, updated_at) WHERE status IN (ended, forwarding) |
 | 018_agent_config_providers.sql | 001 T08 | `agent_configs.llm_provider` (default openai), `voice_provider` (default vapi); nullable copies on `agent_config_versions` |
+| 021_crm_tool_permission.sql | tool gateway (001-architecture-revamp T12) | seed tenant_tool_permissions (demo tenants, 'lookup_crm_contact', true), ON CONFLICT DO NOTHING; every other tenant stays fail-closed |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -172,6 +173,7 @@ Signatures (async unless noted):
   `shared/security/signatures.py::sign_body(raw, secret)`, `signature_is_valid(raw, header, secret)`;
   `services/api_service/tools/base_tool.py::ToolContext(database, settings, tenant_id, call_id, customer_id, agent_config_id, correlation_id, tool_invocation_id)`.
 - Tool names: `search_knowledge_base, get_customer_profile, get_call_history, create_support_ticket, schedule_callback, transfer_to_human, lookup_order, get_product_info, lookup_commerce_customer`.
+- Tool added by 001-architecture-revamp T12: lookup_crm_contact (arguments {}; phone = the call's customer phone in its tenant, store = tenant_integrations; result {found, contact: {name, email_masked, tags, last_outcome} | null}; CRM down or > 6 s -> tool.failed with a fixed message).
 
 ## Correlating calls + tenant resolution (live path)
 
