@@ -1,5 +1,5 @@
 """
-Business rules for agent configurations ("Agent Configuration - Prompts / tools / voice").
+Business rules for agent configurations (prompts, tools, model and voice providers).
 
 Rules:
   - A config belongs to exactly one tenant.

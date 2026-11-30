@@ -159,6 +159,39 @@ curl -X POST localhost:8130/simulate/order-delayed -H 'content-type: application
 3. In Vapi set the phone number's server URL to `<PUBLIC_WEBHOOK_URL>/webhooks/vapi` and secret `VAPI_WEBHOOK_SECRET`.
 4. `docker compose up -d`, then `POST /api/call-jobs` with a tenant key.
 
+### Manual Vapi test checklist
+
+Prerequisites: complete §5 steps 1–4 above and activate an agent config for the
+calling tenant. Use a real Vapi call; the simulator cannot verify speech or model
+behavior. Keep the Vapi call log and `GET /api/calls/{id}` open for the same call.
+
+1. **Steps 12 and 13 — speech/transcription:** call the tenant number and say a
+   known sentence. Confirm that Vapi's transcript and our `call_messages` (the
+   `messages` returned by `GET /api/calls/{id}`) contain that sentence.
+2. **Step 14 — model/tool decision:** ask a question needing an enabled tool.
+   Confirm a `tool-calls` webhook in the Vapi log and a `tool_invocations` row
+   (`tool_invocations` in the call detail) containing its arguments and result.
+3. **Step 15 — reply without a tool:** say a greeting or small-talk question.
+   Confirm the spoken response and no new `tool_invocations` row for that turn.
+4. **Step 24 — voice output:** listen to the reply and confirm it uses the
+   configured voice, then inspect `assistant.voice.provider` / `voiceId` in Vapi.
+5. **Switch providers:** these are agent-config fields, not the `VOICE_PROVIDER` /
+   `LLM_PROVIDER` env var (dialer / post-call client). Send one
+   `PUT /api/agent-configs/{id}` with a matching model and voice, for example:
+   ```json
+   {"llm_provider": "anthropic", "llm_model": "<an Anthropic model id listed by Vapi>", "voice_provider": "11labs", "voice_id": "<an ElevenLabs voice id>"}
+   ```
+   Activate with `POST /api/agent-configs/{id}/activate`, call again, and repeat
+   the checks. In the Vapi call log confirm `assistant.model.provider` and
+   `assistant.voice.provider` match the saved values. Add vendor credentials in
+   Vapi's Integrations tab when required. Supported IDs are documented in the
+   [model reference](https://docs.vapi.ai/providers/model/overview),
+   [voice reference](https://docs.vapi.ai/providers/voice/overview), and
+   [assistant API reference](https://docs.vapi.ai/api-reference/assistants/create).
+6. **Failures:** a provider/model or provider/voice mismatch is accepted by our
+   API. Inspect Vapi's call log error and the call's `ended_reason` / `status` in
+   `GET /api/calls/{id}`; choose matching IDs and repeat the call.
+
 ## 6. Production practices used
 
 - **Transactional outbox** - DB change + event in one transaction; only the relay publishes; poison rows quarantined to the DLQ and replayable.
