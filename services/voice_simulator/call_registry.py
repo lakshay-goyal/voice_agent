@@ -52,3 +52,15 @@ def describe_call(call_session: CallSession) -> dict:
         "status": call_session.status,
         "metadata": dict(call_session.metadata),
     }
+
+
+def describe_call_status(call_session: CallSession) -> dict:
+    """Expose the simulator's available status facts without inventing end times."""
+    return {
+        **describe_call(call_session),
+        "endedReason": None,
+        "startedAt": call_session.started_at.isoformat()
+        if call_session.status in {"in-progress", "forwarding", "ended"}
+        else None,
+        "endedAt": None,
+    }

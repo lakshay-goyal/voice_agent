@@ -179,6 +179,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.anthropic.com"
     llm_timeout_seconds: float = 15.0
 
+    # --- provider status poll (001-architecture-revamp T10) ---
+    # Ask the voice provider before timing out a silent call or missing report.
+    provider_status_poll_enabled: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:
