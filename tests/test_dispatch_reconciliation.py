@@ -587,3 +587,354 @@ async def test_t10_tp36_missing_end_time_uses_utc_poll_time(connection):
             f"call-event:{call['id']}:call.ended",
         )
         assert raw["ended_at"] == timestamp
+
+
+# Spec 16: capped abandoned-claim recovery.
+class RecoveryDatabase(PollDatabase):
+    """Discard both buffered state and events on transaction failure."""
+
+    def __init__(self, jobs):
+        super().__init__()
+        self.jobs = {row["id"]: dict(row) for row in jobs}
+        self.calls = {
+            row["call_id"]: {"status": "queued", "ended_reason": None} for row in jobs if row["call_id"]
+        }
+
+    @asynccontextmanager
+    async def transaction(self):
+        from copy import deepcopy
+
+        before = deepcopy((self.jobs, self.calls))
+        try:
+            async with super().transaction():
+                yield self
+        except BaseException:
+            self.jobs, self.calls = before
+            raise
+
+
+class RecoveryRepository:
+    """Apply the specified repository state changes on UUID-keyed fake rows."""
+
+    def __init__(self, database, settled=False):
+        self.database, self.settled = database, settled
+
+    async def lock_stuck_claimed_jobs(self, connection, stuck_minutes, limit):
+        assert connection.active
+        return [dict(row) for row in connection.jobs.values() if row["status"] == "claimed"][:limit]
+
+    async def reset_claimed_job(self, connection, tenant_id, job_id):
+        row = connection.jobs[job_id]
+        if self.settled or row["status"] != "claimed" or row["tenant_id"] != tenant_id:
+            return None
+        row.update(
+            status="pending",
+            scheduled_at=datetime.now(timezone.utc),
+            recovery_resets=row["recovery_resets"] + 1,
+            last_error="reset by recovery: stuck in claimed",
+        )
+        return dict(row)
+
+    async def mark_job_failed(self, connection, tenant_id, job_id, call_id, key, error):
+        assert call_id is None and key is None
+        assert connection.jobs[job_id]["tenant_id"] == tenant_id
+        connection.jobs[job_id].update(status="failed", last_error=error)
+
+    async def fail_undialed_call(self, connection, tenant_id, call_id):
+        row = connection.calls.get(call_id)
+        if row and row["status"] in ("queued", "ringing"):
+            row.update(status="failed", ended_reason="error")
+            return True
+        return False
+
+
+def recovery_row(resets=0, call=False):
+    return dict(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        call_id=uuid4() if call else None,
+        attempts=2,
+        recovery_resets=resets,
+        status="claimed",
+    )
+
+
+def recovery_worker(database, repository=None, cap=3):
+    from services.call_dispatcher.repository import DispatchRepository
+
+    config = Settings(_env_file=None, max_stuck_job_resets=cap, stuck_job_minutes=5)
+    repository = repository or (
+        RecoveryRepository(database)
+        if isinstance(database, RecoveryDatabase)
+        else DispatchRepository(database)
+    )
+    return DispatchReconciler(config, database, repository, None, DispatchEvents(config), None)
+
+
+def recovery_metrics():
+    return tuple(
+        REGISTRY.get_sample_value(name, labels) or 0
+        for name, labels in (
+            ("call_dispatcher_repairs_total", {"job": "recover_stuck_jobs", "action": "reset"}),
+            ("call_dispatcher_repairs_total", {"job": "recover_stuck_jobs", "action": "gave_up"}),
+            ("call_jobs_failed_total", {"will_retry": "false"}),
+        )
+    )
+
+
+def test_t16_tp01_cap_decision_counts_allowed_resets():
+    from services.call_dispatcher.reconciliation import decide_stuck_job_action
+
+    for resets, cap, action in (
+        (0, 3, "reset"),
+        (2, 3, "reset"),
+        (3, 3, "give_up"),
+        (5, 3, "give_up"),
+        (0, 0, "give_up"),
+        (0, -1, "give_up"),
+    ):
+        assert decide_stuck_job_action(resets, cap) == action
+
+
+def test_t16_tp02_give_up_message_and_configured_cap(monkeypatch):
+    from services.call_dispatcher.reconciliation import stuck_job_give_up_error
+
+    assert stuck_job_give_up_error(3) == "gave up: stuck in claimed after 3 recovery resets"
+    monkeypatch.delenv("MAX_STUCK_JOB_RESETS", raising=False)
+    assert Settings(_env_file=None).max_stuck_job_resets == 3
+    monkeypatch.setenv("MAX_STUCK_JOB_RESETS", "4")
+    assert Settings(_env_file=None).max_stuck_job_resets == 4
+
+
+def test_t16_tp08_first_recovery_resets_job_and_commits_retry_event():
+    row = recovery_row()
+    database = RecoveryDatabase([row])
+    before = recovery_metrics()
+    assert asyncio.run(recovery_worker(database).recover_stuck_jobs()) == 1
+    stored = database.jobs[row["id"]]
+    assert (stored["status"], stored["recovery_resets"]) == ("pending", 1)
+    assert len(database.events) == 1 and database.transactions == 1
+    event = database.events[0]
+    assert event["call_id"] is None and event["correlation_id"] == str(row["id"])
+    assert event["tenant_id"] == str(row["tenant_id"])
+    assert event["payload"] == dict(
+        call_job_id=str(row["id"]),
+        attempt=2,
+        will_retry=True,
+        resets=1,
+        error="stuck in claimed (dispatcher stopped before dialing)",
+        next_attempt_at=stored["scheduled_at"].isoformat(),
+    )
+    assert recovery_metrics() == (before[0] + 1, before[1], before[2])
+
+
+def test_t16_tp09_cap_fails_undialed_call_and_counts_only_committed_failure():
+    row = recovery_row(3, call=True)
+    database = RecoveryDatabase([row])
+    before = recovery_metrics()
+    assert asyncio.run(recovery_worker(database).recover_stuck_jobs()) == 1
+    error = "gave up: stuck in claimed after 3 recovery resets"
+    assert database.jobs[row["id"]] == row | dict(status="failed", last_error=error)
+    assert database.calls[row["call_id"]] == dict(status="failed", ended_reason="error")
+    assert [event["event_type"] for event in database.events] == ["call_job.failed", "call.failed"]
+    job_event, call_event = database.events
+    assert job_event["payload"] == dict(
+        call_job_id=str(row["id"]), error=error, attempt=2, will_retry=False, next_attempt_at=None, resets=3
+    )
+    assert call_event["payload"] == dict(reason=error, call_job_id=str(row["id"]), provider_call_id=None)
+    for event in database.events:
+        assert event["call_id"] == event["correlation_id"] == str(row["call_id"])
+    assert recovery_metrics() == (before[0], before[1] + 1, before[2] + 1)
+
+
+def test_t16_tp10_give_up_without_call_emits_only_job_failure():
+    database = RecoveryDatabase([recovery_row(3)])
+    assert asyncio.run(recovery_worker(database).recover_stuck_jobs()) == 1
+    assert [event["event_type"] for event in database.events] == ["call_job.failed"]
+    assert database.events[0]["payload"]["will_retry"] is False
+
+
+def test_t16_tp11_live_and_failed_calls_are_preserved():
+    rows = [recovery_row(3, call=True), recovery_row(3, call=True)]
+    database = RecoveryDatabase(rows)
+    for row, status in zip(rows, ("in_progress", "failed")):
+        database.calls[row["call_id"]]["status"] = status
+    before = {key: dict(value) for key, value in database.calls.items()}
+    assert asyncio.run(recovery_worker(database).recover_stuck_jobs()) == 2
+    assert database.calls == before
+    assert [event["event_type"] for event in database.events] == ["call_job.failed"] * 2
+
+
+def test_t16_tp12_settled_job_does_not_emit_or_count_reset():
+    database = RecoveryDatabase([recovery_row()])
+    before = recovery_metrics()
+    assert (
+        asyncio.run(
+            recovery_worker(database, RecoveryRepository(database, settled=True)).recover_stuck_jobs()
+        )
+        == 0
+    )
+    assert database.events == [] and recovery_metrics() == before
+
+
+def test_t16_tp13_mixed_batch_is_committed_together():
+    rows = [recovery_row(0), recovery_row(1), recovery_row(3)]
+    database = RecoveryDatabase(rows)
+    assert asyncio.run(recovery_worker(database).recover_stuck_jobs()) == 3
+    assert database.transactions == 1 and len(database.events) == 3
+    assert [database.jobs[row["id"]]["status"] for row in rows] == ["pending", "pending", "failed"]
+    assert [event["payload"]["resets"] for event in database.events] == [1, 2, 3]
+
+
+async def recovery_outbox(connection):
+    return [
+        row["envelope"]
+        for row in await connection.fetch("SELECT envelope FROM outbox_events ORDER BY created_at,event_id")
+    ]
+
+
+async def real_recovery_fixture(connection):
+    from tests.test_call_job_repository import recovery_tables, recovery_job
+    from tests.test_call_repository import GLOBEX
+
+    await recovery_tables(connection)
+    rows = [
+        await recovery_job(connection, resets=1),
+        await recovery_job(connection, resets=3, call_status="queued"),
+        await recovery_job(connection, resets=0, tenant=GLOBEX),
+    ]
+    return rows, recovery_worker(SavepointDatabase(connection))
+
+
+@database_test
+async def test_t16_tp14_outbox_error_rolls_back_entire_batch(connection):
+    from unittest.mock import patch
+    import pytest
+    from services.call_dispatcher import reconciliation as module
+    from tests.test_call_job_repository import job_state
+
+    rows, worker = await real_recovery_fixture(connection)
+    original, saves = module.save_event_to_outbox, 0
+
+    async def fail_second(connection, event):
+        nonlocal saves
+        saves += 1
+        if saves == 2:
+            raise RuntimeError("outbox down")
+        await original(connection, event)
+
+    before = recovery_metrics()
+    with patch.object(module, "save_event_to_outbox", fail_second):
+        with pytest.raises(RuntimeError, match="outbox down"):
+            await worker.recover_stuck_jobs()
+    assert [await job_state(connection, row) for row in rows] == rows
+    assert await recovery_outbox(connection) == []
+    assert await connection.fetchval("SELECT status FROM calls WHERE id=$1", rows[1]["call_id"]) == "queued"
+    assert recovery_metrics() == before
+
+
+@database_test
+async def test_t16_tp15_real_batch_preserves_tenant_event_identity(connection):
+    from tests.test_call_job_repository import job_state
+
+    rows, worker = await real_recovery_fixture(connection)
+    assert await worker.recover_stuck_jobs() == 3
+    states = [await job_state(connection, row) for row in rows]
+    assert [(row["status"], row["recovery_resets"]) for row in states] == [
+        ("pending", 2),
+        ("failed", 3),
+        ("pending", 1),
+    ]
+    events = await recovery_outbox(connection)
+    assert len(events) == 4
+    for row, resets, retry in zip(rows, (2, 3, 1), (True, False, True)):
+        event = next(
+            e
+            for e in events
+            if e["event_type"] == "call_job.failed" and e["payload"]["call_job_id"] == str(row["id"])
+        )
+        assert event["tenant_id"] == str(row["tenant_id"])
+        assert (event["payload"]["resets"], event["payload"]["will_retry"]) == (resets, retry)
+    call_event = next(e for e in events if e["event_type"] == "call.failed")
+    assert call_event["call_id"] == str(rows[1]["call_id"])
+    assert await connection.fetchval("SELECT status FROM calls WHERE id=$1", rows[1]["call_id"]) == "failed"
+
+
+@database_test
+async def test_t16_tp16_task_queue_stops_give_up_but_delivers_reset(connection):
+    from shared.events.domain_event import DomainEvent
+    from services.task_queue.commands import build_dial_task
+
+    rows, worker = await real_recovery_fixture(connection)
+    await worker.recover_stuck_jobs()
+    events = {
+        e["payload"]["call_job_id"]: DomainEvent.model_validate(e)
+        for e in await recovery_outbox(connection)
+        if e["event_type"] == "call_job.failed"
+    }
+    assert build_dial_task(events[str(rows[1]["id"])]) is None
+    task = build_dial_task(events[str(rows[0]["id"])])
+    assert task.payload["call_job_id"] == str(rows[0]["id"])
+    assert task.tenant_id == str(rows[0]["tenant_id"])
+
+
+@database_test
+async def test_t16_tp17_call_failed_save_error_rolls_back_call_jobs_and_metrics(connection):
+    from unittest.mock import patch
+    import pytest
+    from services.call_dispatcher import reconciliation as module
+    from tests.test_call_job_repository import job_state
+
+    rows, worker = await real_recovery_fixture(connection)
+    original = module.save_event_to_outbox
+
+    async def fail_after_call_changed(connection, event):
+        if event.event_type == "call.failed":
+            assert (
+                await connection.fetchval("SELECT status FROM calls WHERE id=$1", rows[1]["call_id"])
+                == "failed"
+            )
+            raise RuntimeError("call event down")
+        await original(connection, event)
+
+    before = recovery_metrics()
+    with patch.object(module, "save_event_to_outbox", fail_after_call_changed):
+        with pytest.raises(RuntimeError, match="call event down"):
+            await worker.recover_stuck_jobs()
+    assert [await job_state(connection, row) for row in rows] == rows
+    assert await recovery_outbox(connection) == []
+    assert await connection.fetchval("SELECT status FROM calls WHERE id=$1", rows[1]["call_id"]) == "queued"
+    assert recovery_metrics() == before
+
+
+def test_t16_tp18_ringing_fails_but_finalized_call_is_preserved():
+    for status, expected, event_types in (
+        ("ringing", "failed", ["call_job.failed", "call.failed"]),
+        ("finalized", "finalized", ["call_job.failed"]),
+    ):
+        row = recovery_row(3, call=True)
+        database = RecoveryDatabase([row])
+        database.calls[row["call_id"]]["status"] = status
+        assert asyncio.run(recovery_worker(database).recover_stuck_jobs()) == 1
+        assert database.calls[row["call_id"]]["status"] == expected
+        assert [event["event_type"] for event in database.events] == event_types
+
+
+def test_t16_tp19_second_run_without_reclaim_has_no_effect():
+    database = RecoveryDatabase([recovery_row(), recovery_row(3, call=True)])
+    worker = recovery_worker(database)
+    assert asyncio.run(worker.recover_stuck_jobs()) == 2
+    before, events = recovery_metrics(), list(database.events)
+    states = {key: dict(value) for key, value in database.jobs.items()}
+    assert asyncio.run(worker.recover_stuck_jobs()) == 0
+    assert database.jobs == states and database.events == events and recovery_metrics() == before
+
+
+def test_t16_tp20_nonpositive_cap_gives_up_on_first_detection():
+    for cap in (0, -1):
+        row = recovery_row()
+        database = RecoveryDatabase([row])
+        assert asyncio.run(recovery_worker(database, cap=cap).recover_stuck_jobs()) == 1
+        assert database.jobs[row["id"]]["status"] == "failed"
+        assert database.jobs[row["id"]]["recovery_resets"] == 0
+        assert database.events[0]["payload"]["will_retry"] is False
