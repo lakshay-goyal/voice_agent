@@ -67,6 +67,7 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 013_redials.sql | workflow-engine | `call_jobs.redial_of_job_id`, `call_jobs.redial_number` (no-answer redial chain) |
 | 014_users.sql | api auth | `users` (email per tenant, scrypt `password_hash`, role owner/admin/viewer) |
 | 015_post_call_processing.sql | api ingress / post-call-processor | `call_reports` (one end-of-call report per call, UNIQUE (tenant_id, call_id)); `calls.intent`, `calls.resolution_status`, `calls.post_processed_at`; index `(tenant_id, intent)` |
+| 018_agent_config_providers.sql | 001 T08 | `agent_configs.llm_provider` (default openai), `voice_provider` (default vapi); nullable copies on `agent_config_versions` |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -283,3 +284,21 @@ with the call row lock (`calls.post_processed_at` set = already done, skipped). 
 | - | Result | `call.post_processed` (payload above) |
 
 Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
+### Agent config providers (001 T08)
+
+Agent configs and every new version snapshot store `llm_provider` and
+`voice_provider`, versioned like `llm_model`. Config defaults are `openai` /
+`vapi`; versions saved before migration 018 keep NULL providers.
+The API accepts exact, case-sensitive provider IDs from `SUPPORTED_LLM_PROVIDERS`
+(openai, anthropic, google, groq, azure-openai) and `SUPPORTED_VOICE_PROVIDERS`
+(vapi, 11labs, azure, cartesia, deepgram, openai, playht) in
+`shared/voice/assistant_builder.py`. Invalid IDs return 422 naming the field.
+An update with null ignores that field; identical values create no version or event.
+`AgentConfigOut` exposes both strings; `AgentConfigVersionOut` exposes nullable
+strings. `config.created` / `config.updated.changed_fields` includes provider
+names when changed. `build_assistant` reads the stored providers, falling back
+to openai / vapi for absent, null or empty values. These are per-assistant fields,
+separate from the VOICE_PROVIDER dialer and LLM_PROVIDER post-call settings.
+The simulator knowledge helper accepts only a dictionary with an `articles` list,
+returning its first dictionary or None, matching `search_knowledge_base`.
