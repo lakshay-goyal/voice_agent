@@ -53,7 +53,7 @@ class OrderStatusScenario(CallScenario):
         call_session.assistant_says("You're welcome! Have a great day. Goodbye!")
         await self.pause()
 
-        await self.send_end_of_call_report(
+        await self.end_call(
             call_session,
             webhook_client,
             ended_reason="customer-ended-call",

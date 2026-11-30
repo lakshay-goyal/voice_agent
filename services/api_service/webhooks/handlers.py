@@ -15,7 +15,7 @@ For every webhook:
          then answer from the cached config / approved destination.
 
      CALL_ENVELOPE  status-update / end-of-call-report / others
-         inbox + call update + events in ONE transaction; we only answer
+         inbox + events (+ call_reports / transfer row) in ONE transaction; we only answer
          {"ok": true} after the commit ("ack async webhooks after durable commit").
          If anything fails, nothing is saved and Vapi retries.
 

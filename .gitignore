@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 .env
 .pytest_cache/
+
+# Claude Code: per-spec worktrees and personal settings
+.claude/worktrees/
+.claude/settings.local.json

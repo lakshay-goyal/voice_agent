@@ -14,7 +14,7 @@ class NoAnswerScenario(CallScenario):
         await self.pause()
 
         # Nobody spoke, so there are no messages and the duration is 0.
-        await self.send_end_of_call_report(
+        await self.end_call(
             call_session,
             webhook_client,
             ended_reason="customer-did-not-answer",

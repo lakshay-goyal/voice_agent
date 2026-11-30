@@ -15,6 +15,15 @@ avoid counting calls twice". So:
       recorded twice, even if the event is delivered twice
     - usage.recorded is emitted ONLY when the insert really happened, in the
       same transaction as the insert (outbox)
+
+Workflow steps 26-27 (during the call) and after-call steps A1-A3
+(ids from docs/ARCHITECTURE_REVIEW.md section 8):
+    - each successful tool is recorded while the call is running, keyed by its
+      own tool_invocation_id ("tool:<id>")
+    - the final call consumption is ONLY the talk time ("voice:<call_id>").
+      It never adds the tools again (tool_call_count in call.finalized is
+      ignored on purpose), and a replayed call.finalized hits the same
+      source_key, so it is recorded once.
 """
 
 import asyncpg
@@ -32,6 +41,16 @@ from services.usage_metering.rate_card import select_effective_rate_card
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
+
+
+def voice_source_key(call_id: str) -> str:
+    """One voice usage per call, however often call.finalized is delivered."""
+    return f"voice:{call_id}"
+
+
+def tool_source_key(tool_invocation_id: str) -> str:
+    """One tool usage per tool invocation, separate from the call's voice usage."""
+    return f"tool:{tool_invocation_id}"
 
 
 class UsageMeteringConsumer(BaseEventConsumer):
@@ -62,7 +81,7 @@ class UsageMeteringConsumer(BaseEventConsumer):
 
         rate_card = await self._rate_card_for(event, connection)
         charge = rate_card.price_voice_call(duration_seconds)
-        await self._record_usage(event, connection, charge, source_key=f"voice:{event.call_id}")
+        await self._record_usage(event, connection, charge, source_key=voice_source_key(event.call_id))
 
     async def handle_tool_succeeded(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         if not event.tool_invocation_id:
@@ -72,7 +91,7 @@ class UsageMeteringConsumer(BaseEventConsumer):
 
         rate_card = await self._rate_card_for(event, connection)
         charge = rate_card.price_tool_call()
-        await self._record_usage(event, connection, charge, source_key=f"tool:{event.tool_invocation_id}")
+        await self._record_usage(event, connection, charge, source_key=tool_source_key(event.tool_invocation_id))
 
     async def handle_tool_failed(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """Failed tools are not billed (see module docstring); we only count them."""

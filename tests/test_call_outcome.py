@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from services.call_lifecycle.outcome import decide_call_outcome, parse_timestamp
+from services.call_lifecycle.outcome import decide_call_outcome, parse_timestamp, should_finalize
 
 
 @pytest.mark.parametrize(
@@ -50,3 +50,28 @@ def test_parse_timestamp_accepts_milliseconds():
 def test_parse_timestamp_empty_is_none():
     assert parse_timestamp(None) is None
     assert parse_timestamp("") is None
+
+
+# ----------------------------------------------------------------------
+# should_finalize: a call is finalized exactly once
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("call_status", ["queued", "ringing", "in_progress", "forwarding", "ended"])
+@pytest.mark.parametrize("event_type", ["call.report.received", "call.failed"])
+def test_live_or_ended_call_can_be_finalized(call_status, event_type):
+    assert should_finalize(call_status, event_type) is True
+
+
+@pytest.mark.parametrize("event_type", ["call.report.received", "call.failed"])
+def test_finalized_call_is_never_finalized_again(event_type):
+    assert should_finalize("finalized", event_type) is False
+
+
+def test_failed_row_still_waits_for_call_failed():
+    # The dispatcher / reconciler mark the row 'failed' in the same transaction as call.failed.
+    assert should_finalize("failed", "call.failed") is True
+
+
+def test_late_report_for_failed_call_is_ignored():
+    assert should_finalize("failed", "call.report.received") is False

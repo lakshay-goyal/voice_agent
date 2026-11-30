@@ -9,7 +9,8 @@ class EventType:
     # --- call events (produced by the API from Vapi webhooks) ---
     CALL_RECEIVED = "call.received"          # inbound call arrived
     CALL_STARTED = "call.started"            # customer picked up / call is live
-    CALL_ENDED = "call.ended"                # end-of-call report received
+    CALL_ENDED = "call.ended"                # customer hung up (status-update "ended")
+    CALL_REPORT_RECEIVED = "call.report.received"   # final end-of-call report saved
     CALL_FAILED = "call.failed"              # could not connect / dial failed / missed webhooks
     CALL_TRANSFER_REQUESTED = "call.transfer_requested"   # agent asked for a human
     CALL_TRANSFERRED = "call.transferred"                 # transfer report (forwarded or failed)
@@ -29,10 +30,12 @@ class EventType:
 
     # --- follow-up events (produced by consumers) ---
     CALL_FINALIZED = "call.finalized"                    # call lifecycle
-    NOTIFICATION_REQUESTED = "notification.requested"    # call lifecycle / workflow / others
+    NOTIFICATION_REQUESTED = "notification.requested"    # post-call processor / workflow engine
     NOTIFICATION_SENT = "notification.sent"              # notification service
     NOTIFICATION_FAILED = "notification.failed"          # notification service
     USAGE_RECORDED = "usage.recorded"                    # usage metering (rated usage)
+    BILLING_USAGE_ACCRUED = "billing.usage.accrued"      # billing (charge added to the open invoice)
+    CALL_POST_PROCESSED = "call.post_processed"          # post-call processor (intent, resolution, follow-ups)
 
     # --- agent configuration (produced by the API) ---
     CONFIG_CREATED = "config.created"
@@ -55,7 +58,7 @@ class EventType:
     PAYMENT_FAILED = "payment.failed"            # billing or API (payment webhook)
 
     # --- storage ---
-    ARTIFACT_STORED = "artifact.stored"          # call lifecycle / API (knowledge upload)
+    ARTIFACT_STORED = "artifact.stored"          # post-call processor / API (knowledge upload)
 
     # --- operations ---
     ALERT_RAISED = "alert.raised"                # scheduler / dispatcher / relay -> notification

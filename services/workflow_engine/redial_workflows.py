@@ -147,6 +147,16 @@ async def handle_call_finalized(event: DomainEvent, connection: asyncpg.Connecti
                            "redial_number": job["redial_number"]})
         return decision.outcome
 
+    blocked_outcome = await _customer_blocks_redial(connection, event, job)
+    if blocked_outcome is not None:
+        return blocked_outcome
+
+    await _schedule_redial_job(connection, event, context, job, decision)
+    return OUTCOME_REDIAL_SCHEDULED
+
+
+async def _customer_blocks_redial(connection: asyncpg.Connection, event: DomainEvent, job: asyncpg.Record) -> str | None:
+    """Returns the skip outcome when the customer is unknown or on the do-not-call list, else None."""
     customer = await repository.find_customer(connection, event.tenant_id, job["customer_id"])
     if customer is None:
         return OUTCOME_UNKNOWN_CUSTOMER
@@ -154,7 +164,17 @@ async def handle_call_finalized(event: DomainEvent, connection: asyncpg.Connecti
         logger.info("customer is on the do-not-call list, no redial",
                     extra={"tenant_id": event.tenant_id, "call_id": event.call_id})
         return OUTCOME_DO_NOT_CALL
+    return None
 
+
+async def _schedule_redial_job(
+    connection: asyncpg.Connection,
+    event: DomainEvent,
+    context: WorkflowContext,
+    job: asyncpg.Record,
+    decision: RedialDecision,
+) -> None:
+    """Create the redial job (a copy of the original job, due after the back-off delay)."""
     root_job_id = find_root_job_id(job["id"], job["redial_of_job_id"])
     scheduled_at = datetime.now(timezone.utc) + timedelta(seconds=decision.delay_seconds)
 
@@ -187,4 +207,3 @@ async def handle_call_finalized(event: DomainEvent, connection: asyncpg.Connecti
                "redial_of_job_id": str(root_job_id), "redial_number": decision.next_redial_number,
                "delay_seconds": decision.delay_seconds},
     )
-    return OUTCOME_REDIAL_SCHEDULED

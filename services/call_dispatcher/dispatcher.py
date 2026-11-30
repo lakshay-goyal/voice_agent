@@ -48,7 +48,7 @@ from services.call_dispatcher.metrics import (
     UNCERTAIN_DIALS,
 )
 from services.call_dispatcher.repository import DispatchRepository
-from services.call_dispatcher.scenarios import choose_scenario, find_order_id
+from services.call_dispatcher.call_reason import find_order_id
 from services.call_dispatcher.voice_providers.base import OutboundCallRequest, VoiceProvider
 
 logger = get_logger(__name__)
@@ -298,7 +298,6 @@ class CallDispatcher:
             customer_name=plan.customer["full_name"],
             assistant=assistant,
             phone_number_id=plan.provider_phone_number_id,
-            scenario=choose_scenario(job["reason"]),
             extra_metadata=extra_metadata,
         )
 

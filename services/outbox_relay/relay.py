@@ -24,6 +24,7 @@ from shared.database.connection import Database
 from shared.events.domain_event import DomainEvent
 from shared.events.event_bus import EventBus
 from shared.telemetry import extract_trace_context, get_logger, get_tracer
+from services.outbox_relay import repository
 from services.outbox_relay.cleanup import OutboxCleanup
 from services.outbox_relay.metrics import (
     OUTBOX_EVENTS_QUARANTINED,
@@ -89,22 +90,7 @@ class OutboxRelay:
             return False
 
         async with self.database.transaction() as connection:
-            rows = await connection.fetch(
-                """
-                SELECT event_id, event_type, tenant_id, envelope, attempts
-                FROM outbox_events
-                WHERE published_at IS NULL
-                  AND quarantined_at IS NULL
-                  -- back-off: wait 2^attempts seconds (max $2) after a failed attempt
-                  AND (last_attempt_at IS NULL
-                       OR last_attempt_at + make_interval(secs => LEAST(power(2, attempts), $2)) <= now())
-                ORDER BY created_at
-                LIMIT $1
-                FOR UPDATE SKIP LOCKED
-                """,
-                BATCH_SIZE,
-                MAX_RETRY_DELAY_SECONDS,
-            )
+            rows = await repository.lock_unpublished_batch(connection, BATCH_SIZE, MAX_RETRY_DELAY_SECONDS)
 
             for row in rows:
                 await self.publish_one_row(connection, row)
@@ -126,10 +112,7 @@ class OutboxRelay:
             ):
                 await self.event_bus.publish(event)
 
-            await connection.execute(
-                "UPDATE outbox_events SET published_at = now() WHERE event_id = $1",
-                event_id,
-            )
+            await repository.mark_published(connection, event_id)
             OUTBOX_EVENTS_RELAYED.labels(outcome="published").inc()
         except Exception as error:
             OUTBOX_EVENTS_RELAYED.labels(outcome="failed").inc()
@@ -146,34 +129,15 @@ class OutboxRelay:
                 "could not publish outbox event, will retry with back-off",
                 extra={"event_id": str(event_id), "attempt": failed_attempts, "error": error_text},
             )
-            await connection.execute(
-                """
-                UPDATE outbox_events
-                SET attempts = attempts + 1, last_error = $2, last_attempt_at = now()
-                WHERE event_id = $1
-                """,
-                event_id,
-                error_text,
-            )
+            await repository.record_failed_attempt(connection, event_id, error_text)
             return
 
         # Last attempt failed -> quarantine. Both statements run in the
         # relay's transaction, so the row is either quarantined AND visible
         # in dead_letter_events, or neither.
-        await connection.execute(
-            """
-            UPDATE outbox_events
-            SET attempts = attempts + 1, last_error = $2, last_attempt_at = now(), quarantined_at = now()
-            WHERE event_id = $1
-            """,
-            event_id,
-            error_text,
-        )
-        await connection.execute(
-            """
-            INSERT INTO dead_letter_events (consumer_name, event_id, event_type, envelope, error_message, tenant_id)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            """,
+        await repository.quarantine(connection, event_id, error_text)
+        await repository.insert_dead_letter(
+            connection,
             OUTBOX_RELAY_CONSUMER_NAME,
             event_id,
             row["event_type"],
@@ -189,14 +153,8 @@ class OutboxRelay:
         )
 
     async def update_lag_metric(self) -> None:
-        unpublished_count = await self.database.fetchval(
-            "SELECT count(*) FROM outbox_events WHERE published_at IS NULL AND quarantined_at IS NULL"
-        )
-        OUTBOX_UNPUBLISHED_ROWS.set(unpublished_count)
-        quarantined_count = await self.database.fetchval(
-            "SELECT count(*) FROM outbox_events WHERE published_at IS NULL AND quarantined_at IS NOT NULL"
-        )
-        OUTBOX_QUARANTINED_ROWS.set(quarantined_count)
+        OUTBOX_UNPUBLISHED_ROWS.set(await repository.count_unpublished(self.database))
+        OUTBOX_QUARANTINED_ROWS.set(await repository.count_quarantined(self.database))
 
 
 def create_outbox_relay(database: Database, event_bus: EventBus, settings: Settings) -> OutboxRelay:

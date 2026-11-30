@@ -2,7 +2,9 @@
 CallScenario = a script for one kind of fake phone call.
 
 Each scenario only says WHAT happens on the call (play). The shared helpers here
-handle HOW to send the end-of-call report, so every scenario reports the same way.
+handle HOW a call ends, so every scenario ends the same way - like real Vapi:
+  1. status-update "ended"   (the customer hung up)
+  2. end-of-call-report      (the final report: summary, transcript, recording, messages)
 """
 
 import asyncio
@@ -54,7 +56,7 @@ class CallScenario(ABC):
             return f"According to our article '{title}': {short_content}"
         return "I could not find an article about that, but I have noted your question."
 
-    async def send_end_of_call_report(
+    async def end_call(
         self,
         call_session: CallSession,
         webhook_client: VapiWebhookClient,
@@ -63,11 +65,26 @@ class CallScenario(ABC):
         duration_seconds: float | None = None,
         has_recording: bool = True,
     ) -> None:
-        """The final webhook: everything the api needs to finish the call (no recording if nobody answered)."""
+        """Hang up first, then send the final report (real Vapi also sends them as two webhooks)."""
         if duration_seconds is None:
             duration_seconds = call_session.duration_seconds()
+        await webhook_client.send_status(call_session, "ended", {"endedReason": ended_reason})
+        await self.pause()   # the report always comes a moment after the hang-up
+        await self.send_end_of_call_report(
+            call_session, webhook_client, ended_reason, summary, duration_seconds, has_recording
+        )
+
+    async def send_end_of_call_report(
+        self,
+        call_session: CallSession,
+        webhook_client: VapiWebhookClient,
+        ended_reason: str,
+        summary: str,
+        duration_seconds: float,
+        has_recording: bool,
+    ) -> None:
+        """The final webhook: everything the api needs to finish the call (no recording if nobody answered)."""
         ended_at = call_session.started_at.timestamp() + duration_seconds
-        call_session.status = "ended"
         await webhook_client.send(
             call_session,
             "end-of-call-report",

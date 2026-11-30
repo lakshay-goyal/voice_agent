@@ -9,19 +9,27 @@ Diagram rule: "Billing consumes ONLY rated usage; avoid counting calls twice".
       usage can never be billed twice, even if usage.recorded is delivered
       twice or re-played from the dead-letter table.
 
+After-call steps A4-A6 and step 28 during the call, per tool (ids from
+docs/ARCHITECTURE_REVIEW.md section 8):
+the new line updates the ledger for the next invoice, and we emit
+`billing.usage.accrued` (amount + new invoice subtotal). A duplicate
+usage.recorded adds no line, so it emits nothing.
+
 Everything happens inside the base consumer's transaction (the
-processed_events row, the invoice upsert and the line insert commit together).
+processed_events row, the invoice upsert, the line insert and the
+billing.usage.accrued outbox row commit together).
 """
 
 import asyncpg
 
 from shared.config import Settings
 from shared.database.connection import Database
-from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType
+from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType, save_event_to_outbox
 from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.tracing import get_tracer
 
 from services.billing import repository
+from services.billing.accrual import build_usage_accrued_payload
 from services.billing.invoicing import InvoiceCloser
 from services.billing.metrics import BILLING_LINE_ITEMS
 from services.billing.payments.factory import create_payment_provider
@@ -97,6 +105,14 @@ class BillingConsumer(BaseEventConsumer):
             )
             if line_id is None:
                 raise DuplicateLineItemRaceError(f"line for {usage.source_key} was inserted concurrently")
+
+            # Only a NEW line reaches this point, so the event is emitted once per line item.
+            accrued_event = event.create_follow_up(
+                EventType.BILLING_USAGE_ACCRUED,
+                build_usage_accrued_payload(invoice, usage),
+                self.settings.service_name,
+            )
+            await save_event_to_outbox(connection, accrued_event)
 
         BILLING_LINE_ITEMS.labels("added").inc()
         logger.info(

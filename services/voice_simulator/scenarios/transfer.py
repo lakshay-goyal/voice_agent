@@ -6,6 +6,7 @@ Webhooks, in the order real Vapi sends them:
   tool-calls transfer_to_human          (the agent decides a human is needed)
   transfer-destination-request          (Vapi asks the api WHERE to forward - approved number only)
   status-update forwarding              (+ destination)
+  status-update ended                   (the call is over for the assistant)
   end-of-call-report endedReason=assistant-forwarded-call
 """
 
@@ -43,7 +44,7 @@ class TransferScenario(CallScenario):
         if destination_number is None:
             # The api had no approved number: the assistant apologises and ends the call normally.
             call_session.assistant_says("I'm sorry, nobody is available right now. We will call you back.")
-            await self.send_end_of_call_report(
+            await self.end_call(
                 call_session, webhook_client,
                 ended_reason="assistant-ended-call",
                 summary="The customer asked for a human, but no approved transfer destination was available.",
@@ -55,7 +56,7 @@ class TransferScenario(CallScenario):
         )
         await self.pause()
 
-        await self.send_end_of_call_report(
+        await self.end_call(
             call_session,
             webhook_client,
             ended_reason=FORWARDED_ENDED_REASON,

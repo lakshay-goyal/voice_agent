@@ -140,6 +140,15 @@ class Settings(BaseSettings):
     max_no_answer_redials: int = 2
     no_answer_redial_delay_seconds: int = 300
 
+    # --- post-call processing (services/post_call_processor) ---
+    # How intent / resolution / summary are worked out: "keyword" = local rules (no account needed)
+    call_analyzer_provider: str = "keyword"
+    # Unresolved call -> one automatic callback this many seconds later
+    post_call_callback_delay_seconds: int = 3600
+    # Where the call outcome is recorded: "mock_http" (commerce-mock CRM API), "memory" (tests), "disabled"
+    crm_provider: str = "mock_http"
+    crm_base_url: str = "http://localhost:8130"
+
     # --- user accounts / JWT ---
     jwt_secret: str = "change-me-jwt-secret"
     jwt_ttl_minutes: int = 60

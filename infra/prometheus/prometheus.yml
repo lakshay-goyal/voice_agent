@@ -41,3 +41,4 @@ scrape_configs:
           - workflow-engine:9109
           - billing:9110
           - event-telemetry:9111
+          - post-call-processor:9112

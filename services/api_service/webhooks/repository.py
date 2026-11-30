@@ -1,5 +1,7 @@
 """
-SQL used by webhook handling (tenant lookup, finding / creating / updating calls).
+SQL used by webhook handling (tenant lookup, finding / creating calls, linking
+provider ids, saving end-of-call reports). The call status after 'ringing' is NOT
+written here: the call-lifecycle worker owns it (it reacts to our events).
 
 Tenant isolation:
   - The three "resolve" queries at the top have NO tenant filter on purpose:
@@ -119,34 +121,49 @@ async def insert_call(
 
 
 async def mark_call_ringing(connection: asyncpg.Connection, tenant_id: UUID, call_id: UUID) -> None:
-    # Only move forward: a late "ringing" must not undo "in_progress".
+    """
+    Record the raw provider fact "the phone is ringing" (queued -> ringing only).
+
+    WHY the API writes this one status: the owner's workflow has no event for it and
+    nobody reacts to it, but the silent-call timeout (call-dispatcher reconcile_calls)
+    restarts its clock on it. Every later status (in_progress, forwarding, ended,
+    finalized / failed) is owned by the call-lifecycle worker. Only moving from
+    'queued' means this can never undo a status the lifecycle already set.
+    """
     await connection.execute(
         "UPDATE calls SET status = 'ringing', updated_at = now() WHERE tenant_id = $1 AND id = $2 AND status = 'queued'",
         tenant_id, call_id,
     )
 
 
-async def mark_call_in_progress(
-    connection: asyncpg.Connection, tenant_id: UUID, call_id: UUID, started_at: datetime
-) -> asyncpg.Record | None:
-    """Returns the updated call, or None if the call was already in progress (or further)."""
-    return await connection.fetchrow(
-        """
-        UPDATE calls
-        SET status = 'in_progress', started_at = COALESCE(started_at, $3), updated_at = now()
-        WHERE tenant_id = $1 AND id = $2 AND status IN ('queued', 'ringing')
-        RETURNING *
-        """,
-        tenant_id, call_id, started_at,
-    )
+# ----------------------------------------------------------------------
+# End-of-call reports (always tenant scoped)
+# ----------------------------------------------------------------------
 
 
-async def mark_call_forwarding(connection: asyncpg.Connection, tenant_id: UUID, call_id: UUID) -> None:
-    """The call is being forwarded to a human (only from a live call)."""
-    await connection.execute(
+async def insert_call_report(
+    connection: asyncpg.Connection,
+    tenant_id: UUID,
+    call_id: UUID,
+    ended_reason: str | None,
+    started_at: datetime | None,
+    ended_at: datetime | None,
+    duration_seconds: int,
+    summary: str | None,
+    transcript: str | None,
+    recording_url: str | None,
+) -> UUID | None:
+    """
+    Save the final report of a call. Returns the new row id, or None when this call
+    already has a report (UNIQUE (tenant_id, call_id)) - then no second event is sent.
+    """
+    return await connection.fetchval(
         """
-        UPDATE calls SET status = 'forwarding', updated_at = now()
-        WHERE tenant_id = $1 AND id = $2 AND status IN ('ringing', 'in_progress')
+        INSERT INTO call_reports (tenant_id, call_id, ended_reason, started_at, ended_at,
+                                  duration_seconds, summary, transcript, recording_url)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (tenant_id, call_id) DO NOTHING
+        RETURNING id
         """,
-        tenant_id, call_id,
+        tenant_id, call_id, ended_reason, started_at, ended_at, duration_seconds, summary, transcript, recording_url,
     )

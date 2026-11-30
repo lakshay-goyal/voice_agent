@@ -9,6 +9,7 @@ import time
 
 from shared.database.connection import Database
 from shared.telemetry import get_logger, get_tracer
+from services.outbox_relay import repository
 from services.outbox_relay.metrics import OUTBOX_ROWS_CLEANED
 
 logger = get_logger(__name__)
@@ -34,14 +35,7 @@ class OutboxCleanup:
 
     async def delete_old_published_rows(self) -> None:
         with tracer.start_as_current_span("outbox.cleanup"):
-            result = await self.database.execute(
-                """
-                DELETE FROM outbox_events
-                WHERE published_at IS NOT NULL
-                  AND published_at < now() - make_interval(days => $1)
-                """,
-                KEEP_PUBLISHED_DAYS,
-            )
+            result = await repository.delete_published_rows_older_than(self.database, KEEP_PUBLISHED_DAYS)
             # asyncpg returns a status text like "DELETE 42"
             deleted_count = int(result.split()[-1])
             OUTBOX_ROWS_CLEANED.inc(deleted_count)

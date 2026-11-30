@@ -45,7 +45,7 @@ def build_job_registry(settings: Settings) -> dict[str, ScheduledJob]:
             name="reconcile_calls",
             interval_seconds=60,
             url=_join_url(dispatcher_url, "/jobs/reconcile-calls"),
-            description="calls stuck ringing/in_progress > missed_webhook_minutes -> call.failed",
+            description="calls stuck ringing/in_progress, or ended without a report -> call.failed",
         ),
         SweepStuckToolsJob(),
         RequeueOverdueJobsJob(),

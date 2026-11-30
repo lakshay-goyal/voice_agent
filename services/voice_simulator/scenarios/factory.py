@@ -41,20 +41,39 @@ def choose_scenario_name(requested: str | None, call_reason: str | None) -> str:
     """
     Pick the scenario for a call.
 
-    An explicit non-happy scenario always wins. Otherwise we look for hints in the
-    call reason (e.g. "no answer", "ticket") so the demo can drive scenarios just by
-    writing a call-job reason, without the dispatcher knowing about scenarios.
+    An explicit non-happy scenario always wins. Otherwise the call reason decides
+    (see scenario_for_reason), so the demo can drive scenarios just by writing a
+    call-job reason, without the dispatcher knowing about scenarios.
     """
     if requested and requested != DEFAULT_SCENARIO and requested in SCENARIO_CLASSES:
         return requested
+    return scenario_for_reason(call_reason)
 
+
+def scenario_for_reason(call_reason: str | None) -> str:
+    """
+    Map the call reason text to a scenario. Rules are checked top to bottom:
+
+        "no answer"                   -> no_answer
+        "transfer" / "human"          -> transfer
+        "ticket" / "complaint"        -> needs_ticket
+        "order" / "delay"             -> order_status
+        "no-answer" (old spelling)    -> no_answer
+        anything else (e.g. refunds)  -> happy
+
+    This is the ONLY copy of the rule (the dispatcher used to have its own).
+    "no-answer" is checked last on purpose: that keeps the exact results the
+    two old copies gave together.
+    """
     reason = (call_reason or "").lower()
-    if "no answer" in reason or "no-answer" in reason:
+    if "no answer" in reason:
         return "no_answer"
-    if "ticket" in reason or "complaint" in reason:
-        return "needs_ticket"
     if "transfer" in reason or "human" in reason:
         return "transfer"
-    if "order" in reason:
+    if "ticket" in reason or "complaint" in reason:
+        return "needs_ticket"
+    if "order" in reason or "delay" in reason:
         return "order_status"
+    if "no-answer" in reason:
+        return "no_answer"
     return DEFAULT_SCENARIO

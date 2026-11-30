@@ -54,6 +54,24 @@ CALLS_FINALIZED_OBSERVED = Counter(
     ["tenant_id", "outcome"],
 )
 
+CALL_REPORTS_RECEIVED_OBSERVED = Counter(
+    "call_reports_received_observed_total",
+    "call.report.received events (end-of-call reports; a call is finalized only after one)",
+    ["tenant_id"],
+)
+
+CALLS_POST_PROCESSED_OBSERVED = Counter(
+    "calls_post_processed_observed_total",
+    "call.post_processed events by resolution status",
+    ["tenant_id", "resolution_status"],
+)
+
+BILLING_USAGE_ACCRUED_OBSERVED = Counter(
+    "billing_usage_accrued_observed_total",
+    "billing.usage.accrued events (usage added to an open invoice) by usage type",
+    ["tenant_id", "usage_type"],
+)
+
 TOOLS_FAILED_OBSERVED = Counter(
     "tools_failed_observed_total",
     "tool.failed events by tool name",

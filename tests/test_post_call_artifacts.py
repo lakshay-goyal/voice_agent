@@ -2,12 +2,12 @@
 
 import json
 
-from services.call_lifecycle.artifacts.archiver import transcript_storage_key
-from services.call_lifecycle.artifacts.transcript_document import (
+from services.post_call_processor.artifacts.archiver import transcript_storage_key
+from services.post_call_processor.artifacts.transcript_document import (
     build_transcript_document,
     encode_transcript_document,
 )
-from services.call_lifecycle.notification_templates import SMS_SUMMARY_MAX_CHARACTERS, call_summary_sms_message
+from services.post_call_processor.notification_templates import SMS_SUMMARY_MAX_CHARACTERS, call_summary_sms_message
 
 
 def test_transcript_key_is_tenant_scoped_and_deterministic():

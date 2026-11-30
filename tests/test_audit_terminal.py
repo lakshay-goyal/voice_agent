@@ -101,3 +101,23 @@ def test_audit_modules_never_use_the_outbox():
         assert "save_event_to_outbox" not in names_used_in_module(module), module.__name__
         assert "create_follow_up" not in names_used_in_module(module), module.__name__
     assert "outbox_events" not in sql_strings_in_module(audit_repository_module)
+
+
+@pytest.mark.parametrize(
+    "event_type, payload",
+    [
+        (EventType.CALL_REPORT_RECEIVED, {"transcript": "my number is +15551234567", "summary": "order status"}),
+        (EventType.CALL_POST_PROCESSED, {"intent": "order_status", "resolution_status": "resolved"}),
+        (EventType.BILLING_USAGE_ACCRUED, {"invoice_id": "i-1", "amount": "0.010000", "invoice_subtotal": "0.26"}),
+    ],
+)
+def test_new_workflow_events_are_audited_with_one_row_and_no_follow_up(event_type, payload):
+    connection = RecordingConnection()
+    event = DomainEvent(event_type=event_type, tenant_id=SECOND_TENANT_ID, payload=payload)
+
+    asyncio.run(build_consumer().handle_event(event, connection))
+
+    assert len(connection.statements) == 1
+    query, args = connection.statements[0]
+    assert "INSERT INTO audit_log" in query
+    assert "+15551234567" not in str(args)

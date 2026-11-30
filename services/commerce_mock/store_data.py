@@ -102,6 +102,8 @@ class StoreData:
         self.orders: dict[str, dict[str, dict]] = {ACME_STORE_ID: {}, GLOBEX_STORE_ID: {}}
         self.products: dict[str, dict[str, dict]] = {ACME_STORE_ID: {}, GLOBEX_STORE_ID: {}}
         self.customers: dict[str, dict[str, dict]] = {ACME_STORE_ID: {}, GLOBEX_STORE_ID: {}}
+        # CRM side: store_id -> {call_id -> call outcome written by the post-call processor}
+        self.call_outcomes: dict[str, dict[str, dict]] = {ACME_STORE_ID: {}, GLOBEX_STORE_ID: {}}
         self._load_defaults()
 
     def _load_defaults(self) -> None:
@@ -169,6 +171,23 @@ class StoreData:
         order = self.orders.get(store_id, {}).get(order_id)
         if order is not None:
             order["status"] = status
+
+    def save_call_outcome(self, store_id: str, call_id: str, call_outcome: dict) -> bool:
+        """
+        Record (or replace) the outcome of one call on the customer. Keyed by call id,
+        so sending the same call again never adds a second entry. Returns True when it is new.
+        """
+        outcomes = self.call_outcomes.setdefault(store_id, {})
+        is_new = call_id not in outcomes
+        outcomes[call_id] = copy.deepcopy(call_outcome)
+        return is_new
+
+    def list_call_outcomes(self, store_id: str, phone: str) -> list[dict]:
+        """All recorded call outcomes of one customer (oldest first)."""
+        return [
+            copy.deepcopy(outcome) for outcome in self.call_outcomes.get(store_id, {}).values()
+            if outcome["customer_phone"] == phone
+        ]
 
     # ----- helpers -----
 
