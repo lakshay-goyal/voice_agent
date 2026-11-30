@@ -165,3 +165,24 @@ Deep code-reviewer read all six changed files and all 24 TP rows: 0 blockers, 0 
 - `python scripts/demo_call.py` → pass: every call finalized/failed and every check passed (including tools, transfer, tenant isolation, recordings, redials and billing). API logs for this run: no ERROR or Traceback matches.
 - Premerge full verification passed twice: 731 passed/no skips, 74.74% coverage; separate unit suite 720 passed/no skips. No checks skipped or remaining unrun for T01. Static checks/unit tests and this local simulator run do not establish every production behavior.
 - Own feature docs/review/test manifest/snapshot committed on BASE after merge; peer working-tree edits preserved. Never pushed.
+
+## 2026-11-30 · worktree 08
+worktree 08 · .claude/worktrees/001-architecture-revamp-08 · feat/001-architecture-revamp-08 · base integrate/001-architecture-revamp @ 56d758c
+Smoke: tests/test_shared.py → pass (5). Development tools installed with uv (venv has no pip module).
+
+## 2026-11-30 · tdd 08
+26 rows collected; 20 rows demonstrate missing behavior, 6 existing regression guards. Baseline: 37 failed / 16 passed, no skips. Tests-only guard OK; seven files frozen in tests/08-tests.sha. Initial test import typo corrected before baseline.
+
+## 2026-11-30 · execute 08 · owned rows green
+26/26 rows green; owned tests plus builder/catalog/cache/configuration regressions → 72 passed, no skips. Ruff check / structure / repo-checks / frozen-test guard → pass. Format check initially found repository.py, formatted and reran via verifier. Full verification running; Docker rebuild + demo are main-checkout post-merge checks, not run from a worktree.
+
+- T08 verification infrastructure: initial verifier and unit processes interrupted after sampling confirmed blocked cache renames. Retried with MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1, PYTEST_ADDOPTS=-p\ no:cacheprovider. Explicit compileall also stalled; compiled 471 source files into valid timestamp bytecode with direct cache writes (no source change), then reran the required verifier. Standalone unit suite → 749 passed, no skips (93.86 s).
+
+## 2026-11-30 · execute 08 · complete
+26/26 green, 0 red/disputed/stalled. Full verifier --coverage → pass: lint, format (471 files), mypy (8 configured modules), structure, compileall, 760 tests passed with no skips; coverage 74.26%. Standalone unit → 749 passed, no skips. Added-line repo checks OK; frozen-test hashes OK. One upstream Starlette/anyio deprecation warning. Real Vapi checklist not run (manual external speech/model checks); compose rebuild and demo deferred until after merge per worktree contract.
+
+## 2026-11-30 · review 08
+Independent reviewer: 0 blockers, 0 majors, 0 minors. Confirmation full verifier → pass, 760 passed/no skips, 74.26%; repo/frozen/diff guards pass. 26/26 green. reviews/08-review.md ends Ready: yes. Waiting explicit queue handoff 05→04→02→01→08; no BASE mutations before exclusive lock.
+
+## 2026-11-30 · merge 08
+Merged feat/001-architecture-revamp-08 source 76ba8ba into BASE integrate/001-architecture-revamp with --no-ff: 5d8f0a92686b8228e0dd4c4e3d271c9bc8782b36. Exclusive lock held after explicit 01→08 handoff. CONTRACTS.md conflicts resolved by keeping every BASE line and the T08 additions (migration rows 016–018 ordered). Merged quick lint/structure/repo/frozen/diff checks pass; 72 owned/regression tests passed, no skips. docker compose up -d --build api call-dispatcher voice-simulator passed, migration 018 applied, all health-enabled services healthy. scripts/demo_call.py passed every check; rebuilt-service logs contain no ERROR/traceback. 26/26 green, 0 findings, Ready yes. Manual real-Vapi checklist not run. No pushes. Next handoff: 06 then 07.
