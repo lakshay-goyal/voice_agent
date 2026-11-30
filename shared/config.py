@@ -164,6 +164,10 @@ class Settings(BaseSettings):
     stuck_tool_minutes: int = 2
     missed_webhook_minutes: int = 10
 
+    # --- report timeouts (001-architecture-revamp T05) ---
+    # Ended calls wait this long before lifecycle finalizes from hang-up facts.
+    report_grace_minutes: int = 10
+
 
 @lru_cache
 def get_settings() -> Settings:
