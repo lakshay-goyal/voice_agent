@@ -33,3 +33,34 @@ See the [test navigation index](../../tests/README.md) for additional directly r
 Keep SQL in repositories, business decisions in services/handlers, and HTTP
 translation in routes. Reuse `shared/` contracts and factories; preserve the
 tenant, idempotency, and transaction rules in the contracts.
+
+## Delivery and repair
+
+`prepare` commits a `pending → sending` claim, sends with no database transaction
+open, then commits `sent` or `failed` and its follow-up event. Only pending rows
+can be claimed. Redelivery never resends a sending, sent, failed or unknown row;
+a failed record leaves the durable claim for repair. The consumer's base-class
+transaction only saves its processed marker. Provider attempts time out at 15 s,
+with up to three attempts and short backoff (46.5 s total budget).
+
+[stuck_sweep.py](stuck_sweep.py) marks at most 200 expired sending claims unknown,
+never resends, and saves notification.failed with `delivery_unknown`. It saves
+one warning alert per tenant for non-alert sources; alert sources cannot create
+an alert loop. Status and age are rechecked when writing, so late results cannot
+overwrite unknown and completed rows cannot be swept. Metrics follow commit.
+Each tenant's rows and events commit together; a failed tenant rolls back.
+
+[routes.py](routes.py) serves `POST /jobs/sweep-stuck-notifications` on worker
+port 8080 with `X-Internal-Token`. The scheduler calls it every 60 s using
+`NOTIFICATION_SERVICE_URL` (default `http://notification:8080`). Override that
+URL when running the scheduler outside Compose. Expiry defaults to 10 minutes
+through `NOTIFICATION_SENDING_TIMEOUT_MINUTES`.
+
+Migration 019 adds the sending clock, status CHECK and tenant/status/clock index.
+Tests: `test_notification_delivery.py`, `test_notification_repository.py`,
+`test_notification_consumer.py`, `test_notification_stuck_sweep.py`,
+`test_notification_routes.py` and `test_scheduler_registry.py`. Database tests
+use rollback/savepoints; they skip when Postgres is unreachable. SMTP timeout
+cancellation does not stop its background thread, so a timed out provider attempt
+may still arrive or retry within the same delivery. This workflow prevents a
+new event delivery from initiating another send after a durable claim.

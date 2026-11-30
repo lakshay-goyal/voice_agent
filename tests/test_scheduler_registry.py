@@ -26,6 +26,7 @@ EXPECTED_INTERVALS = {
     # docs/CONTRACTS.md "Batch 2" - stream trimming + consumer lag gauges
     "trim_event_stream": 60,
     "event_stream_health": 15,
+    "sweep_stuck_notifications": 60,
 }
 EVENT_BUS_JOBS = {"trim_event_stream", "event_stream_health"}
 
@@ -50,6 +51,7 @@ def test_http_jobs_point_at_owning_services():
         "reconcile_calls": "http://call-dispatcher:8080/jobs/reconcile-calls",
         "close_billing_period": "http://billing:8080/jobs/close-billing-period",
         "reconcile_payments": "http://billing:8080/jobs/reconcile-payments",
+        "sweep_stuck_notifications": "http://notification:8080/jobs/sweep-stuck-notifications",
     }
     http_jobs = {name: job for name, job in registry.items() if isinstance(job, HttpTriggerJob)}
     assert {name: job.url for name, job in http_jobs.items()} == expected_urls
@@ -132,3 +134,15 @@ def test_event_stream_health_lag_gauge_value():
 
     assert lag_gauge_value(GroupHealth(group="audit-writer", lag=12, pending=0)) == 12
     assert lag_gauge_value(GroupHealth(group="audit-writer", lag=None, pending=3)) == UNKNOWN_LAG
+
+
+def test_tp36_notification_sweep_is_last_http_job(monkeypatch):
+    monkeypatch.delenv("NOTIFICATION_SERVICE_URL", raising=False)
+    assert Settings(_env_file=None).notification_service_url == "http://notification:8080"
+    registry = build_job_registry(
+        Settings(_env_file=None, notification_service_url="http://notification:8080/")
+    )
+    assert list(registry)[-1] == "sweep_stuck_notifications"
+    job = registry["sweep_stuck_notifications"]
+    assert job.kind == "http" and job.interval_seconds == 60
+    assert job.url == "http://notification:8080/jobs/sweep-stuck-notifications"

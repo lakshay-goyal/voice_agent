@@ -1,35 +1,20 @@
+"""Claim → send → record notifications without holding a transaction during I/O.
+
+Preparation commits a sending claim before contacting the provider, then records
+its result and follow-up event in a second short transaction. Any non-pending
+row prevents another delivery from resending. A crash after claim leaves sending
+for the sweep to mark unknown; neither consumer hook writes notification state.
+Recipients and provider errors are masked in logs.
 """
-NotificationConsumer - the "Notification Module - Summaries / alerts" box.
 
-It consumes two event types:
-    notification.requested -> send the e-mail / SMS another service asked for
-    alert.raised           -> e-mail the tenant's support team
-                              (tenants.alert_email, else SUPPORT_TEAM_EMAIL)
-
-Flow for one event:
-    1. build a NotificationRequest (channel, recipient, subject, body)
-    2. insert a 'pending' row in `notifications` (skip if this event was handled:
-       source_event_id is UNIQUE -> idempotent)
-    3. send it through the channel router (email sender / SMS sender),
-       with a small retry for temporary errors
-    4. mark 'sent' + emit notification.sent,  or  mark 'failed' + emit notification.failed
-
-About delivery guarantees (at-least-once):
-    Sending cannot be part of a database transaction. If the message goes out
-    and THEN the commit fails (crash, DB down), the event is processed again
-    and the message can be sent a second time. We accept that small risk: a
-    rare duplicate is better than a lost alert. A send FAILURE, on the other
-    hand, is stored as 'failed' and NOT raised, so the base class does not
-    retry and spam the recipient.
-
-Recipients are masked in every log line (they are e-mails / phone numbers).
-"""
+from collections.abc import Awaitable, Callable
 
 import asyncpg
 
 from shared.config import Settings
 from shared.database.connection import Database
 from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType, save_event_to_outbox
+from shared.events.base_consumer import known_tenant_uuid
 from shared.security.redaction import mask_pii_text
 from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.tracing import get_tracer
@@ -37,9 +22,10 @@ from shared.telemetry.tracing import get_tracer
 from services.notification_service import repository
 from services.notification_service.alerts.templates import normalize_severity
 from services.notification_service.channel_router import CHANNEL_EMAIL, NotificationChannelRouter
-from services.notification_service.delivery import deliver_with_retries
+from services.notification_service.delivery import DeliveryResult, PreparedDelivery, deliver_with_retries
 from services.notification_service.metrics import (
     NOTIFICATION_ALERTS,
+    NOTIFICATION_DELIVERY_SKIPS,
     NOTIFICATION_SEND_RETRIES,
     NOTIFICATIONS_SENT,
 )
@@ -56,7 +42,7 @@ tracer = get_tracer(__name__)
 
 
 class NotificationConsumer(BaseEventConsumer):
-    """Deliver requested messages and alerts, then record their delivery outcomes."""
+    """Deliver each source through a durable claim independent of processed_events."""
 
     consumer_name = "notification-service"
     interested_event_types = {EventType.NOTIFICATION_REQUESTED, EventType.ALERT_RAISED}
@@ -69,59 +55,73 @@ class NotificationConsumer(BaseEventConsumer):
         channel_router: NotificationChannelRouter | None = None,
     ):
         super().__init__(database, event_bus, settings)
-        # Tests may pass their own router (e.g. with FakeSmsSender); normally the factories decide.
         self.channel_router = channel_router or NotificationChannelRouter(
             email_sender=create_notification_sender(CHANNEL_EMAIL, settings),
             sms_sender=create_sms_sender(settings),
         )
+        self.request_builders: dict[str, Callable[[DomainEvent], Awaitable[NotificationRequest | None]]] = {
+            EventType.NOTIFICATION_REQUESTED: self._build_requested_request,
+            EventType.ALERT_RAISED: self._build_alert_request,
+        }
 
     async def handle_event(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
-        if event.tenant_id is None:
-            logger.warning("notification event without tenant, ignoring", extra={"event_id": event.event_id})
-            return
+        """Required legacy hook; preparation already owns all notification writes."""
 
-        if event.event_type == EventType.ALERT_RAISED:
-            request = await self._build_alert_request(event, connection)
-        else:
-            request = request_from_notification_payload(event.payload)
+    async def handle_prepared(
+        self, event: DomainEvent, connection: asyncpg.Connection, prepared: PreparedDelivery | None
+    ) -> None:
+        """Let the base class commit only its processed marker, even after a lost race."""
 
-        if request is None:
-            logger.warning(
-                "notification without recipient, ignoring",
-                extra={"event_id": event.event_id, "event_type": event.event_type},
-            )
-            return
+    async def _build_requested_request(self, event: DomainEvent) -> NotificationRequest | None:
+        return request_from_notification_payload(event.payload)
 
-        await self._send_and_record(event, connection, request)
-
-    async def _build_alert_request(
-        self, event: DomainEvent, connection: asyncpg.Connection
-    ) -> NotificationRequest | None:
-        tenant_alert_email = await repository.get_tenant_alert_email(connection, event.tenant_id)
-        support_email = tenant_alert_email or self.settings.support_team_email
-        request = request_from_alert_payload(event.payload, support_email)
+    async def _build_alert_request(self, event: DomainEvent) -> NotificationRequest | None:
+        tenant_alert_email = await repository.get_tenant_alert_email(self.database, event.tenant_id)
+        request = request_from_alert_payload(
+            event.payload, tenant_alert_email or self.settings.support_team_email
+        )
         if request is None:
             NOTIFICATION_ALERTS.labels(normalize_severity(event.payload.get("severity")), "skipped").inc()
         return request
 
-    async def _send_and_record(
-        self, event: DomainEvent, connection: asyncpg.Connection, request: NotificationRequest
-    ) -> None:
-        notification_id = await repository.create_pending_notification(
-            connection,
-            event.tenant_id,
-            event.event_id,
-            event.event_type,
-            event.call_id,
-            request.channel,
-            request.recipient,
-            request.subject,
-            request.body,
-            request.template,
-        )
+    async def prepare(self, event: DomainEvent) -> PreparedDelivery | None:
+        """Commit claim, send without a transaction, then commit result and its event."""
+        if known_tenant_uuid(event) is None:
+            NOTIFICATION_DELIVERY_SKIPS.labels("invalid_tenant").inc()
+            return None
+        request = await self.request_builders[event.event_type](event)
+        if request is None:
+            logger.warning("notification without recipient, ignoring", extra={"event_id": event.event_id})
+            return None
+
+        async with self.database.transaction() as connection:
+            notification_id = await repository.claim_notification_for_sending(
+                connection,
+                event.tenant_id,
+                event.event_id,
+                event.event_type,
+                event.call_id,
+                request.channel,
+                request.recipient,
+                request.subject,
+                request.body,
+                request.template,
+            )
+            if notification_id is None:
+                status = await repository.get_notification_status(connection, event.tenant_id, event.event_id)
         if notification_id is None:
-            logger.info("notification already handled", extra={"event_id": event.event_id})
-            return
+            reason = status or "missing"
+            NOTIFICATION_DELIVERY_SKIPS.labels(reason).inc()
+            if status is None:
+                logger.warning(
+                    "notification claim missing for tenant",
+                    extra={
+                        "event_id": event.event_id,
+                        "tenant_id": event.tenant_id,
+                        "recipient": mask_pii_text(request.recipient),
+                    },
+                )
+            return None
 
         with tracer.start_as_current_span("notification.deliver") as span:
             span.set_attribute("notification.channel", request.channel)
@@ -131,84 +131,68 @@ class NotificationConsumer(BaseEventConsumer):
             )
             span.set_attribute("notification.attempts", result.attempts)
             if result.error is not None:
-                span.record_exception(result.error)
+                # Provider exceptions may contain a raw recipient; store only masked text on the span.
+                span.set_attribute(
+                    "notification.error", mask_pii_text(f"{type(result.error).__name__}: {result.error}")
+                )
 
+        recorded = await self._record_result(event, notification_id, request, result)
+        return PreparedDelivery(notification_id, request, result, recorded)
+
+    async def _record_result(
+        self, event: DomainEvent, notification_id: str, request: NotificationRequest, result: DeliveryResult
+    ) -> bool:
+        status = "sent" if result.succeeded else "failed"
+        payload = {
+            "notification_id": notification_id,
+            "channel": request.channel,
+            "recipient": request.recipient,
+        }
+        error_message = None
+        if not result.succeeded:
+            error_message = mask_pii_text(f"{type(result.error).__name__}: {result.error}")
+            payload["error"] = error_message
+        async with self.database.transaction() as connection:
+            if result.succeeded:
+                recorded = await repository.mark_notification_sent(
+                    connection, event.tenant_id, notification_id, result.attempts
+                )
+            else:
+                recorded = await repository.mark_notification_failed(
+                    connection, event.tenant_id, notification_id, result.attempts, error_message
+                )
+            if recorded:
+                await save_event_to_outbox(
+                    connection,
+                    event.create_follow_up(
+                        EventType.NOTIFICATION_SENT if result.succeeded else EventType.NOTIFICATION_FAILED,
+                        payload,
+                        self.settings.service_name,
+                    ),
+                )
+        if not recorded:
+            NOTIFICATION_DELIVERY_SKIPS.labels("late_result").inc()
+            logger.warning(
+                "notification result arrived after claim expired",
+                extra={"tenant_id": event.tenant_id, "notification_id": notification_id},
+            )
+            return False
+
+        NOTIFICATIONS_SENT.labels(request.channel, status).inc()
         if result.attempts > 1:
             NOTIFICATION_SEND_RETRIES.labels(request.channel).inc(result.attempts - 1)
-
-        if result.succeeded:
-            await self._record_success(event, connection, notification_id, request, result.attempts)
-        else:
-            await self._record_failure(
-                event, connection, notification_id, request, result.attempts, result.error
-            )
-
         if event.event_type == EventType.ALERT_RAISED:
-            status = "sent" if result.succeeded else "failed"
             NOTIFICATION_ALERTS.labels(normalize_severity(event.payload.get("severity")), status).inc()
-
-    async def _record_success(
-        self,
-        event: DomainEvent,
-        connection: asyncpg.Connection,
-        notification_id: str,
-        request: NotificationRequest,
-        attempts: int,
-    ) -> None:
-        await repository.mark_notification_sent(connection, event.tenant_id, notification_id, attempts)
-        sent_event = event.create_follow_up(
-            EventType.NOTIFICATION_SENT,
-            {"notification_id": notification_id, "channel": request.channel, "recipient": request.recipient},
-            self.settings.service_name,
-        )
-        await save_event_to_outbox(connection, sent_event)
-        NOTIFICATIONS_SENT.labels(request.channel, "sent").inc()
         logger.info(
-            "notification sent",
+            "notification delivery recorded",
             extra={
                 "tenant_id": event.tenant_id,
                 "notification_id": notification_id,
                 "channel": request.channel,
                 "recipient": mask_pii_text(request.recipient),
-                "template": request.template,
-                "attempts": attempts,
-            },
-        )
-
-    async def _record_failure(
-        self,
-        event: DomainEvent,
-        connection: asyncpg.Connection,
-        notification_id: str,
-        request: NotificationRequest,
-        attempts: int,
-        error: Exception,
-    ) -> None:
-        # The error text can echo the address back (e.g. "recipient refused: bob@x"), so mask it.
-        error_message = mask_pii_text(f"{type(error).__name__}: {error}")
-        await repository.mark_notification_failed(
-            connection, event.tenant_id, notification_id, attempts, error_message
-        )
-        failed_event = event.create_follow_up(
-            EventType.NOTIFICATION_FAILED,
-            {
-                "notification_id": notification_id,
-                "channel": request.channel,
-                "recipient": request.recipient,
-                "error": error_message,
-            },
-            self.settings.service_name,
-        )
-        await save_event_to_outbox(connection, failed_event)
-        NOTIFICATIONS_SENT.labels(request.channel, "failed").inc()
-        logger.error(
-            "notification failed",
-            extra={
-                "tenant_id": event.tenant_id,
-                "notification_id": notification_id,
-                "channel": request.channel,
-                "recipient": mask_pii_text(request.recipient),
-                "attempts": attempts,
+                "status": status,
+                "attempts": result.attempts,
                 "error": error_message,
             },
         )
+        return True
