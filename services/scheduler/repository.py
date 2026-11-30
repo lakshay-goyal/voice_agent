@@ -247,9 +247,28 @@ async def call_artifacts_table_is_ready(database: Database) -> bool:
     return needed_columns == 2
 
 
-async def delete_old_call_artifacts(database: Database, tenant_id: UUID, retention_days: int) -> str:
-    return await database.execute(
-        "DELETE FROM call_artifacts WHERE tenant_id = $1 AND created_at < now() - make_interval(days => $2)",
+async def find_expired_call_artifacts(
+    database: Database, tenant_id: UUID, retention_days: int, limit: int
+) -> list[asyncpg.Record]:
+    return await database.fetch(
+        """
+        SELECT id, tenant_id, storage_key FROM call_artifacts
+        WHERE tenant_id = $1 AND created_at < now() - make_interval(days => $2)
+        ORDER BY created_at, id LIMIT $3
+        """,
         tenant_id,
         retention_days,
+        limit,
     )
+
+
+async def delete_call_artifact_row(
+    database: Database, tenant_id: UUID, artifact_id: UUID, storage_key: str
+) -> bool:
+    status = await database.execute(
+        "DELETE FROM call_artifacts WHERE tenant_id = $1 AND id = $2 AND storage_key = $3",
+        tenant_id,
+        artifact_id,
+        storage_key,
+    )
+    return status == "DELETE 1"
