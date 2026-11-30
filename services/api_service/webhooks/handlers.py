@@ -11,8 +11,8 @@ For every webhook:
          the tools SYNCHRONOUSLY and we return the results. Never waits for the event bus.
 
      LIVE_LOOKUP    assistant-request / transfer-destination-request
-         inbox + call row (+ call.received / call.transfer_requested) in one transaction,
-         then answer from the cached config / approved destination.
+         assistant: resolve tenant, load config, then inbox + call row (+ call.received).
+         transfer: inbox + call row (+ call.transfer_requested), then approved destination.
 
      CALL_ENVELOPE  status-update / end-of-call-report / others
          inbox + events (+ call_reports / transfer row) in ONE transaction; we only answer
@@ -146,21 +146,30 @@ class VapiWebhookHandler:
 
     async def _handle_assistant_request(self, body: dict, message: dict, call_info: ProviderCallInfo) -> dict:
         """Answer an inbound call: which prompt, voice and tools should the agent use?"""
+        resolution = await self._resolve_tenant(self.database, call_info, "assistant-request")
+        if resolution is None:
+            raise UnknownTenantError("Unknown phone number")
+        agent_config = await self.live_lookup.load_config_for_call(
+            self.database, resolution.tenant_id, resolution.existing_call
+        )
         async with self.database.transaction() as conn:
-            resolution = await self._resolve_tenant(conn, call_info, "assistant-request")
-            if resolution is None:
-                raise UnknownTenantError("Unknown phone number")
             await self._save_to_inbox(
                 conn, normalizer.build_dedupe_key(message), "assistant-request", body, resolution
             )
-            # Idempotent: a duplicate webhook finds the row created the first time.
-            call = await get_or_create_call(conn, resolution, call_info, self.settings.service_name)
+            call = await get_or_create_call(
+                conn, resolution, call_info, self.settings.service_name, agent_config=agent_config
+            )
             customer_name = await self.live_lookup.find_customer_name(
                 conn, resolution.tenant_id, call, call_info
             )
 
-        # Outside the transaction: normally served from the in-memory cache.
-        agent_config = await self.live_lookup.load_default_config(self.database, resolution.tenant_id)
+        # An insert loser follows the winner's stored selection after releasing the connection.
+        if resolution.existing_call is None and _as_text(call.get("agent_config_id")) != _as_text(
+            agent_config.get("id")
+        ):
+            agent_config = await self.live_lookup.load_config_for_call(
+                self.database, resolution.tenant_id, call
+            )
         assistant = build_assistant(
             agent_config,
             server_url=f"{self.settings.public_webhook_url}/webhooks/vapi",
@@ -214,3 +223,8 @@ class VapiWebhookHandler:
 
         # Only reached after the commit succeeded.
         return OK_RESPONSE
+
+
+def _as_text(value) -> str | None:
+    """Compare UUIDs from database rows and cached JSON using the same representation."""
+    return str(value) if value is not None else None

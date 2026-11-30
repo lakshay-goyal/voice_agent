@@ -397,3 +397,10 @@ Workers call the guard immediately after logging setup and before tracing,
 metrics, database, event bus or worker construction. API lifespan calls it
 before constructing or connecting the database. Neither caller catches the
 error, so insecure startup fails. `.env.example` sets `APP_ENV=local`.
+
+### assistant-request order (001 T01) — supersedes the assistant-request row of "Vapi webhook format"
+
+Tenant resolved (read-only) → config loaded once (cache; DB when no cache; built-in fallback) → one transaction: inbox + calls row
+(new row: `agent_config_id` = id of that config, NULL for the fallback) + `call.received` → `{"assistant": ...}` built from the
+call row's stored value: an id → that config; NULL or an id this tenant cannot read → the tenant's default chain (as the tool
+authorizer reads it). Existing rows keep their stored value. Unknown line → 403, no config read or writes.

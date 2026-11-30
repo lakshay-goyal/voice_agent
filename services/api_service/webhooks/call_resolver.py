@@ -5,6 +5,8 @@ The tenant is already known (tenant_resolver.py). Here we:
   - link an outbound row to the provider's call id the first time we see it
   - otherwise create a new (inbound) row with the tenant, the tenant line and
     the customer matched by (tenant_id, phone), plus a call.received event
+Assistant requests supply the config already selected before registration; other paths
+keep the database default lookup. Existing rows keep their config.
 Must run inside a transaction, because it may create a call and an event together.
 """
 
@@ -22,6 +24,7 @@ async def get_or_create_call(
     resolution: TenantResolution,
     call_info: ProviderCallInfo,
     source_service: str,
+    agent_config: dict | None = None,
 ) -> dict:
     tenant_id = resolution.tenant_id
     existing_call = resolution.existing_call
@@ -35,7 +38,7 @@ async def get_or_create_call(
                 return dict(linked)
         return existing_call
 
-    return await _create_call(connection, resolution, call_info, source_service)
+    return await _create_call(connection, resolution, call_info, source_service, agent_config)
 
 
 async def _create_call(
@@ -43,6 +46,7 @@ async def _create_call(
     resolution: TenantResolution,
     call_info: ProviderCallInfo,
     source_service: str,
+    agent_config: dict | None = None,
 ) -> dict:
     tenant_id = resolution.tenant_id
 
@@ -51,8 +55,11 @@ async def _create_call(
         customer = await repository.find_customer_by_phone(connection, tenant_id, call_info.customer_phone)
     customer_id = customer["id"] if customer else None
 
-    default_config = await agent_configs_repository.get_default_agent_config(connection, tenant_id)
-    agent_config_id = default_config["id"] if default_config else None
+    if agent_config is None:
+        default_config = await agent_configs_repository.get_default_agent_config(connection, tenant_id)
+        agent_config_id = default_config["id"] if default_config else None
+    else:
+        agent_config_id = agent_config.get("id")
 
     tenant_phone_number = call_info.tenant_phone_number
     if tenant_phone_number is None and call_info.provider_phone_number_id:
