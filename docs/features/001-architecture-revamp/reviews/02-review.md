@@ -39,4 +39,13 @@ None. Blockers: 0 · majors: 0 · minors: 0.
 - Infrastructure retries: earlier attempts interrupted during filesystem cache writes, never represented as passing. Prepopulated 468 ignored bytecode caches from source, then reran the unchanged verifier with `MYPY_CACHE_DIR=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS='-p no:cacheprovider'` and a `/tmp` coverage file. No source/test edits made by cache preparation.
 - Main-checkout service rebuild, health and demo: not run in the worktree; queued for the explicitly required post-merge validation. These checks and unit/static results do not establish every production behavior.
 
+## Post-merge verification
+
+- Merged source commit `55a9fcd` with `--no-ff` into `integrate/001-architecture-revamp`: `beeb0bd6899ccae5f7b74cfcf9cd7e266fa4ffb3`. Conflicts in `.env.example`, `shared/config.py` and `docs/CONTRACTS.md` retained both sides, including T03/T05/T04 contract blocks.
+- Merged quick verification: Ruff lint and formatting (481 files), structure, 14 owned tests (zero skips), added-line repository checks, frozen-test guard and whitespace checks all pass.
+- Main-only `docker compose up -d --build --wait --wait-timeout 180` for all 13 guarded services: pass; every targeted service running and healthy.
+- Real container refusal probes: worker exits 1 and API exits 3 for production plus a forced placeholder. Both report `InsecureSettingsError` and `admin_api_key`, omit the placeholder value and refuse before the intentionally unreachable database. Expected nonzero exits are passing negative tests.
+- `python scripts/demo_call.py`: pass, every demo check passed (tenant isolation, synchronous tools, transfer, campaign, commerce-triggered call, recording storage, redials and billing/payment).
+- Shared merge lock held through source/docs commits, merge, verification, runtime checks and merge-SHA log commit. Peer working-tree edits preserved. No push. All required checks completed; zero skipped tests. Simulator evidence does not prove real-provider production behavior.
+
 Ready: yes
