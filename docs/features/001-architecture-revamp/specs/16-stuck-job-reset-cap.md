@@ -46,6 +46,7 @@ job was actually failed, so the task queue stops re-enqueuing it.
   `status = 'claimed'`, so overlapping runs handle each job at most once (guaranteed by SQL shape, TP06).
 
 ## Decisions
+- TDD edge review adds TP17–TP20; TP04 also checks oldest-first selection with limit1 and TP06 pins LIMIT. Postgres recovery tests shadow call_jobs/calls/outbox_events with rolled-back private temporary LIKE-public tables, preventing cross-tenant scans from locking or changing ambient running-stack rows.
 - The counter lives on the job row and is never reset: it counts recovery resets over the job's whole life — see Q3.
 - Cap semantics: `max_stuck_job_resets` = resets allowed; the `(max+1)`-th stuck detection gives up (default 3 → reset 3
   times, then failed) — source: P12 "stops resetting a job after a configured number of attempts".
@@ -200,6 +201,11 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP14** (R11, E8) Postgres: acme jobs J1 (resets 0) and J2 (resets 3) stuck; `reconciliation.save_event_to_outbox` monkeypatched to raise `RuntimeError("outbox down")` on its 2nd call → `recover_stuck_jobs` raises that `RuntimeError`; afterwards J1 and J2 are still `claimed` with resets 0 and 3, no outbox row for either job, J2's call still `queued` · `tests/test_dispatch_reconciliation.py`
 - **TP15** (R2, R3, R4, R5, E12) Postgres end-to-end: acme job J1 `claimed` 6 min ago with resets 1; acme job J2 `claimed` 6 min ago with resets 3 and a `queued` call; globex job G `claimed` 6 min ago with resets 0 → `recover_stuck_jobs()` → J1 `pending`, resets 2; J2 `failed`, resets 3, its call `failed` / `error`; G `pending`, resets 1; outbox: J1 `call_job.failed will_retry true resets 2` (tenant acme), J2 `call_job.failed will_retry false resets 3` + `call.failed` for its call (tenant acme), G `call_job.failed will_retry true resets 1` with tenant globex and G's id · `tests/test_dispatch_reconciliation.py`
 - **TP16** (R9, E10) Contract guard: run a Postgres give-up as in TP15 for J2, rebuild the `DomainEvent` from J2's stored `call_job.failed` outbox envelope and pass it to `services.task_queue.commands.build_dial_task` → `None`; the same for J1's reset event → a `QueuedTask` for J1 · `tests/test_dispatch_reconciliation.py`
+
+- **TP17** (R11) Postgres: raise saving `call.failed` after the undialed call changes; assert every job, call and outbox row rolls back and all three recovery metric deltas remain zero · `tests/test_dispatch_reconciliation.py`
+- **TP18** (R5) Give-up with ringing call fails it and emits call.failed; finalized call remains unchanged and gets only call_job.failed · `tests/test_dispatch_reconciliation.py`
+- **TP19** (R2, R7, R12) Recover twice without reclaiming: second run returns zero, changes no job or event, and increments no metric · `tests/test_dispatch_reconciliation.py`
+- **TP20** (R4, R10) Service with cap0 and cap-1 fails a resets-zero job on its first detection, preserves zero and emits will_retry=false · `tests/test_dispatch_reconciliation.py`
 
 ## Out of scope
 - Task-queue change (none needed).
