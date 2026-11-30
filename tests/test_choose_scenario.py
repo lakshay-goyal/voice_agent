@@ -69,3 +69,23 @@ def test_simulator_reads_the_reason_the_dispatcher_puts_in_the_assistant():
 
     assert call_session.call_reason == "Transfer to billing team"
     assert choose_scenario_name(None, call_session.call_reason) == "transfer"
+
+
+def test_tp01_crm_reason_and_priority():
+    assert scenario_for_reason("CRM lookup - read back my contact") == "crm_lookup"
+    assert scenario_for_reason("crm and order ORD-1") == "crm_lookup"
+    assert scenario_for_reason("Transfer, crm") == "transfer"
+
+
+def test_tp03_explicit_crm_scenario():
+    from services.voice_simulator.scenarios.crm_lookup import CrmLookupScenario
+    from services.voice_simulator.scenarios.factory import create_scenario
+
+    assert isinstance(create_scenario("crm_lookup"), CrmLookupScenario)
+    assert choose_scenario_name("crm_lookup", None) == "crm_lookup"
+
+
+def test_tp54_crm_preserves_higher_priority_and_legacy_spelling():
+    assert scenario_for_reason("CRM no answer") == "no_answer"
+    assert scenario_for_reason("CRM complaint") == "needs_ticket"
+    assert scenario_for_reason("CRM no-answer") == "crm_lookup"

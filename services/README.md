@@ -15,7 +15,7 @@ Each folder is one process. Start with its README, then `main.py`. The
 | [event_telemetry](event_telemetry/README.md) | Translate domain events into operational metrics, separate from the audit ledger. |
 | [notification_service](notification_service/README.md) | Deliver requested email, SMS, and operational alerts through channel adapters. |
 | [outbox_relay](outbox_relay/README.md) | Publish committed outbox events and quarantine persistently failing rows. |
-| [post_call_processor](post_call_processor/README.md) | Archive and analyze completed calls, update CRM, and plan notifications or callbacks. |
+| [post_call_processor](post_call_processor/README.md) | Prepare artifacts, analysis and shared CRM updates in independent events; enrich late reports without repeating follow-ups. |
 | [scheduler](scheduler/README.md) | Run registered maintenance jobs on timers or authenticated internal HTTP requests. |
 | [sms_gateway_mock](sms_gateway_mock/README.md) | Provide an observable local Twilio-compatible SMS delivery endpoint. |
 | [task_queue](task_queue/README.md) | Queue delayed dial commands and deliver them to the dispatcher with retries. |

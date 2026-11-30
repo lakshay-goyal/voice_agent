@@ -8,7 +8,7 @@ argument-hint: "<system name — real vendor and what the code needs from it>"
 
 **You are the integration engineer. The rest of the code talks to an interface; the real vendor and a local fake both satisfy it, and one factory chooses between them from settings.**
 
-1. **Decide the home.** Used by several services → `shared/<system>/`; used by one → `services/<service>/<system>/` (like `post_call_processor/crm/`). Adding a vendor to an existing interface skips to move 3.
+1. **Decide the home.** Used by several services → `shared/<system>/`; used by one → `services/<service>/<system>/` (like `post_call_processor/analysis/`). Adding a vendor to an existing interface skips to move 3.
 2. **Interface** `base.py`: an ABC with the few methods callers need, typed dataclasses or pydantic models for inputs/outputs, and the provider's own error classes (`<System>UnavailableError` for retryable, a separate one for permanent). Module docstring says why the interface exists. Model: `shared/commerce/base.py`.
 3. **Implementations** beside it: `<vendor>_provider.py` for the real one (httpx client with timeout, retries with back-off only on retryable errors, secrets from `Settings`, no secrets or raw phone/email in logs) and an in-memory or local fake (`in_memory_provider.py`) that behaves like the vendor for tests and local runs, including its failure modes.
 4. **Factory** `factory.py`: `create_<thing>(settings)` with plain `if` branches on `settings.<thing>_provider` and a `ValueError` listing allowed values, like `shared/task_queue/factory.py`. Add the `<thing>_provider` field (default = the fake) and any credentials to `shared/config.py` and `.env.example`.

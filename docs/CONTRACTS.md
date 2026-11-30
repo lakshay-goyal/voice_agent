@@ -14,8 +14,8 @@ Every python worker also serves `GET /health/live` and `GET /health/ready` on po
 | api | services/api_service | 8010 (HTTP, /metrics) | Application API, Webhook/Event Normalizer, Secure Tool Gateway, Agent Configuration, Business dashboard | Tenant-authenticated REST API, dashboard UI, Vapi/commerce/payment/alert webhook ingress, live tool gateway |
 | outbox-relay | services/outbox_relay | 9101 metrics | Event Processing (outbox relay) | Publishes `outbox_events` to Redis stream `domain-events`; quarantines poison rows |
 | call-dispatcher | services/call_dispatcher | 9102 metrics, 8080 HTTP | Call Dispatcher | `POST /tasks/dial-call-job` (from task-queue): eligibility + atomic claim + dial. `POST /jobs/reconcile-dials`, `POST /jobs/recover-stuck-jobs`, `POST /jobs/reconcile-calls` (from scheduler) |
-| call-lifecycle | services/call_lifecycle | 9103 metrics | Call Lifecycle Manager | Consumer: call state (the only writer of `calls.status` `in_progress` / `forwarding` / `ended` / `finalized`), conversation history (`call_messages`), transfer status, finalization (`call.finalized`). Artifacts and notifications moved to post-call-processor |
-| post-call-processor | services/post_call_processor | 9112 metrics | Post-call processing (after Call Lifecycle) | Consumer of `call.finalized`: transcript/recording artifacts, summary, intent + resolution, CRM update, notifications, automatic callback, `call.post_processed`; also `call.transfer_requested` -> live human-handoff heads-up to support |
+| call-lifecycle | services/call_lifecycle | 9103 metrics | Call Lifecycle Manager | Sole live-status writer; finalizes report or call.report.missing from ended facts, late report emits call.report.enriched without rebilling |
+| post-call-processor | services/post_call_processor | 9112 metrics | Post-call processing | Database-only call.finalized fan-out; separate artifact, analysis and CRM follow-up events prepare I/O outside transactions; call.report.enriched adds missing artifacts/provider summary |
 | usage-metering | services/usage_metering | 9104 metrics | Usage Metering | Consumer: rates unique billable units with tenant rate card, emits `usage.recorded` |
 | notification | services/notification_service | 9105 metrics | Notification Module + Email/SMS provider | Consumer: sends email/SMS summaries and alerts |
 | audit-writer | services/audit_writer | 9106 metrics | Audit Log Writer | Terminal consumer: every event to `audit_log` (PII masked). Emits NO events |
@@ -34,7 +34,7 @@ Every python worker also serves `GET /health/live` and `GET /health/ready` on po
 1. Business change + event go in ONE transaction: `async with database.transaction() as conn:` then `await save_event_to_outbox(conn, event)`. Never publish to Redis from business code (only outbox-relay publishes).
 2. **Every event has `tenant_id`.** `save_event_to_outbox` raises `MissingTenantError` otherwise. Follow-ups via `event.create_follow_up(...)` copy it.
 3. **Every table row has `tenant_id`, every query filters by it.** The tenant is resolved from TRUSTED data only: tenant API key, `tenant_phone_numbers`, our own `calls` row, `tenant_integrations`. Never from a body field the caller controls.
-4. Consumers subclass `shared.events.BaseEventConsumer` and only write `handle_event(event, connection)`. Use `connection` for all writes.
+4. Consumers subclass `shared.events.BaseEventConsumer`; legacy handlers write `handle_event(event, connection)`. Network work uses `prepare(event)` outside the transaction, then `handle_prepared(event, connection, prepared)` writes business state and outbox using that connection.
 5. Workers start through `shared.worker_runner.run_worker(factory)`. Optional `worker.http_router` (FastAPI `APIRouter`) is served on port 8080. Internal routes require header `X-Internal-Token: <INTERNAL_API_TOKEN>` (use `shared/security/internal_auth.py::require_internal_token`).
 6. Swappable external systems: interface in `base.py`, implementations next to it, `factory.py` with `create_<thing>(settings)`; always a fake/local implementation.
 7. Schema changes only in NEW migration files. Numbers are reserved per feature (see "Migrations").
@@ -84,7 +84,7 @@ Version-1 envelopes (no tenant) are upgraded on read by `upgrade_envelope()` (te
 |---|---|---|
 | `call.received` | api | `{provider_call_id, customer_phone, customer_id \| null, tenant_phone_number}` (inbound only) |
 | `call.started` | api (status-update `in-progress`, at most once per call) | `{provider_call_id, direction, customer_id, customer_phone, started_at}` - `started_at` = webhook time; lifecycle sets status `in_progress` |
-| `call.ended` | api (status-update `ended`, at most once per call) | `{provider_call_id, ended_reason \| null, ended_at}` - customer hung up; lifecycle sets status `ended` (no finalization yet) |
+| `call.ended` | api (status-update ended) or call-dispatcher (provider poll); same once-per-call marker | `{provider_call_id, ended_reason, ended_at}`; lifecycle moves forward to ended |
 | `call.report.received` | api (end-of-call-report, saved in `call_reports` in the same transaction; a second report for the same call emits nothing) | `{call_report_id, provider_call_id, ended_reason, started_at, ended_at, duration_seconds, summary, transcript, recording_url, messages: [{role, content, spoken_at}]}` - lifecycle finalizes the call |
 | `call.failed` | dispatcher | `{reason, call_job_id, provider_call_id \| null}` |
 | `call.transfer_requested` | api (tool / transfer-destination-request) | `{transfer_id, reason, customer_id, destination_id, destination_number}` |
@@ -99,7 +99,7 @@ Version-1 envelopes (no tenant) are upgraded on read by `upgrade_envelope()` (te
 | `tool.succeeded` | api | `{tool_name, result, duration_ms}` |
 | `tool.failed` | api / scheduler (stuck sweep) | `{tool_name, error, duration_ms}` (`error="not_authorized"` when denied) |
 | `call.finalized` | call-lifecycle | `{customer_id, direction, outcome: "completed"\|"failed"\|"transferred", duration_seconds, ended_reason, summary, tool_call_count}` |
-| `call.post_processed` | post-call-processor | `{intent, resolution_status: "resolved"\|"unresolved"\|"transferred"\|"callback_scheduled"\|"failed", summary, crm_updated: bool, notification_requested: bool, callback_call_job_id \| null}` |
+| `call.post_processed` | post-call-processor | `{intent, resolution_status, summary, crm_update_requested: bool, notification_requested: bool, callback_call_job_id \| null}`; CRM requested means queued, not completed |
 | `notification.requested` | post-call-processor / workflow-engine | `{channel: "email"\|"sms", recipient, subject, body, template}` |
 | `notification.sent` / `notification.failed` | notification | `{notification_id, channel, recipient, error?}` |
 | `usage.recorded` | usage-metering | `{usage_record_id, source_key, usage_type: "voice_seconds"\|"tool_call", quantity, unit, unit_cost, total_cost, currency, rate_card_id}` (rated; money/quantity as decimal STRINGS; only succeeded tools are billable) |
@@ -115,7 +115,7 @@ Version-1 envelopes (no tenant) are upgraded on read by `upgrade_envelope()` (te
 | `payment.initiated` | billing | `{payment_id, invoice_id, amount, currency}` |
 | `payment.succeeded` / `payment.failed` | billing / api (payment webhook) | `{payment_id, invoice_id, amount, currency, provider_payment_id, error?}` |
 | `artifact.stored` | post-call-processor / api | `{artifact_id, kind: "transcript"\|"recording"\|"knowledge_document", storage_key, content_type, size_bytes}` |
-| `alert.raised` | scheduler / dispatcher / api (alertmanager webhook) | `{alert_name, severity: "warning"\|"critical", message, details}` |
+| `alert.raised` | scheduler / call-dispatcher / api / notification (stuck-sending sweep) | `{alert_name, severity, message, details}` |
 | `call.report.missing` | call-dispatcher | `{reason: "report_timeout", ended_at, started_at, ended_reason, call_job_id}`; nullable timestamps are ISO 8601; lifecycle finalizes from locked facts |
 | `call.report.enriched` | call-lifecycle | `{call_report_id, previous_status: "finalized"\|"failed", summary_present: bool, recording_present: bool}`; follow-up of a late report |
 
@@ -127,10 +127,10 @@ Failed call outcome: `ended_reason` in `{"customer-did-not-answer", "customer-bu
 |---|---|
 | audit-writer | all (terminal) |
 | event-telemetry | all (terminal, metrics only) |
-| call-lifecycle | `call.received`, `call.started`, `call.ended`, `call.report.received`, `call.failed`, `call.transfer_requested`, `call.transferred` (emits only `call.finalized`; no artifacts, no notifications; the tool count comes from `tool_invocations`, so no tool events) |
+| call-lifecycle | `call.received`, `call.started`, `call.ended`, `call.report.received`, `call.report.missing`, `call.failed`, `call.transfer_requested`, `call.transferred`; emits `call.finalized` once or `call.report.enriched` for a late report (no artifacts/notifications) |
 | usage-metering | `call.finalized`, `tool.succeeded`, `tool.failed` |
 | billing | `usage.recorded` **only** (emits `billing.usage.accrued`) |
-| post-call-processor | `call.finalized` (emits `call.post_processed`, `notification.requested`, `call_job.scheduled` for callbacks, `artifact.stored`), `call.transfer_requested` (live `human_handoff` heads-up to support: `notification.requested`) |
+| post-call-processor | `call.finalized` queues `post_call.artifacts_requested` + `post_call.analysis_requested`; artifact handler emits `artifact.stored`; analysis emits `call.post_processed`, notifications/callbacks and `post_call.crm_update_requested`; CRM handler marks sync; `call.report.enriched` adds missing artifacts/provider summary; `call.transfer_requested` plans live handoff heads-up |
 | notification-service (compose service `notification`) | `notification.requested`, `alert.raised` (emits `notification.sent` / `notification.failed`) |
 | workflow-engine | `commerce.*`, `campaign.created`, `payment.failed`, `call.finalized` (no-answer redial) |
 | task-queue | `call_job.scheduled`, `call_job.deferred`, `call_job.failed` (only `will_retry=true`) |
@@ -141,8 +141,8 @@ Failed call outcome: `ended_reason` in `{"customer-did-not-answer", "customer-bu
 `calls.status`: `queued -> ringing -> in_progress -> (forwarding) -> ended -> finalized`, or `failed`.
 **Owner:** the call-lifecycle worker moves every status after `ringing` (`in_progress` on `call.started`, `forwarding` on `call.transferred` `forwarded`, `ended` on `call.ended`, `finalized` / `failed` when it finalizes). It locks the row and only moves FORWARD (`services/call_lifecycle/call_status.py::can_move_to`, order `queued < ringing < in_progress < forwarding < ended < finalized | failed`), so a duplicate or late event changes nothing. The API writes only `queued` (new row) and `ringing` (raw provider fact, only from `queued`, no event: it restarts the silent-call timeout). The dispatcher writes `ringing` when it dials and `failed` in the same transaction as `call.failed` (dial error / `reconcile_calls`).
 The API sends `call.started` / `call.ended` at most once per call: besides the webhook's own inbox row it saves a marker inbox row `call-event:<calls.id>:<event type>`; a second status-update with another timestamp finds the marker and emits nothing. `reconcile_calls` reads these markers, so a call whose event the lifecycle has not processed yet is not failed as silent.
-`ended` is set by `call.ended` (hang-up); `finalized` only after `call.report.received` (the report is the required information). A report that arrives without a prior `call.ended` also counts as the end. A call that stays `ended` without a report for `missed_webhook_minutes` is failed by `reconcile_calls` (a call whose report is already in `call_reports` is never failed: it only waits for the lifecycle worker).
-`failed` is set by the dispatcher / `reconcile_calls` together with `call.failed`; the lifecycle still emits `call.finalized` (outcome `failed`) for it, exactly once.
+`ended` is set by `call.ended`; lifecycle finalizes from `call.report.received` or `call.report.missing` after `report_grace_minutes`, using ended facts when no report exists. A report without prior call.ended also counts as the end. A late report enriches a terminal call without a second call.finalized, voice charge or notification.
+`failed` is set for silent ringing/in_progress/forwarding calls by reconciliation together with `call.failed`; lifecycle emits `call.finalized` exactly once. The dispatcher never fails an ended call: it emits `call.report.missing` for lifecycle finalization.
 `calls.resolution_status` (set by post-call-processor): `resolved | unresolved | transferred | callback_scheduled | failed`.
 `call_jobs.status`: `pending -> claimed -> dialing -> dialed -> completed`, or `failed` (after `max_call_attempts`), `blocked` (do-not-call / consent), `pending` again when deferred.
 
@@ -159,8 +159,8 @@ The API sends `call.started` / `call.ended` at most once per call: besides the w
 | SMS | `services/notification_service/sms/base.py::SmsSender` | `create_sms_sender` | console, fake, twilio (stack: sms-gateway-mock) |
 | Storage | `shared/storage/base.py::StorageProvider` | `create_storage_provider` | local filesystem, MinIO, GCS (optional, lazy import) |
 | Embeddings | `shared/embeddings/base.py::EmbeddingProvider` | `create_embedding_provider` | `OpenAIEmbeddingProvider` (stack: embedding-service, 384 dims), `HashingEmbeddingProvider` (tests/offline) |
-| Call analyzer | `services/post_call_processor/analysis/base.py::CallAnalyzer` | `create_call_analyzer` | `KeywordCallAnalyzer` (local rules) |
-| CRM updater | `services/post_call_processor/crm/base.py::CrmUpdater` | `create_crm_updater` | `MockHttpCrmUpdater` (commerce-mock CRM API), `InMemoryCrmUpdater` (tests), `DisabledCrmUpdater` |
+| CRM provider | `shared/crm/base.py::CrmProvider` | `create_crm_provider` | HTTP commerce-mock, in-memory fake, disabled |
+| Call analyzer | `services/post_call_processor/analysis/base.py::CallAnalyzer` | `create_call_analyzer` | `KeywordCallAnalyzer` (default), `LlmCallAnalyzer` (CALL_ANALYZER_PROVIDER=llm, structured client + keyword fallback) |
 
 Signatures (async unless noted):
 - `TaskQueue.enqueue(task: QueuedTask) -> bool` (False if `task.task_id` already queued), `TaskQueue.take_due_tasks(limit) -> list[QueuedTask]`, `TaskQueue.complete(task_id)`, `TaskQueue.retry_later(task, delay_seconds)`. `QueuedTask = {task_id, command: "dial_call_job", payload: dict, deliver_at: datetime, attempt: int, tenant_id}`. `task_id` = `f"dial:{call_job_id}:{scheduled_at_iso}"` (idempotent).
@@ -174,7 +174,7 @@ Signatures (async unless noted):
   `services/api_service/webhooks/inbox.py::save_to_inbox(connection, provider_event_key, message_type, raw_payload, tenant_id, provider="vapi") -> bool`;
   `shared/security/signatures.py::sign_body(raw, secret)`, `signature_is_valid(raw, header, secret)`;
   `services/api_service/tools/base_tool.py::ToolContext(database, settings, tenant_id, call_id, customer_id, agent_config_id, correlation_id, tool_invocation_id)`.
-- Tool names: `search_knowledge_base, get_customer_profile, get_call_history, create_support_ticket, schedule_callback, transfer_to_human, lookup_order, get_product_info, lookup_commerce_customer`.
+- Tool names: `search_knowledge_base, get_customer_profile, get_call_history, create_support_ticket, schedule_callback, transfer_to_human, lookup_order, get_product_info, lookup_commerce_customer, lookup_crm_contact`.
 - Tool added by 001-architecture-revamp T12: lookup_crm_contact (arguments {}; phone = the call's customer phone in its tenant, store = tenant_integrations; result {found, contact: {name, email_masked, tags, last_outcome} | null}; CRM down or > 6 s -> tool.failed with a fixed message).
 
 ## Correlating calls + tenant resolution (live path)
@@ -189,14 +189,14 @@ Header `X-Vapi-Secret`. Body `{"message": {...}}`; `message.call = {"id", "type"
 
 | `message.type` | Extra fields | API response |
 |---|---|---|
-| `assistant-request` | - | `{"assistant": build_assistant(...)}` from the tenant's active default config (cached) |
+| `assistant-request` | no extra fields; resolve tenant read-only, load cached/default config before inbox + call transaction; row stores that config id (NULL only for fallback) | `{assistant: {...}}` from the stored config/default chain |
 | `status-update` | `status`: `queued\|ringing\|in-progress\|forwarding\|ended`, `destination?: {"number"}`, `endedReason?` (with `ended`) | `{"ok": true}` |
 | `tool-calls` | `toolCallList: [{"id", "type": "function", "function": {"name", "arguments"}}]` | `{"results": [{"toolCallId", "result": "<json string>"}]}` or `{"toolCallId", "error"}` |
 | `transfer-destination-request` | - | `{"destination": {"type": "number", "number": "<approved E.164>", "message": "..."}}` or `{"error": "..."}` |
 | `end-of-call-report` | `endedReason`, `startedAt`, `endedAt`, `durationSeconds`, `summary`, `transcript`, `recordingUrl`, `messages` | `{"ok": true}` |
 | others | - | inbox only, `{"ok": true}` |
 
-Dedupe key: `f"{call.id}:{type}:{status or ''}:{timestamp}"`, tools `f"{call.id}:tool:{toolCall.id}"`. Once-per-call event marker (same inbox table): `f"call-event:{our calls.id}:{event_type}"` for `call.started` / `call.ended`.
+Dedupe key: status-update `{id}:status-update:{status}`; assistant-request and end-of-call-report `{id}:{type}`; other messages `{id}:{type}:sha256:<32 hex without timestamp>`; tools `{id}:tool:{toolCall.id}`. Once-per-call marker `call-event:<our call id>:<event_type>` deduplicates call.started / call.ended from API and dispatcher.
 
 ## Commerce webhooks (`POST /webhooks/commerce`)
 
@@ -214,10 +214,13 @@ Header `Authorization: Bearer <INTERNAL_API_TOKEN>`. Standard Alertmanager v4 pa
 
 ## Voice simulator API (port 8100)
 
-- `POST /calls` body `{"call_id", "customer_phone", "customer_name", "assistant", "metadata": {"call_id", "dial_idempotency_key"}, "phone_number_id", "scenario"?: "happy"|"no_answer"|"needs_ticket"|"transfer"|"order_status"}` (`scenario` optional; the dispatcher does not send it - the simulator picks the script from the call reason in the assistant prompt via `voice_simulator/scenarios/factory.py::scenario_for_reason`) -> `{"id", "status": "queued"}`. Same `dial_idempotency_key` twice -> returns the SAME call (no second dial).
+- `POST /calls` body `{"call_id", "customer_phone", "customer_name", "assistant", "metadata": {"call_id", "dial_idempotency_key"}, "phone_number_id", "scenario"?: "happy"|"no_answer"|"needs_ticket"|"transfer"|"order_status"|"crm_lookup"}` (`scenario` optional; the dispatcher does not send it - the simulator picks the script from the call reason in the assistant prompt via `voice_simulator/scenarios/factory.py::scenario_for_reason`) -> `{"id", "status": "queued"}`. Same `dial_idempotency_key` twice -> returns the SAME call (no second dial).
 - `GET /calls?dial_idempotency_key=<key>` -> `{"calls": [{"id", "status", "metadata"}]}` (dial reconciliation).
 - `POST /simulate/inbound` body `{"customer_phone", "to_phone_number"?: "+15550000001", "scenario"?, "order_id"?}`.
 - `GET /health/live`, `GET /metrics`.
+
+- Scenarios: happy, needs_ticket, no_answer, transfer, order_status, crm_lookup.
+- `GET /calls/{provider_call_id}` returns stored simulator provider status (T10); unknown id -> 404.
 
 ## Commerce mock API (port 8130)
 
@@ -245,13 +248,13 @@ Public: `GET /health/live`, `GET /health/ready`, `GET /metrics`. Webhooks: `/web
 
 | Job | Every | Kind | What |
 |---|---|---|---|
-| `recover_stuck_jobs` | 60s | HTTP -> dispatcher `/jobs/recover-stuck-jobs` | claimed jobs older than `stuck_job_minutes` back to pending + re-schedule |
+| `recover_stuck_jobs` | 60s | HTTP -> dispatcher `/jobs/recover-stuck-jobs` | claimed jobs reset with recovery_resets increment and re-schedule up to max_stuck_job_resets, then give up; emit call_job.failed and conditional call.failed for an undialed call |
 | `reconcile_dials` | 60s | HTTP -> dispatcher `/jobs/reconcile-dials` | `dialing` jobs: ask provider by idempotency key; link call or redial |
-| `reconcile_calls` | 60s | HTTP -> dispatcher `/jobs/reconcile-calls` | calls stuck ringing/in_progress, or `ended` without a report, > `missed_webhook_minutes` -> `call.failed` |
+| `reconcile_calls` | 60s | HTTP -> dispatcher `/jobs/reconcile-calls` | provider poll before timeouts; silent ringing/in_progress/forwarding -> call.failed; ended without report after report_grace_minutes -> call.report.missing |
 | `sweep_stuck_tools` | 60s | local SQL | `tool_invocations` `requested` > `stuck_tool_minutes` -> `failed` + `tool.failed` |
 | `requeue_overdue_jobs` | 120s | local SQL | `pending` jobs overdue > 2 min -> emit `call_job.scheduled` again (task re-delivery safety net) |
 | `dead_letter_alerts` | 60s | local SQL | unreplayed dead letters >= threshold -> `alert.raised` (once per new batch) + gauge |
-| `retention_cleanup` | 1h | local SQL | audit_log / inbox / processed_events / artifacts past tenant retention |
+| `retention_cleanup` | 1h | local SQL + storage | delete expired stored objects before their call_artifacts rows; failed delete retains row; clean audit_log/inbox/processed_events at tenant retention |
 | `close_billing_period` | 1h | HTTP -> billing `/jobs/close-billing-period` | finalize ended periods, charge invoices |
 | `reconcile_payments` | 5m | HTTP -> billing `/jobs/reconcile-payments` | retry `pending` payments with the same idempotency key |
 
@@ -280,21 +283,21 @@ Public: `GET /health/live`, `GET /health/ready`, `GET /metrics`. Webhooks: `/web
 
 ## Post-call processing (`services/post_call_processor`)
 
-Consumer group `post-call-processor`, triggered by `call.finalized`; every step below runs in ONE transaction
-with the call row lock (`calls.post_processed_at` set = already done, skipped). Step ids = the after-call steps in
+Consumer group `post-call-processor`: `call.finalized` queues independent artifact and analysis events; CRM has its own follow-up event. External work runs in prepare outside transactions; each completion commits state and outbox under a short call lock. Analysis is deduplicated by calls.post_processed_at. Step ids = the after-call steps in
 `docs/ARCHITECTURE_REVIEW.md` section 8e.
 
 | Step | What | Contract |
 |---|---|---|
-| A7 | Transcript + recording -> Cloud Storage | `tenants/<t>/calls/<id>/transcript.json` (only when something was said) and `recording.wav`; `call_artifacts` row + `artifact.stored`. Storage / download problems are logged, never block the rest |
-| A8 | Summary | provider summary (`calls.summary` / `call_reports.summary`) registered as is; else generated from `call_messages` (fallback: `calls.transcript` "AI:/User:" lines). A generated summary is written to `calls.summary` only when it is empty |
-| A9 | Intent + resolution | `CallAnalyzer` -> `calls.intent`, `calls.resolution_status`, `calls.post_processed_at`. Keyword rules: tools used first, then customer keywords; failed -> `failed`, transferred -> `transferred`, `schedule_callback` succeeded -> `callback_scheduled`, ticket created -> `unresolved` (no callback), "not solved"-phrases or an un-transferred `transfer_to_human` -> `unresolved` + needs callback, else `resolved` |
-| A10 | CRM | only calls with a customer + phone and a tenant commerce store (`tenant_integrations`); `CrmUpdater.record_call_outcome` keyed by call id (`Idempotency-Key: crm:<call_id>`). CRM down -> `CrmUnavailableError` is raised -> the event is retried / dead-lettered (replayable); 404 -> `crm_updated=false` |
+| A7 | Transcript + recording -> Cloud Storage | call.finalized queues post_call.artifacts_requested; ArtifactArchiveStep.prepare uploads outside the transaction; handle persists new references + artifact.stored |
+| A8 | Summary | post_call.analysis_requested prepares provider/keyword/LLM summary outside locks; short commit writes conclusions. Late report replaces a generated call summary without repeating follow-ups |
+| A9 | Intent + resolution | LlmCallAnalyzer selected by CALL_ANALYZER_PROVIDER=llm, bounded structured response and KeywordCallAnalyzer fallback; keyword is default; short transaction stores intent/resolution/post_processed_at and follow-up events |
+| A10 | CRM | post_call.crm_update_requested calls shared CrmProvider outside the transaction; customer/store from trusted DB, conclusions from payload; success marks crm_synced_at; CRM outage retries only this event; unknown customer returns False |
 | A11 | Notifications | failed -> `call_failed_alert` to tenant `alert_email` / `SUPPORT_TEAM_EMAIL` (not for an unanswered outbound attempt the workflow engine will redial; the last failed attempt still alerts); during the call, `call.transfer_requested` -> live `human_handoff` heads-up to support; transferred -> `transferred_call_note` to support + customer summary; otherwise customer summary (`call_summary` e-mail, else `call_summary_sms`) |
 | A14 | Callback | only outcome `completed` + needs callback + customer with phone, not do-not-call / consent revoked, no succeeded `schedule_callback` tool on the call, and the call was not itself dialed by a post-call callback (job reason starts with `Post-call callback`). `schedule_call_job` with idempotency key `callback:<call_id>`, `scheduled_at = now + POST_CALL_CALLBACK_DELAY_SECONDS`; resolution becomes `callback_scheduled`. Never overlaps the workflow-engine no-answer redial (that one needs outcome `failed`) |
 | - | Result | `call.post_processed` (payload above) |
 
-Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+Settings: `CALL_ANALYZER_PROVIDER` (`keyword` \| `llm`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
 
 ### Vapi webhook keys and call direction (001 T03)
 

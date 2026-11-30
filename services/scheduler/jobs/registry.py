@@ -33,7 +33,7 @@ def build_job_registry(settings: Settings) -> dict[str, ScheduledJob]:
             name="recover_stuck_jobs",
             interval_seconds=60,
             url=_join_url(dispatcher_url, "/jobs/recover-stuck-jobs"),
-            description="claimed call jobs older than stuck_job_minutes back to pending + re-schedule",
+            description="claimed jobs: reset and re-schedule at most max_stuck_job_resets times, then give up",
         ),
         HttpTriggerJob(
             name="reconcile_dials",
@@ -45,7 +45,7 @@ def build_job_registry(settings: Settings) -> dict[str, ScheduledJob]:
             name="reconcile_calls",
             interval_seconds=60,
             url=_join_url(dispatcher_url, "/jobs/reconcile-calls"),
-            description="calls stuck ringing/in_progress, or ended without a report -> call.failed",
+            description="provider poll; silent ringing/in_progress/forwarding -> call.failed; ended -> call.report.missing",
         ),
         SweepStuckToolsJob(),
         RequeueOverdueJobsJob(),
