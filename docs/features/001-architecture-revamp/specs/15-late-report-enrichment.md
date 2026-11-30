@@ -191,6 +191,10 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP18** (R3, E12) `transcript` NULL with 2 `call_messages` rows, no artifact rows → one request with `has_transcript: true` · `tests/test_post_call_late_report.py`
 - **TP19** (R10, E14) Enriched event without `call_id` → `success`, no outbox row, counter unchanged (spec 11 TP33 covers the shared path) · `tests/test_post_call_late_report.py`
 
+- **TP20** (R3) Recording-only report, no transcript/messages and blank summary → one artifacts request with has_transcript false; summary unchanged · `tests/test_post_call_late_report.py`
+- **TP21** (R3, R9) Presence flags false but DB transcript/recording/summary present → artifacts and summary registered, supplied flags logged false · `tests/test_post_call_late_report.py`
+- **TP22** (R2, R6, R8) Summary-write failure after artifact outbox save → rollback claim, outbox and summary; same event retry succeeds once · `tests/test_post_call_late_report.py`
+
 ## Out of scope
 - Copying the report onto the call, drift metric, emitting `call.report.enriched` — T05.
 - Re-sending the CRM record or the customer summary with the provider text — Q2.
