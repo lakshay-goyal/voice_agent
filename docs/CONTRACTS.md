@@ -423,3 +423,24 @@ to openai / vapi for absent, null or empty values. These are per-assistant field
 separate from the VOICE_PROVIDER dialer and LLM_PROVIDER post-call settings.
 The simulator knowledge helper accepts only a dictionary with an `articles` list,
 returning its first dictionary or None, matching `search_knowledge_base`.
+
+## T06 — Shared CRM provider
+
+Commerce mock API: `GET /stores/{store_id}/customers?phone=` and
+`GET /stores/{store_id}/call-outcomes?phone=` are also read on the live path by
+`shared/crm` `MockHttpCrmProvider.find_contact`.
+
+| Interface | Contract | Factory | Implementations |
+|---|---|---|---|
+| CRM provider | `shared/crm/base.py::CrmProvider` | `create_crm_provider` | `MockHttpCrmProvider` (commerce-mock customers + CRM API), `InMemoryCrmProvider` (tests), `DisabledCrmProvider` — replaces CrmUpdater when T11 lands |
+
+- `CrmProvider.find_contact(tenant_id: UUID, store_id: str, phone: str) -> CrmContact | None`
+- `CrmProvider.record_call_outcome(tenant_id: UUID, store_id: str, record: CallOutcomeRecord) -> bool`
+
+The caller resolves the store from trusted tenant integrations. Customer 404 means
+absent; all other read errors, including unusable bodies, raise `CrmUnavailableError`.
+Writes accept only 200/201, return False for permanent 4xx excluding 408/429, and
+raise `CrmUnavailableError` otherwise. Reads use a 3 s per-phase timeout, writes 5 s.
+Blank store/phone/call-id returns absence before I/O. Retry belongs to the caller.
+Provider-owned logs and spans contain tenant/store/call context without contact PII;
+automatic HTTPX telemetry may still include the phone query (known T17 follow-up).
