@@ -50,5 +50,8 @@ UNCERTAIN_DIALS = Counter(
 REPAIRS = Counter(
     "call_dispatcher_repairs_total",
     "Rows fixed by the scheduler-triggered repair jobs",
-    ["job", "action"],  # e.g. reconcile_dials/call_found, recover_stuck_jobs/reset, reconcile_calls/timed_out
+    [
+        "job",
+        "action",
+    ],  # e.g. reconcile_dials/call_found, recover_stuck_jobs/reset or give_up, reconcile_calls/provider_ended
 )

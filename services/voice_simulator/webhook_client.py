@@ -2,7 +2,7 @@
 Sends Vapi-shaped webhooks to our api service (POST /webhooks/vapi).
 
 Real Vapi retries webhooks that fail, so we do the same. This also lets us
-test that the api handles duplicates (it de-duplicates by call id + type + timestamp).
+test that the api handles duplicates (it de-duplicates by semantic message keys without raw timestamps).
 """
 
 import asyncio

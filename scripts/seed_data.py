@@ -1,7 +1,7 @@
 """
 Fill the api with demo data for BOTH demo tenants (acme + globex).
 
-Per tenant: one default agent config (all 9 tools enabled), a few help
+Per tenant: one default agent config (every catalog tool enabled), a few help
 articles and 3-4 customers. Globex shares ONE phone number with acme
 (+15550000003) to prove tenant isolation: the same person can be a customer
 of two companies, and each company only sees its own record.
@@ -11,7 +11,7 @@ tenant backend would. The tenant comes from the key, never from the body.
 
 Run with:  python -m scripts.seed_data   (the api must be running)
 
-Safe to run again: existing items are found and reused, not duplicated.
+Safe to run again: existing items are reused; old demo configs gain missing tools.
 """
 
 import os
@@ -24,6 +24,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from shared.tenancy import DEFAULT_TENANT_ID, SECOND_TENANT_ID  # noqa: E402
+from shared.voice.tool_catalog import ALL_TOOL_NAMES  # noqa: E402
 
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8010")
 # Platform operator key (tenants, dead letters). Kept because the demo imports it.
@@ -32,18 +33,8 @@ ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "change-me-admin-key")
 ACME_API_KEY = os.getenv("ACME_API_KEY", "acme-dev-key")
 GLOBEX_API_KEY = os.getenv("GLOBEX_API_KEY", "globex-dev-key")
 
-# Every tool from docs/CONTRACTS.md.
-ALL_NINE_TOOLS = [
-    "search_knowledge_base",
-    "get_customer_profile",
-    "get_call_history",
-    "create_support_ticket",
-    "schedule_callback",
-    "transfer_to_human",
-    "lookup_order",
-    "get_product_info",
-    "lookup_commerce_customer",
-]
+# One catalog controls both the advertised tools and the seeded permissions.
+DEMO_TOOLS = list(ALL_TOOL_NAMES)
 
 ACME_SEED = {
     "tenant_id": DEFAULT_TENANT_ID,
@@ -62,7 +53,7 @@ ACME_SEED = {
         "first_message": "Hi! This is Riley from Acme customer support. How can I help you today?",
         "voice_id": "Elliot",
         "llm_model": "gpt-4o-mini",
-        "enabled_tools": ALL_NINE_TOOLS,
+        "enabled_tools": DEMO_TOOLS,
         "is_default": True,
     },
     "articles": [
@@ -128,7 +119,7 @@ GLOBEX_SEED = {
         "first_message": "Hello, this is Globex Electronics support. What can I do for you?",
         "voice_id": "jennifer",
         "llm_model": "gpt-4o-mini",
-        "enabled_tools": ALL_NINE_TOOLS,
+        "enabled_tools": DEMO_TOOLS,
         "is_default": True,
     },
     "articles": [
@@ -217,9 +208,21 @@ def create_or_find(client: httpx.Client, path: str, body: dict, match_field: str
     return response.json()
 
 
+def missing_tools(config: dict, wanted_tools: list[str]) -> list[str]:
+    """Keep seed order when finding tools absent from an older demo config."""
+    enabled = config.get("enabled_tools") or []
+    return [name for name in wanted_tools if name not in enabled]
+
+
 def ensure_default_agent_config(client: httpx.Client, config_body: dict) -> dict:
-    """Create the config if needed and make sure it is the tenant's active (default) config."""
+    """Upgrade missing demo tools before activating the config, using the versioned API."""
     config = create_or_find(client, "/agent-configs", config_body, "name")
+    if missing_tools(config, config_body["enabled_tools"]):
+        response = client.put(
+            f"/agent-configs/{config['id']}", json={"enabled_tools": config_body["enabled_tools"]}
+        )
+        response.raise_for_status()
+        config = response.json()
     if not config.get("is_default"):
         response = client.post(f"/agent-configs/{config['id']}/activate")
         response.raise_for_status()
