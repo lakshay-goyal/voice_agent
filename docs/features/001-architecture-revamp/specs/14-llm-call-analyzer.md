@@ -237,6 +237,14 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP16** (R12) `resolution_from_facts` returns the literal pairs of TP07 for those five fact sets and None for a plain completed call; `decide_resolution` on the existing six cases of this file returns the same values as before (those rows unchanged and green) · `tests/test_post_call_analysis.py`
 - **TP17** (R7, E13) `SlowLlmClient` with `ANALYSIS_DEADLINE_SECONDS` monkeypatched to `0.05` → keyword result within 1 s, no exception, `fallback_unavailable` +1 · `tests/test_post_call_llm_analyzer.py`
 
+
+- **TP18** (R2, R9) Assistant-only nonblank conversation returns valid LLM analysis and does not increment skipped_no_conversation · `tests/test_post_call_llm_analyzer.py`
+- **TP19** (R4) Exact joined transcript budget stays intact; one character over retains whole head/tail lines with the correct omitted count · `tests/test_post_call_llm_analyzer.py`
+- **TP20** (R3) All four mixed-case delimiters in multiline spoken content and provider summary become [tag], preserving exactly one pair of each block delimiter · `tests/test_post_call_llm_analyzer.py`
+- **TP21** (R6, R8) Whitespace provider summary uses model summary; blank model summary falls back even with a nonblank provider summary (uncapped provider path also covered by TP06) · `tests/test_post_call_llm_analyzer.py`
+- **TP22** (R6, R12) Competing deterministic facts preserve failed, transferred, callback, ticket, human-request precedence in both extracted helper and LLM analysis · `tests/test_post_call_llm_analyzer.py`
+- **TP23** (R11) Explicit cancellation of in-flight analysis propagates CancelledError without fallback warning or provider-failure count · `tests/test_post_call_llm_analyzer.py`
+
 ## Out of scope
 - Calling the analyzer outside the transaction — T11 (`prepare`).
 - `docker-compose.yml` passthrough and README §7 — T17; compose already passes `.env` to post-call, so `llm` can be tried locally.
