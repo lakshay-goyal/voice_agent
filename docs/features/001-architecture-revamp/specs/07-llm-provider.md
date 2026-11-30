@@ -228,6 +228,12 @@ TDD order: contracts and pure logic (schema checker, default reply) first, then 
 - **TP22** (R17) `AnthropicLlmClient(api_key="  ")`, `max_attempts=0`, `timeout_seconds=0` → `ValueError` (message without the key) (parametrized) · `tests/test_llm_client.py`
 - **TP23** (R8, E13) one client, `asyncio.gather` of two `complete_json` calls with different schemas whose `FakeAnthropicServer` answers depend on the received schema → each call returns the reply for its own schema · `tests/test_llm_client.py`
 
+- **TP24** (R9) stop_sequence with two text blocks returns only the first object's value · `tests/test_llm_client.py`
+- **TP25** (R10) malformed successful body/content/text shapes and unknown stop reasons raise LlmResponseError without retries · `tests/test_llm_client.py`
+- **TP26** (R10, R15) unexpected property names containing sensitive reply markers and invalid nested array values produce safe paths without reply content · `tests/test_llm_client.py`
+- **TP27** (R7) nested scripted replies are deep copied; request validation precedes fail_with and fail_with does not consume replies · `tests/test_llm_client.py`
+- **TP28** (R5) unsupported keywords in array items and deeply nested properties fail before requests in both clients · `tests/test_llm_client.py`
+
 ## Out of scope
 - `LlmCallAnalyzer`, its prompt and schema, `call_analyzer_provider=llm`, fallback to keyword rules — T14.
 - Calling the LLM from `prepare()` outside the transaction — T11/T14 (T04 seam).
@@ -251,5 +257,5 @@ cd /Users/lakshay.goyal/Desktop/Learning/profile/voice_agent/.claude/worktrees/0
 /Users/lakshay.goyal/Desktop/Learning/profile/voice_agent/.venv/bin/python scripts/check_repository_structure.py
 /Users/lakshay.goyal/Desktop/Learning/profile/voice_agent/.venv/bin/python -m pytest tests -q --ignore=tests/integration
 /Users/lakshay.goyal/Desktop/Learning/profile/voice_agent/.venv/bin/python scripts/verify_repository.py --coverage
-bash .claude/scripts/repo-checks.sh /Users/lakshay.goyal/Desktop/Learning/profile/voice_agent/.claude/worktrees/001-architecture-revamp-07 e71dc9bd72e7a9bc3449143923c7fff99fe753f6
+bash .claude/scripts/repo-checks.sh /Users/lakshay.goyal/Desktop/Learning/profile/voice_agent/.claude/worktrees/001-architecture-revamp-07 56d758ce77bea62e790d3e5320c2c8c30b61651e
 ```

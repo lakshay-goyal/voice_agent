@@ -214,3 +214,16 @@ Source/tests/contracts committed on feat/001-architecture-revamp-06 at a878dd7. 
 ## 2026-11-30 · merge 06
 06 · 29/29 rows green · findings 0 open · Ready: yes · merge 7ec9efc19bd227ec0694008e3606c32127916a2c
 Source a878dd75b0f69ecde689c819c64a9b74fa0f7c7f on feat/001-architecture-revamp-06; feature-docs commit 72e152b; merged --no-ff into BASE integrate/001-architecture-revamp. Only conflict: docs/CONTRACTS.md, resolved by preserving every BASE line and appending the complete T06 block. Merged quick verify: Ruff pass, structure pass, 70 owned tests passed/no skips (1.53 s); repo-checks/frozen-test/whitespace guards pass. Post-fix worktree full verifier passed 777 tests/no skips, 74.00% overall coverage. Docker/compose/demo not run for T06: provider-only addition with no runtime caller change, explicitly excluded by spec Verification. Shared lock acquired atomically after explicit 08 handoff and held through docs commit, merge, verification and this SHA-log commit; next handoff07. No pushes.
+
+- worktree 07 · .claude/worktrees/001-architecture-revamp-07 · feat/001-architecture-revamp-07 · base integrate/001-architecture-revamp @ 56d758ce77bea62e790d3e5320c2c8c30b61651e
+
+- T07 TDD · 28 rows red (82 parametrized cases fail on missing shared.llm / Settings); edge finder added TP24-28; test-only guard OK, snapshot frozen. Smoke test_shared: 5 passed. Development dependencies: uv pip install --python .venv/bin/python -r requirements-dev.txt passed (venv has no pip module).
+
+## 2026-11-30 · execute 07 · verification complete
+- Rows: 28 green / 28 total; 0 red, disputed, stalled. Owned pytest: 82 passed. Standalone unit suite: 778 passed, no skips, one existing Starlette/AnyIO deprecation warning.
+- Full `python scripts/verify_repository.py --coverage` → pass: Ruff lint + format, mypy (configured eight files only), structure, compileall, pytest 789 passed / no skips / one warning; measured coverage 74.09% (60% gate).
+- `bash .claude/scripts/repo-checks.sh <WT07> 56d758c` → pass (OK). Frozen guard → pass (OK). Spec check → pass (OK).
+- Earlier verification attempts interrupted during slow cache renames (not source failures). Final run used MYPY_CACHE_DIR=/dev/null, PYTHONPYCACHEPREFIX=/tmp/t07-python-cache, PYTHONDONTWRITEBYTECODE=1, PYTEST_ADDOPTS='-p no:cacheprovider', COVERAGE_FILE=/tmp/t07-execute.coverage. Standard timestamp bytecode was precompiled into the ignored temporary cache without atomic renames; unchanged verifier then completed all checks.
+- Docker rebuild, live demo and real Anthropic API → not run: spec 07 adds no runtime caller, uses MockTransport and default fake. No production reliability claim; gap G8 remains for T14/T17.
+
+- T07 review · 28/28 rows green; F1 major confirmed then fixed with seven red/green regressions; 89 owned passed. Final full verifier pass: 796 tests, no skips, 74.12% coverage; lint/format/mypy8/structure/compileall pass. Repo/frozen/spec/whitespace guards OK. 0 findings open; Ready: yes. Docker/demo/real Anthropic not run (no runtime caller in T07). Final code hunks and new tests re-read by lead.
