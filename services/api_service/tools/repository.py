@@ -24,12 +24,12 @@ async def insert_tool_invocation(
     tool_name: str,
     arguments: dict,
 ) -> asyncpg.Record | None:
-    """Returns None when this provider_tool_call_id was already stored (a duplicate webhook)."""
+    """Returns None when this provider_tool_call_id is a duplicate for this tenant."""
     return await connection.fetchrow(
         """
         INSERT INTO tool_invocations (tenant_id, call_id, provider_tool_call_id, tool_name, arguments, status)
         VALUES ($1, $2, $3, $4, $5, 'requested')
-        ON CONFLICT (provider_tool_call_id) DO NOTHING
+        ON CONFLICT (tenant_id, provider_tool_call_id) DO NOTHING
         RETURNING id
         """,
         tenant_id,

@@ -8,10 +8,22 @@ Only the files in this folder know Vapi's field names (camelCase, ms timestamps,
 If the provider changes its format, these are the only files to fix.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from shared.telemetry import get_logger
+
+logger = get_logger(__name__)
+
 INBOUND_CALL_TYPE = "inboundPhoneCall"
+ONCE_PER_CALL_TYPES = ("assistant-request", "end-of-call-report")
+CALL_TYPE_DIRECTIONS = {
+    INBOUND_CALL_TYPE: "inbound",
+    "webCall": "inbound",
+    "outboundPhoneCall": "outbound",
+}
 
 
 @dataclass
@@ -64,9 +76,17 @@ def read_call_info(message: dict) -> ProviderCallInfo:
     customer = call.get("customer") or {}
     metadata = call.get("metadata") or {}
     tenant_phone_number, provider_phone_number_id = read_tenant_line(message)
+    call_type = call.get("type")
+    direction = CALL_TYPE_DIRECTIONS.get(call_type) if isinstance(call_type, str) else None
+    if direction is None:
+        direction = "inbound"
+        logger.warning(
+            "Unknown provider call type; defaulting to inbound",
+            extra={"call_type": call_type, "provider_call_id": str(call.get("id") or "")},
+        )
     return ProviderCallInfo(
         provider_call_id=str(call.get("id") or ""),
-        direction="inbound" if call.get("type") == INBOUND_CALL_TYPE else "outbound",
+        direction=direction,
         customer_phone=_read_text(customer.get("number")),
         customer_name=_read_text(customer.get("name")),
         our_call_id=_read_text(metadata.get("call_id")) if isinstance(metadata, dict) else None,
@@ -85,15 +105,25 @@ def ms_to_datetime(milliseconds) -> datetime:
 def build_dedupe_key(message: dict) -> str:
     """Unique key for a non-tool webhook (see docs/CONTRACTS.md)."""
     call_id = (message.get("call") or {}).get("id")
-    return f"{call_id}:{message.get('type')}:{message.get('status') or ''}:{message.get('timestamp')}"
+    message_type = message.get("type")
+    status = message.get("status")
+    if message_type == "status-update" and isinstance(status, str) and status:
+        return f"{call_id}:status-update:{status}"
+    if message_type in ONCE_PER_CALL_TYPES:
+        return f"{call_id}:{message_type}"
+
+    content = {key: value for key, value in message.items() if key != "timestamp"}
+    canonical_message = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
+    digest = hashlib.sha256(canonical_message.encode()).hexdigest()[:32]
+    return f"{call_id}:{message_type}:sha256:{digest}"
 
 
 def build_call_event_key(call_id, event_type: str) -> str:
     """
     Inbox key that allows ONE call.started / call.ended per call (see call_envelope.py).
 
-    WHY not the webhook's own dedupe key: that one contains the timestamp, so the
-    same status sent twice with two timestamps would pass it. This key has no time.
+    This domain-event marker stays stable across webhook key format changes, so
+    even retries first stored under an older format cannot emit a second event.
     The call-dispatcher's reconcile_calls query builds the same text in SQL
     ('call-event:' || calls.id || ':' || event type) - keep both in sync.
     """
