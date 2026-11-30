@@ -106,3 +106,43 @@ async def test_tp15_crm_marker_is_once_only_and_tenant_scoped(connection, tenant
         )
         == timestamp
     )
+
+
+def test_t15_tp15_late_report_lock_joins_the_call_and_tenant():
+    class RecordingConnection:
+        async def fetchrow(self, query, *values):
+            self.query = " ".join(query.split())
+            self.values = values
+
+    connection = RecordingConnection()
+    tenant, call, report = [uuid4() for _ in range(3)]
+    asyncio.run(repository.lock_late_report(connection, tenant, call, report))
+    assert "call_reports.tenant_id = calls.tenant_id AND call_reports.call_id = calls.id" in connection.query
+    assert "WHERE calls.tenant_id = $1 AND calls.id = $2 AND call_reports.id = $3" in connection.query
+    assert connection.query.endswith("FOR UPDATE OF calls")
+    assert connection.values == (tenant, call, report)
+
+
+@database_case
+async def test_t15_tp16_summary_replacement_is_distinct_post_processed_and_tenant_scoped(
+    connection, tenant, other, call, phone
+):
+    assert not await repository.replace_call_summary(connection, tenant, call, "Order late")
+    assert (
+        await connection.fetchval("SELECT summary FROM calls WHERE tenant_id=$1 AND id=$2", tenant, call)
+        is None
+    )
+    await connection.execute(
+        "UPDATE calls SET post_processed_at=now() WHERE tenant_id=$1 AND id=$2", tenant, call
+    )
+    assert not await repository.replace_call_summary(connection, other, call, "Other")
+    assert (
+        await connection.fetchval("SELECT summary FROM calls WHERE tenant_id=$1 AND id=$2", tenant, call)
+        is None
+    )
+    assert await repository.replace_call_summary(connection, tenant, call, "Order late")
+    assert (
+        await connection.fetchval("SELECT summary FROM calls WHERE tenant_id=$1 AND id=$2", tenant, call)
+        == "Order late"
+    )
+    assert not await repository.replace_call_summary(connection, tenant, call, "Order late")

@@ -1,4 +1,4 @@
-"""Wire finalized fan-out, artifact, analysis and CRM handlers plus live transfer heads-up.
+"""Wire finalized fan-out, artifacts, analysis, CRM, late reports and live transfer heads-up.
 
 The shared consumer runs preparation before its transaction and deduplicates
 before any external I/O. Each step owns its focused business decisions.
@@ -20,6 +20,7 @@ from services.post_call_processor.artifacts.recording_downloader import Recordin
 from services.post_call_processor.crm_update import CrmUpdateStep
 from services.post_call_processor.finalized import handle_call_finalized
 from services.post_call_processor.handoff import send_handoff_heads_up
+from services.post_call_processor.late_report import LateReportStep
 from services.post_call_processor.processor import PostCallProcessor
 
 Handler = Callable[[DomainEvent, asyncpg.Connection, Any], Awaitable[None]]
@@ -32,6 +33,7 @@ class PostCallProcessorConsumer(BaseEventConsumer):
     consumer_name = "post-call-processor"
     interested_event_types = {
         EventType.CALL_FINALIZED,
+        EventType.CALL_REPORT_ENRICHED,
         EventType.CALL_TRANSFER_REQUESTED,
         EventType.POST_CALL_ARTIFACTS_REQUESTED,
         EventType.POST_CALL_ANALYSIS_REQUESTED,
@@ -57,6 +59,7 @@ class PostCallProcessorConsumer(BaseEventConsumer):
         self.artifact_step = ArtifactArchiveStep(database, archiver)
         self.analysis_step = PostCallProcessor(database, settings, analyzer or create_call_analyzer(settings))
         self.crm_step = CrmUpdateStep(database, crm_provider or create_crm_provider(settings))
+        self.late_report_step = LateReportStep(settings)
         self.preparers: dict[str, Callable[[DomainEvent], Awaitable[Any]]] = {
             EventType.POST_CALL_ARTIFACTS_REQUESTED: self.artifact_step.prepare,
             EventType.POST_CALL_ANALYSIS_REQUESTED: self.analysis_step.prepare,
@@ -64,6 +67,7 @@ class PostCallProcessorConsumer(BaseEventConsumer):
         }
         self.handlers: dict[str, Handler] = {
             EventType.CALL_FINALIZED: self._handle_finalized,
+            EventType.CALL_REPORT_ENRICHED: self.late_report_step.handle_prepared,
             EventType.CALL_TRANSFER_REQUESTED: self._handle_transfer,
             EventType.POST_CALL_ARTIFACTS_REQUESTED: self.artifact_step.handle_prepared,
             EventType.POST_CALL_ANALYSIS_REQUESTED: self.analysis_step.handle_prepared,
