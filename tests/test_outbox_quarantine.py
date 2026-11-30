@@ -15,7 +15,7 @@ def test_quarantine_after_ten_failures():
     for attempts in range(1, 10):
         assert not should_quarantine(attempts)
     assert should_quarantine(10)
-    assert should_quarantine(11)   # rows that were already past the limit before migration 007
+    assert should_quarantine(11)  # rows that were already past the limit before migration 007
 
 
 def test_retry_delay_grows_and_is_capped():

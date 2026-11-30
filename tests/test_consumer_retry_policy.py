@@ -16,7 +16,9 @@ OTHER = "audit-writer-host-b"
 
 
 def pending(idle_seconds: float, delivery_count: int, owner: str = ME) -> PendingMessage:
-    return PendingMessage(message_id="1-0", idle_ms=int(idle_seconds * 1000), delivery_count=delivery_count, consumer_name=owner)
+    return PendingMessage(
+        message_id="1-0", idle_ms=int(idle_seconds * 1000), delivery_count=delivery_count, consumer_name=owner
+    )
 
 
 def test_backoff_doubles_per_delivery():

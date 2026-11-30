@@ -11,10 +11,20 @@ SUPPORT_EMAIL = "support@acme.example"
 
 def finished_call(**overrides) -> FinishedCall:
     call = FinishedCall(
-        call_id="call-1", outcome="completed", ended_reason="customer-ended-call", duration_seconds=60,
-        provider_summary=None, transcript=None, recording_url=None, agent_config_id=None,
-        customer_id=uuid4(), customer_name="Alice", customer_email="alice@example.com",
-        customer_phone="+15550000001", customer_opted_out=False, dialed_by_post_call_callback=False,
+        call_id="call-1",
+        outcome="completed",
+        ended_reason="customer-ended-call",
+        duration_seconds=60,
+        provider_summary=None,
+        transcript=None,
+        recording_url=None,
+        agent_config_id=None,
+        customer_id=uuid4(),
+        customer_name="Alice",
+        customer_email="alice@example.com",
+        customer_phone="+15550000001",
+        customer_opted_out=False,
+        dialed_by_post_call_callback=False,
     )
     return replace(call, **overrides)
 
@@ -49,7 +59,9 @@ def test_failed_call_alerts_support_only():
 
 
 def test_transferred_call_notes_support_and_sends_the_summary():
-    planned = plan_notifications(finished_call(outcome="transferred"), "transferred", "Wants a refund.", SUPPORT_EMAIL)
+    planned = plan_notifications(
+        finished_call(outcome="transferred"), "transferred", "Wants a refund.", SUPPORT_EMAIL
+    )
     assert templates_of(planned) == ["transferred_call_note", "call_summary"]
     assert planned[0].recipient == SUPPORT_EMAIL
     assert "Wants a refund." in planned[0].message.body

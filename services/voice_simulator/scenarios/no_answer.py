@@ -6,6 +6,8 @@ from services.voice_simulator.webhook_client import VapiWebhookClient
 
 
 class NoAnswerScenario(CallScenario):
+    """Simulate ringing without an answer and report the unsuccessful call."""
+
     name = "no_answer"
 
     async def play(self, call_session: CallSession, webhook_client: VapiWebhookClient) -> None:
@@ -20,5 +22,5 @@ class NoAnswerScenario(CallScenario):
             ended_reason="customer-did-not-answer",
             summary="The customer did not answer the call.",
             duration_seconds=0,
-            has_recording=False,   # nothing was said, so nothing was recorded
+            has_recording=False,  # nothing was said, so nothing was recorded
         )

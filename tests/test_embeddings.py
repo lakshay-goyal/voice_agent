@@ -35,11 +35,13 @@ def test_text_with_only_stop_words_gives_a_zero_vector():
 
 
 def test_similar_text_is_closer_than_unrelated_text():
-    question, refund_article, shipping_article = embed([
-        "can I get a refund for a damaged order",
-        "Refund policy: damaged orders get a full refund within 30 days.",
-        "Shipping: parcels are delivered by courier within three working days.",
-    ])
+    question, refund_article, shipping_article = embed(
+        [
+            "can I get a refund for a damaged order",
+            "Refund policy: damaged orders get a full refund within 30 days.",
+            "Shipping: parcels are delivered by courier within three working days.",
+        ]
+    )
     assert cosine_similarity(question, refund_article) > cosine_similarity(question, shipping_article)
 
 

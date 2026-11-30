@@ -31,6 +31,8 @@ logger = get_logger(__name__)
 
 
 class PostCallProcessorConsumer(BaseEventConsumer):
+    """Start post-call processing when a finalized call event arrives."""
+
     consumer_name = "post-call-processor"
     interested_event_types = {EventType.CALL_FINALIZED, EventType.CALL_TRANSFER_REQUESTED}
 

@@ -18,7 +18,13 @@ from shared.task_queue.in_memory_queue import InMemoryTaskQueue
 from shared.task_queue.redis_queue import RedisTaskQueue
 from shared.tenancy import DEFAULT_TENANT_ID
 from services.task_queue.commands import build_dial_task
-from services.task_queue.delivery import DELIVERED, REJECTED, RETRY, decide_delivery_outcome, retry_delay_seconds
+from services.task_queue.delivery import (
+    DELIVERED,
+    REJECTED,
+    RETRY,
+    decide_delivery_outcome,
+    retry_delay_seconds,
+)
 
 REDIS_TEST_URL = "redis://localhost:6390/0"
 
@@ -107,7 +113,7 @@ def test_redis_queue_follows_the_rules_and_never_double_takes():
 
             for number in range(30):
                 await queue.enqueue(make_task(f"race-{number}", -1))
-            second_queue = RedisTaskQueue(REDIS_TEST_URL, unique_key)   # a "second worker"
+            second_queue = RedisTaskQueue(REDIS_TEST_URL, unique_key)  # a "second worker"
             first, second = await asyncio.gather(queue.take_due_tasks(30), second_queue.take_due_tasks(30))
             await second_queue.close()
             first_ids = {task.task_id for task in first}
@@ -127,13 +133,20 @@ def test_redis_queue_follows_the_rules_and_never_double_takes():
 # Task-queue worker logic
 # ----------------------------------------------------------------------
 def make_event(event_type: str, payload: dict) -> DomainEvent:
-    return DomainEvent(event_type=event_type, tenant_id=DEFAULT_TENANT_ID, source_service="test", payload=payload)
+    return DomainEvent(
+        event_type=event_type, tenant_id=DEFAULT_TENANT_ID, source_service="test", payload=payload
+    )
 
 
 def test_scheduled_event_becomes_a_deterministic_task():
     event = make_event(
         EventType.CALL_JOB_SCHEDULED,
-        {"call_job_id": "job-1", "scheduled_at": "2026-03-10T15:00:00+01:00", "customer_id": "c", "reason": "r"},
+        {
+            "call_job_id": "job-1",
+            "scheduled_at": "2026-03-10T15:00:00+01:00",
+            "customer_id": "c",
+            "reason": "r",
+        },
     )
     task = build_dial_task(event)
     assert task.task_id == "dial:job-1:2026-03-10T14:00:00+00:00"
@@ -147,7 +160,11 @@ def test_scheduled_event_becomes_a_deterministic_task():
 def test_deferred_and_retrying_failed_events_use_next_attempt_at():
     deferred = make_event(
         EventType.CALL_JOB_DEFERRED,
-        {"call_job_id": "job-1", "reason": "outside_calling_hours", "next_attempt_at": "2026-03-11T09:00:00+00:00"},
+        {
+            "call_job_id": "job-1",
+            "reason": "outside_calling_hours",
+            "next_attempt_at": "2026-03-11T09:00:00+00:00",
+        },
     )
     assert build_dial_task(deferred).deliver_at == datetime(2026, 3, 11, 9, 0, tzinfo=timezone.utc)
 
@@ -159,7 +176,9 @@ def test_deferred_and_retrying_failed_events_use_next_attempt_at():
 
 
 def test_final_failure_creates_no_task():
-    final = make_event(EventType.CALL_JOB_FAILED, {"call_job_id": "job-1", "will_retry": False, "next_attempt_at": None})
+    final = make_event(
+        EventType.CALL_JOB_FAILED, {"call_job_id": "job-1", "will_retry": False, "next_attempt_at": None}
+    )
     assert build_dial_task(final) is None
 
 

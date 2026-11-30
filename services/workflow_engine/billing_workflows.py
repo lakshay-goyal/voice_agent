@@ -38,10 +38,14 @@ def build_payment_failed_email(payload: dict) -> dict:
     }
 
 
-async def handle_payment_failed(event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext) -> str:
+async def handle_payment_failed(
+    event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext
+) -> str:
     billing_email = await repository.find_tenant_billing_email(connection, event.tenant_id)
     if not billing_email:
-        logger.warning("tenant has no billing e-mail, cannot report failed payment", extra={"tenant_id": event.tenant_id})
+        logger.warning(
+            "tenant has no billing e-mail, cannot report failed payment", extra={"tenant_id": event.tenant_id}
+        )
         return "skipped_no_billing_email"
 
     notification_payload = build_payment_failed_email(event.payload)
@@ -54,6 +58,10 @@ async def handle_payment_failed(event: DomainEvent, connection: asyncpg.Connecti
     WORKFLOW_NOTIFICATIONS_REQUESTED.labels(channel="email").inc()
     logger.info(
         "payment failed e-mail requested",
-        extra={"event_id": event.event_id, "tenant_id": event.tenant_id, "payment_id": event.payload.get("payment_id")},
+        extra={
+            "event_id": event.event_id,
+            "tenant_id": event.tenant_id,
+            "payment_id": event.payload.get("payment_id"),
+        },
     )
     return "notification_requested"

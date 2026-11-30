@@ -5,7 +5,7 @@ from prometheus_client import Counter
 USAGE_METERING_RECORDS = Counter(
     "usage_metering_records_total",
     "Usage events seen by usage metering, by what happened to them",
-    ["usage_type", "outcome"],   # outcome: recorded | duplicate | skipped | not_billable
+    ["usage_type", "outcome"],  # outcome: recorded | duplicate | skipped | not_billable
 )
 
 USAGE_METERING_RATED_AMOUNT = Counter(

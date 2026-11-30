@@ -14,6 +14,8 @@ MAX_DESCRIPTION_LENGTH = 4000
 
 
 class CreateSupportTicketTool(Tool):
+    """Open a support ticket for the caller without duplicating a retried request."""
+
     name = "create_support_ticket"
 
     async def run(self, context: ToolContext, arguments: dict) -> dict:

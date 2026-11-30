@@ -13,7 +13,12 @@ from uuid import UUID
 import pytest
 from fastapi import HTTPException
 
-from services.api_service.dependencies import TenantContext, hash_api_key, require_platform_admin, require_tenant
+from services.api_service.dependencies import (
+    TenantContext,
+    hash_api_key,
+    require_platform_admin,
+    require_tenant,
+)
 from services.api_service.tenants.service import API_KEY_PREFIX, generate_api_key
 
 ACME_TENANT_ID = UUID("00000000-0000-0000-0000-000000000001")

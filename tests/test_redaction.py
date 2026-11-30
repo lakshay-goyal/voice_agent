@@ -4,7 +4,11 @@ from shared.security.redaction import mask_pii, mask_pii_text, redact_secrets
 
 
 def test_redact_secrets_keeps_non_secret_values_for_the_inbox():
-    data = {"authorization": "Bearer x", "X-Api-Key": "k", "message": {"call": {"customer": {"number": "+15551234567"}}}}
+    data = {
+        "authorization": "Bearer x",
+        "X-Api-Key": "k",
+        "message": {"call": {"customer": {"number": "+15551234567"}}},
+    }
     redacted = redact_secrets(data)
     assert redacted["authorization"] == "***"
     assert redacted["X-Api-Key"] == "***"

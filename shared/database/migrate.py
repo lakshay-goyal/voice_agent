@@ -33,8 +33,7 @@ async def run_migrations() -> None:
             """
         )
         already_applied = {
-            row["file_name"]
-            for row in await connection.fetch("SELECT file_name FROM schema_migrations")
+            row["file_name"] for row in await connection.fetch("SELECT file_name FROM schema_migrations")
         }
 
         for sql_file in sorted(MIGRATIONS_FOLDER.glob("*.sql")):

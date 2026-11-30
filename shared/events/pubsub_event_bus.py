@@ -60,7 +60,7 @@ from dataclasses import dataclass
 
 from shared.config import Settings
 from shared.events.domain_event import DomainEvent
-from shared.events.event_bus import EventBus, GroupHealth, PendingMessage, ReceivedMessage
+from shared.events.base import EventBus, GroupHealth, PendingMessage, ReceivedMessage
 from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.metrics import EVENTS_PUBLISHED
 
@@ -75,13 +75,17 @@ class HeldMessage:
 
     group_name: str
     pubsub_message_id: str
-    message: ReceivedMessage          # message.message_id is the ack_id
-    delivered_at: float               # time.monotonic() of the last delivery to our handler
+    message: ReceivedMessage  # message.message_id is the ack_id
+    delivered_at: float  # time.monotonic() of the last delivery to our handler
     delivery_count: int
 
 
 class PubSubEventBus(EventBus):
-    def __init__(self, project_id: str, topic_name: str, dead_letter_topic_name: str, emulator_host: str = ""):
+    """Adapt event publishing and consumer delivery to Google Cloud Pub/Sub."""
+
+    def __init__(
+        self, project_id: str, topic_name: str, dead_letter_topic_name: str, emulator_host: str = ""
+    ):
         if not project_id:
             raise ValueError("PUBSUB_PROJECT_ID must be set when EVENT_BUS_PROVIDER=pubsub")
         if emulator_host:
@@ -133,7 +137,7 @@ class PubSubEventBus(EventBus):
             )
             logger.info("pubsub subscription created", extra={"group": group_name})
         except self._already_exists_error:
-            pass   # same as Redis BUSYGROUP: the subscription already exists
+            pass  # same as Redis BUSYGROUP: the subscription already exists
 
     # ------------------------------------------------------------------
     # Publishing and reading
@@ -142,7 +146,7 @@ class PubSubEventBus(EventBus):
         future = self.publisher.publish(
             self.topic_path,
             event.to_json().encode("utf-8"),
-            event_type=event.event_type,          # message attribute, usable in subscription filters
+            event_type=event.event_type,  # message attribute, usable in subscription filters
             tenant_id=event.tenant_id or "",
         )
         message_id = await asyncio.to_thread(future.result)
@@ -157,7 +161,7 @@ class PubSubEventBus(EventBus):
                 timeout=max(block_ms / 1000, 1),
             )
         except self._deadline_exceeded_error:
-            return []   # nothing arrived in time - same as an empty XREADGROUP
+            return []  # nothing arrived in time - same as an empty XREADGROUP
 
         messages = []
         for received in response.received_messages:
@@ -174,7 +178,9 @@ class PubSubEventBus(EventBus):
             if held.pubsub_message_id == pubsub_message_id:
                 del self._held_messages[ack_id]
 
-        self._pull_count_by_message_id[pubsub_message_id] = self._pull_count_by_message_id.get(pubsub_message_id, 0) + 1
+        self._pull_count_by_message_id[pubsub_message_id] = (
+            self._pull_count_by_message_id.get(pubsub_message_id, 0) + 1
+        )
         # delivery_attempt is 0 unless the subscription has a dead-letter policy
         delivery_count = received.delivery_attempt or self._pull_count_by_message_id[pubsub_message_id]
         self._held_messages[message.message_id] = HeldMessage(
@@ -217,10 +223,10 @@ class PubSubEventBus(EventBus):
                     message_id=ack_id,
                     idle_ms=int((now - held.delivered_at) * 1000),
                     delivery_count=held.delivery_count,
-                    consumer_name="",   # only this process can see it, so it is always "ours"
+                    consumer_name="",  # only this process can see it, so it is always "ours"
                 )
             )
-        pending.sort(key=lambda entry: entry.idle_ms, reverse=True)   # oldest first, like XPENDING
+        pending.sort(key=lambda entry: entry.idle_ms, reverse=True)  # oldest first, like XPENDING
         return pending[:count]
 
     async def claim_messages(self, group_name, consumer_name, message_ids, min_idle_ms):
@@ -246,7 +252,7 @@ class PubSubEventBus(EventBus):
             },
         )
         for held in claimable:
-            held.delivery_count += 1      # same meaning as XCLAIM raising the delivery count
+            held.delivery_count += 1  # same meaning as XCLAIM raising the delivery count
             held.delivered_at = now
         return [held.message for held in claimable]
 
@@ -260,7 +266,7 @@ class PubSubEventBus(EventBus):
         return None
 
     async def trim_acknowledged(self) -> int:
-        return 0   # Pub/Sub removes acknowledged messages by itself
+        return 0  # Pub/Sub removes acknowledged messages by itself
 
     async def is_healthy(self) -> bool:
         try:
@@ -283,8 +289,11 @@ class PubSubEventBus(EventBus):
             try:
                 await asyncio.to_thread(
                     self.subscriber.modify_ack_deadline,
-                    request={"subscription": self._subscription_path(group_name), "ack_ids": ack_ids,
-                             "ack_deadline_seconds": 0},
+                    request={
+                        "subscription": self._subscription_path(group_name),
+                        "ack_ids": ack_ids,
+                        "ack_deadline_seconds": 0,
+                    },
                 )
             except Exception:
                 logger.exception("could not nack held pubsub messages", extra={"group": group_name})

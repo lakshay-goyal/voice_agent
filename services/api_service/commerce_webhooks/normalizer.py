@@ -69,7 +69,9 @@ def normalize_commerce_webhook(webhook: CommerceWebhook) -> BusinessEnvelope | N
     order_id = webhook.data.order_id
     customer_phone = webhook.data.customer_phone
     if not order_id or not customer_phone:
-        raise InvalidCommerceWebhookError(f"Webhook '{webhook.type}' needs data.order_id and data.customer_phone")
+        raise InvalidCommerceWebhookError(
+            f"Webhook '{webhook.type}' needs data.order_id and data.customer_phone"
+        )
 
     all_data = webhook.data.model_dump(exclude_none=True)
     details = {}

@@ -58,10 +58,12 @@ OUTCOME_DO_NOT_CALL = "skipped_do_not_call"
 # ----------------------------------------------------------------------
 @dataclass(frozen=True)
 class RedialDecision:
+    """Explain whether to retry an unanswered call, which attempt, and after what delay."""
+
     should_redial: bool
-    outcome: str                   # OUTCOME_* text explaining the decision
-    next_redial_number: int = 0    # redial_number of the new job
-    delay_seconds: int = 0         # how long from now until the new job is due
+    outcome: str  # OUTCOME_* text explaining the decision
+    next_redial_number: int = 0  # redial_number of the new job
+    delay_seconds: int = 0  # how long from now until the new job is due
 
 
 def is_no_answer_failure(direction: str | None, outcome: str | None, ended_reason: str | None) -> bool:
@@ -111,7 +113,9 @@ def find_root_job_id(job_id: UUID, redial_of_job_id: UUID | None) -> UUID:
 # ----------------------------------------------------------------------
 # Handler (signature: event, connection, context -> outcome text)
 # ----------------------------------------------------------------------
-async def handle_call_finalized(event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext) -> str:
+async def handle_call_finalized(
+    event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext
+) -> str:
     payload = event.payload
     direction = payload.get("direction")
     call_outcome = payload.get("outcome")
@@ -123,14 +127,18 @@ async def handle_call_finalized(event: DomainEvent, connection: asyncpg.Connecti
 
     call_job_id = parse_uuid_or_none(payload.get("call_job_id"))
     if call_job_id is None or event.call_id is None:
-        logger.info("no-answer call without a call job, nothing to redial",
-                    extra={"event_id": event.event_id, "tenant_id": event.tenant_id})
+        logger.info(
+            "no-answer call without a call job, nothing to redial",
+            extra={"event_id": event.event_id, "tenant_id": event.tenant_id},
+        )
         return OUTCOME_NO_JOB
 
     job = await repository.find_call_job(connection, event.tenant_id, call_job_id)
     if job is None:
-        logger.warning("call.finalized names a call job that is not in this tenant, skipping",
-                       extra={"event_id": event.event_id, "tenant_id": event.tenant_id})
+        logger.warning(
+            "call.finalized names a call job that is not in this tenant, skipping",
+            extra={"event_id": event.event_id, "tenant_id": event.tenant_id},
+        )
         return OUTCOME_NO_JOB
 
     decision = decide_redial(
@@ -142,9 +150,15 @@ async def handle_call_finalized(event: DomainEvent, connection: asyncpg.Connecti
         base_delay_seconds=context.settings.no_answer_redial_delay_seconds,
     )
     if not decision.should_redial:
-        logger.info("no-answer call reached the redial limit",
-                    extra={"tenant_id": event.tenant_id, "call_id": event.call_id, "call_job_id": str(job["id"]),
-                           "redial_number": job["redial_number"]})
+        logger.info(
+            "no-answer call reached the redial limit",
+            extra={
+                "tenant_id": event.tenant_id,
+                "call_id": event.call_id,
+                "call_job_id": str(job["id"]),
+                "redial_number": job["redial_number"],
+            },
+        )
         return decision.outcome
 
     blocked_outcome = await _customer_blocks_redial(connection, event, job)
@@ -155,14 +169,18 @@ async def handle_call_finalized(event: DomainEvent, connection: asyncpg.Connecti
     return OUTCOME_REDIAL_SCHEDULED
 
 
-async def _customer_blocks_redial(connection: asyncpg.Connection, event: DomainEvent, job: asyncpg.Record) -> str | None:
+async def _customer_blocks_redial(
+    connection: asyncpg.Connection, event: DomainEvent, job: asyncpg.Record
+) -> str | None:
     """Returns the skip outcome when the customer is unknown or on the do-not-call list, else None."""
     customer = await repository.find_customer(connection, event.tenant_id, job["customer_id"])
     if customer is None:
         return OUTCOME_UNKNOWN_CUSTOMER
     if customer["do_not_call"]:
-        logger.info("customer is on the do-not-call list, no redial",
-                    extra={"tenant_id": event.tenant_id, "call_id": event.call_id})
+        logger.info(
+            "customer is on the do-not-call list, no redial",
+            extra={"tenant_id": event.tenant_id, "call_id": event.call_id},
+        )
         return OUTCOME_DO_NOT_CALL
     return None
 
@@ -203,7 +221,12 @@ async def _schedule_redial_job(
     WORKFLOW_CALL_JOBS_SCHEDULED.labels(workflow="redial").inc()
     logger.info(
         "no-answer redial scheduled",
-        extra={"tenant_id": event.tenant_id, "call_id": event.call_id, "call_job_id": str(new_job["id"]),
-               "redial_of_job_id": str(root_job_id), "redial_number": decision.next_redial_number,
-               "delay_seconds": decision.delay_seconds},
+        extra={
+            "tenant_id": event.tenant_id,
+            "call_id": event.call_id,
+            "call_job_id": str(new_job["id"]),
+            "redial_of_job_id": str(root_job_id),
+            "redial_number": decision.next_redial_number,
+            "delay_seconds": decision.delay_seconds,
+        },
     )

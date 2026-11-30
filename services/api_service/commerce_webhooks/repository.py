@@ -20,9 +20,12 @@ async def find_tenant_for_store(connection: asyncpg.Connection, store_id: str) -
     )
 
 
-async def find_customer_id_by_phone(connection: asyncpg.Connection, tenant_id: UUID, phone_number: str) -> UUID | None:
+async def find_customer_id_by_phone(
+    connection: asyncpg.Connection, tenant_id: UUID, phone_number: str
+) -> UUID | None:
     """Our customer with this phone number in THIS tenant (the same phone may exist in another tenant)."""
     return await connection.fetchval(
         "SELECT id FROM customers WHERE tenant_id = $1 AND phone_number = $2",
-        tenant_id, phone_number,
+        tenant_id,
+        phone_number,
     )

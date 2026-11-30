@@ -22,19 +22,14 @@ billing.usage.accrued outbox row commit together).
 
 import asyncpg
 
-from shared.config import Settings
-from shared.database.connection import Database
-from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType, save_event_to_outbox
+from shared.events import BaseEventConsumer, DomainEvent, EventType, save_event_to_outbox
 from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.tracing import get_tracer
 
 from services.billing import repository
 from services.billing.accrual import build_usage_accrued_payload
-from services.billing.invoicing import InvoiceCloser
 from services.billing.metrics import BILLING_LINE_ITEMS
-from services.billing.payments.factory import create_payment_provider
 from services.billing.periods import billing_period_for
-from services.billing.routes import build_jobs_router
 from services.billing.schemas import RatedUsagePayload
 
 logger = get_logger(__name__)
@@ -58,12 +53,6 @@ class BillingConsumer(BaseEventConsumer):
     consumer_name = "billing"
     interested_event_types = {EventType.USAGE_RECORDED}
 
-    def __init__(self, database: Database, event_bus: EventBus, settings: Settings):
-        super().__init__(database, event_bus, settings)
-        self.invoice_closer = InvoiceCloser(database, create_payment_provider(settings), settings)
-        # Served by run_worker on port 8080: the scheduler calls these jobs.
-        self.http_router = build_jobs_router(self.invoice_closer)
-
     async def handle_event(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         usage = RatedUsagePayload.model_validate(event.payload)
 
@@ -74,7 +63,10 @@ class BillingConsumer(BaseEventConsumer):
             if await repository.line_item_exists(connection, event.tenant_id, usage.source_key):
                 span.set_attribute("billing.duplicate", True)
                 BILLING_LINE_ITEMS.labels("duplicate").inc()
-                logger.info("usage already billed", extra={"source_key": usage.source_key, "tenant_id": event.tenant_id})
+                logger.info(
+                    "usage already billed",
+                    extra={"source_key": usage.source_key, "tenant_id": event.tenant_id},
+                )
                 return
 
             period = billing_period_for(event.occurred_at)
@@ -117,6 +109,11 @@ class BillingConsumer(BaseEventConsumer):
         BILLING_LINE_ITEMS.labels("added").inc()
         logger.info(
             "usage added to invoice",
-            extra={"tenant_id": event.tenant_id, "invoice_id": str(invoice["id"]), "source_key": usage.source_key,
-                   "amount": str(usage.total_cost), "currency": usage.currency},
+            extra={
+                "tenant_id": event.tenant_id,
+                "invoice_id": str(invoice["id"]),
+                "source_key": usage.source_key,
+                "amount": str(usage.total_cost),
+                "currency": usage.currency,
+            },
         )

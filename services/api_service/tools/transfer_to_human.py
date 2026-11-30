@@ -15,6 +15,8 @@ from services.api_service.transfers import service as transfer_service
 
 
 class TransferToHumanTool(Tool):
+    """Request a live handoff to an approved human support destination."""
+
     name = "transfer_to_human"
 
     async def run(self, context: ToolContext, arguments: dict) -> dict:

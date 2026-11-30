@@ -23,6 +23,8 @@ logger = get_logger(__name__)
 
 
 class CallDispatcherWorker:
+    """Run call dispatching alongside the internal routes used to trigger jobs."""
+
     def __init__(self, dispatcher: CallDispatcher, reconciler: DispatchReconciler):
         self.dispatcher = dispatcher
         self.reconciler = reconciler
@@ -30,7 +32,9 @@ class CallDispatcherWorker:
         self.stop_requested = asyncio.Event()
 
     async def run_forever(self) -> None:
-        logger.info("call dispatcher ready for HTTP tasks", extra={"provider": self.dispatcher.voice_provider.name})
+        logger.info(
+            "call dispatcher ready for HTTP tasks", extra={"provider": self.dispatcher.voice_provider.name}
+        )
         await self.stop_requested.wait()
         logger.info("call dispatcher stopped")
 
@@ -38,7 +42,9 @@ class CallDispatcherWorker:
         self.stop_requested.set()
 
 
-def create_call_dispatcher(database: Database, event_bus: EventBus, settings: Settings) -> CallDispatcherWorker:
+def create_call_dispatcher(
+    database: Database, event_bus: EventBus, settings: Settings
+) -> CallDispatcherWorker:
     """
     FACTORY: builds the dispatcher with all its parts.
 

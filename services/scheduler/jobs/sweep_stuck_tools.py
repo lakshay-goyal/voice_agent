@@ -35,6 +35,8 @@ def build_stuck_tool_failed_payload(tool_name: str, started_at: datetime, finish
 
 
 class SweepStuckToolsJob(ScheduledJob):
+    """Mark abandoned tool invocations as failed so they do not remain pending."""
+
     name = "sweep_stuck_tools"
     interval_seconds = 60
     kind = "local_sql"
@@ -42,7 +44,9 @@ class SweepStuckToolsJob(ScheduledJob):
 
     async def run(self, context: JobContext) -> dict:
         stuck_minutes = context.settings.stuck_tool_minutes
-        candidates = await repository.find_stuck_tool_invocations(context.database, stuck_minutes, MAX_ROWS_PER_RUN)
+        candidates = await repository.find_stuck_tool_invocations(
+            context.database, stuck_minutes, MAX_ROWS_PER_RUN
+        )
 
         swept_count = 0
         for candidate in candidates:
@@ -61,7 +65,7 @@ class SweepStuckToolsJob(ScheduledJob):
                     connection, tenant_id, tool_invocation_id, STUCK_TOOL_ERROR
                 )
                 if row is None:
-                    return False   # the tool finished meanwhile -> nothing to repair
+                    return False  # the tool finished meanwhile -> nothing to repair
 
                 event = DomainEvent(
                     event_type=EventType.TOOL_FAILED,
@@ -69,7 +73,9 @@ class SweepStuckToolsJob(ScheduledJob):
                     tenant_id=str(row["tenant_id"]),
                     call_id=str(row["call_id"]) if row["call_id"] else None,
                     tool_invocation_id=str(row["id"]),
-                    payload=build_stuck_tool_failed_payload(row["tool_name"], row["started_at"], row["finished_at"]),
+                    payload=build_stuck_tool_failed_payload(
+                        row["tool_name"], row["started_at"], row["finished_at"]
+                    ),
                 )
                 await save_event_to_outbox(connection, event)
 

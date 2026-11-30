@@ -24,7 +24,12 @@ other providers used) even when the package is missing.
 import asyncio
 
 from shared.config import Settings
-from shared.storage.base import StorageObjectNotFoundError, StorageProvider, StoredObject, validate_storage_key
+from shared.storage.base import (
+    StorageObjectNotFoundError,
+    StorageProvider,
+    StoredObject,
+    validate_storage_key,
+)
 from shared.telemetry.logging_setup import get_logger
 
 logger = get_logger(__name__)

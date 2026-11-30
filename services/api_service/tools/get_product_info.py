@@ -27,6 +27,8 @@ def speakable_product(product: dict) -> dict:
 
 
 class GetProductInfoTool(CommerceTool):
+    """Answer product questions using the tenant store's prices and availability."""
+
     name = "get_product_info"
 
     async def run(self, context: ToolContext, arguments: dict) -> dict:

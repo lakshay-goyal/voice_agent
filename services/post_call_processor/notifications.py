@@ -31,6 +31,8 @@ CHANNEL_SMS = "sms"
 
 @dataclass(frozen=True)
 class PlannedNotification:
+    """Pair a rendered follow-up message with its recipient, channel, and template."""
+
     channel: str
     recipient: str
     message: templates.NotificationMessage
@@ -70,39 +72,55 @@ def plan_customer_summary(finished_call: FinishedCall, summary: str) -> PlannedN
         message = templates.call_summary_message(
             finished_call.customer_name, summary, finished_call.duration_seconds
         )
-        return PlannedNotification(CHANNEL_EMAIL, finished_call.customer_email, message,
-                                   templates.TEMPLATE_CALL_SUMMARY)
+        return PlannedNotification(
+            CHANNEL_EMAIL, finished_call.customer_email, message, templates.TEMPLATE_CALL_SUMMARY
+        )
     if finished_call.customer_phone:
         message = templates.call_summary_sms_message(finished_call.customer_name, summary)
-        return PlannedNotification(CHANNEL_SMS, finished_call.customer_phone, message,
-                                   templates.TEMPLATE_CALL_SUMMARY_SMS)
+        return PlannedNotification(
+            CHANNEL_SMS, finished_call.customer_phone, message, templates.TEMPLATE_CALL_SUMMARY_SMS
+        )
     return None
 
 
 def plan_failed_call_alert(finished_call: FinishedCall, support_email: str) -> PlannedNotification:
     message = templates.call_failed_alert_message(
-        finished_call.call_id, finished_call.customer_name, finished_call.customer_phone, finished_call.ended_reason
+        finished_call.call_id,
+        finished_call.customer_name,
+        finished_call.customer_phone,
+        finished_call.ended_reason,
     )
     return PlannedNotification(CHANNEL_EMAIL, support_email, message, templates.TEMPLATE_CALL_FAILED_ALERT)
 
 
 def plan_human_handoff_alert(
-    call_id: str, customer_name: str | None, customer_phone: str | None, reason: str | None, support_email: str
+    call_id: str,
+    customer_name: str | None,
+    customer_phone: str | None,
+    reason: str | None,
+    support_email: str,
 ) -> PlannedNotification:
     """LIVE heads-up to support while the AI hands the caller over (call.transfer_requested, see handoff.py)."""
     message = templates.human_handoff_message(call_id, customer_name, customer_phone, reason)
     return PlannedNotification(CHANNEL_EMAIL, support_email, message, templates.TEMPLATE_HUMAN_HANDOFF)
 
 
-def plan_transferred_call_note(finished_call: FinishedCall, summary: str, support_email: str) -> PlannedNotification:
+def plan_transferred_call_note(
+    finished_call: FinishedCall, summary: str, support_email: str
+) -> PlannedNotification:
     message = templates.transferred_call_note_message(
         finished_call.call_id, finished_call.customer_name, finished_call.customer_phone, summary
     )
-    return PlannedNotification(CHANNEL_EMAIL, support_email, message, templates.TEMPLATE_TRANSFERRED_CALL_NOTE)
+    return PlannedNotification(
+        CHANNEL_EMAIL, support_email, message, templates.TEMPLATE_TRANSFERRED_CALL_NOTE
+    )
 
 
 async def request_notifications(
-    event: DomainEvent, connection: asyncpg.Connection, planned: list[PlannedNotification], source_service: str
+    event: DomainEvent,
+    connection: asyncpg.Connection,
+    planned: list[PlannedNotification],
+    source_service: str,
 ) -> None:
     """Save one notification.requested event per planned notification (the notification service sends them)."""
     for notification in planned:

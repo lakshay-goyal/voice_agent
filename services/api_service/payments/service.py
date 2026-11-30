@@ -39,7 +39,9 @@ class UnknownPaymentAccountError(Exception):
 
 @dataclass(frozen=True)
 class PaymentWebhookOutcome:
-    outcome: str   # settled | duplicate | ignored | unknown_payment
+    """Tell the HTTP layer whether a payment update was applied or skipped."""
+
+    outcome: str  # settled | duplicate | ignored | unknown_payment
 
 
 class PaymentWebhookHandler:

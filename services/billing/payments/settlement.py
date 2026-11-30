@@ -32,7 +32,7 @@ class SettlementRequest:
 
     tenant_id: str
     payment_id: str
-    new_status: str                  # "succeeded" | "failed"
+    new_status: str  # "succeeded" | "failed"
     provider_payment_id: str | None
     error: str | None
     source_service: str
@@ -47,21 +47,30 @@ async def settle_payment(connection: asyncpg.Connection, request: SettlementRequ
     """
     payment = await repository.lock_payment(connection, request.tenant_id, request.payment_id)
     if payment is None:
-        logger.warning("payment to settle not found", extra={"payment_id": str(request.payment_id),
-                                                             "tenant_id": str(request.tenant_id)})
+        logger.warning(
+            "payment to settle not found",
+            extra={"payment_id": str(request.payment_id), "tenant_id": str(request.tenant_id)},
+        )
         return None
 
     if not payment_transition_allowed(payment["status"], request.new_status):
         logger.info(
             "payment status change ignored",
-            extra={"payment_id": str(request.payment_id), "current_status": payment["status"],
-                   "requested_status": request.new_status},
+            extra={
+                "payment_id": str(request.payment_id),
+                "current_status": payment["status"],
+                "requested_status": request.new_status,
+            },
         )
         return None
 
     await repository.update_payment_result(
-        connection, request.tenant_id, request.payment_id, request.new_status,
-        request.provider_payment_id, request.error,
+        connection,
+        request.tenant_id,
+        request.payment_id,
+        request.new_status,
+        request.provider_payment_id,
+        request.error,
     )
     await repository.set_invoice_status(
         connection, request.tenant_id, payment["invoice_id"], invoice_status_for_payment(request.new_status)
@@ -86,13 +95,17 @@ async def settle_payment(connection: asyncpg.Connection, request: SettlementRequ
         event_type=event_type,
         source_service=request.source_service,
         tenant_id=str(request.tenant_id),
-        correlation_id=str(payment["invoice_id"]),   # all events of one invoice share a correlation id
+        correlation_id=str(payment["invoice_id"]),  # all events of one invoice share a correlation id
         causation_id=request.causation_id,
         payload=payload,
     )
     await save_event_to_outbox(connection, payment_event)
     logger.info(
         "payment settled",
-        extra={"payment_id": str(payment["id"]), "status": request.new_status, "tenant_id": str(request.tenant_id)},
+        extra={
+            "payment_id": str(payment["id"]),
+            "status": request.new_status,
+            "tenant_id": str(request.tenant_id),
+        },
     )
     return payment_event

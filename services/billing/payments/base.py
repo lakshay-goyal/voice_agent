@@ -24,7 +24,7 @@ PAYMENT_STATUS_FAILED = "failed"
 class PaymentResult:
     """What the provider told us about one charge."""
 
-    status: str                        # "succeeded" | "failed" | "pending"
+    status: str  # "succeeded" | "failed" | "pending"
     provider_payment_id: str | None
     error: str | None = None
 

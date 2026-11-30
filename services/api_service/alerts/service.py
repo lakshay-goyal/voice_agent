@@ -158,8 +158,12 @@ class AlertmanagerWebhookHandler:
         await save_event_to_outbox(connection, event)
         logger.info(
             "alert raised",
-            extra={"alert_name": event.payload["alert_name"], "severity": event.payload["severity"],
-                   "tenant_id": str(tenant_id), "event_id": event.event_id},
+            extra={
+                "alert_name": event.payload["alert_name"],
+                "severity": event.payload["severity"],
+                "tenant_id": str(tenant_id),
+                "event_id": event.event_id,
+            },
         )
         return True
 

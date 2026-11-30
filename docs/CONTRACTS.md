@@ -141,7 +141,7 @@ The API sends `call.started` / `call.ended` at most once per call: besides the w
 
 | Thing | Interface | Factory | Implementations |
 |---|---|---|---|
-| Event bus | `shared/events/event_bus.py::EventBus` | `create_event_bus` | Redis Streams (Pub/Sub adapter optional) |
+| Event bus | `shared/events/base.py::EventBus` | `shared/events/factory.py::create_event_bus` | Redis Streams (`redis_stream_event_bus.py`); Pub/Sub adapter optional. Legacy `event_bus.py` imports remain available |
 | Task queue | `shared/task_queue/base.py::TaskQueue` | `create_task_queue` | `RedisTaskQueue` (sorted set), `InMemoryTaskQueue` (tests) |
 | Voice | `services/call_dispatcher/voice_providers/base.py::VoiceProvider` | `create_voice_provider` | simulator, vapi |
 | Commerce | `shared/commerce/base.py::CommerceProvider` | `create_commerce_provider` | `MockHttpCommerceProvider` (commerce-mock service), `InMemoryCommerceProvider` (tests) |

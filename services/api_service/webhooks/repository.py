@@ -55,11 +55,14 @@ async def find_tenant_by_provider_phone_id(connection, provider_phone_number_id:
     )
 
 
-async def find_phone_number_by_provider_id(connection, tenant_id: UUID, provider_phone_number_id: str) -> str | None:
+async def find_phone_number_by_provider_id(
+    connection, tenant_id: UUID, provider_phone_number_id: str
+) -> str | None:
     """The E.164 number of a tenant line when Vapi only sent its phoneNumberId."""
     return await connection.fetchval(
         "SELECT phone_number FROM tenant_phone_numbers WHERE tenant_id = $1 AND provider_phone_number_id = $2",
-        tenant_id, provider_phone_number_id,
+        tenant_id,
+        provider_phone_number_id,
     )
 
 
@@ -69,7 +72,9 @@ async def find_phone_number_by_provider_id(connection, tenant_id: UUID, provider
 
 
 async def find_call_in_tenant(connection, tenant_id: UUID, call_id: UUID) -> asyncpg.Record | None:
-    return await connection.fetchrow("SELECT * FROM calls WHERE tenant_id = $1 AND id = $2", tenant_id, call_id)
+    return await connection.fetchrow(
+        "SELECT * FROM calls WHERE tenant_id = $1 AND id = $2", tenant_id, call_id
+    )
 
 
 async def set_provider_call_id(
@@ -81,7 +86,9 @@ async def set_provider_call_id(
         UPDATE calls SET provider_call_id = $3, updated_at = now()
         WHERE tenant_id = $1 AND id = $2 AND provider_call_id IS NULL
         """,
-        tenant_id, call_id, provider_call_id,
+        tenant_id,
+        call_id,
+        provider_call_id,
     )
     return await find_call_in_tenant(connection, tenant_id, call_id)
 
@@ -94,7 +101,9 @@ async def find_customer_by_phone(connection, tenant_id: UUID, phone_number: str)
 
 
 async def find_customer_by_id(connection, tenant_id: UUID, customer_id: UUID) -> asyncpg.Record | None:
-    return await connection.fetchrow("SELECT * FROM customers WHERE tenant_id = $1 AND id = $2", tenant_id, customer_id)
+    return await connection.fetchrow(
+        "SELECT * FROM customers WHERE tenant_id = $1 AND id = $2", tenant_id, customer_id
+    )
 
 
 async def insert_call(
@@ -116,7 +125,13 @@ async def insert_call(
         ON CONFLICT (provider_call_id) DO NOTHING
         RETURNING *
         """,
-        tenant_id, provider_call_id, direction, customer_id, customer_phone, agent_config_id, tenant_phone_number,
+        tenant_id,
+        provider_call_id,
+        direction,
+        customer_id,
+        customer_phone,
+        agent_config_id,
+        tenant_phone_number,
     )
 
 
@@ -132,13 +147,38 @@ async def mark_call_ringing(connection: asyncpg.Connection, tenant_id: UUID, cal
     """
     await connection.execute(
         "UPDATE calls SET status = 'ringing', updated_at = now() WHERE tenant_id = $1 AND id = $2 AND status = 'queued'",
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )
 
 
 # ----------------------------------------------------------------------
 # End-of-call reports (always tenant scoped)
 # ----------------------------------------------------------------------
+
+
+async def insert_inbox_event(
+    connection: asyncpg.Connection,
+    provider: str,
+    provider_event_key: str,
+    message_type: str,
+    raw_payload: dict,
+    tenant_id: UUID | None,
+) -> int | None:
+    """Persist one webhook; provider identity makes repeated deliveries a no-op."""
+    return await connection.fetchval(
+        """
+        INSERT INTO inbox_events (provider, provider_event_key, message_type, raw_payload, tenant_id)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (provider, provider_event_key) DO NOTHING
+        RETURNING id
+        """,
+        provider,
+        provider_event_key,
+        message_type,
+        raw_payload,
+        tenant_id,
+    )
 
 
 async def insert_call_report(
@@ -165,5 +205,13 @@ async def insert_call_report(
         ON CONFLICT (tenant_id, call_id) DO NOTHING
         RETURNING id
         """,
-        tenant_id, call_id, ended_reason, started_at, ended_at, duration_seconds, summary, transcript, recording_url,
+        tenant_id,
+        call_id,
+        ended_reason,
+        started_at,
+        ended_at,
+        duration_seconds,
+        summary,
+        transcript,
+        recording_url,
     )

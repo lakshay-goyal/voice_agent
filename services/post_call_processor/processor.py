@@ -42,7 +42,11 @@ from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.tracing import get_tracer
 
 from services.post_call_processor import repository
-from services.post_call_processor.analysis.base import RESOLUTION_CALLBACK_SCHEDULED, CallAnalysis, CallAnalyzer
+from services.post_call_processor.analysis.base import (
+    RESOLUTION_CALLBACK_SCHEDULED,
+    CallAnalysis,
+    CallAnalyzer,
+)
 from services.post_call_processor.artifacts.archiver import CallArtifactArchiver
 from services.post_call_processor.call_context import (
     FinishedCall,
@@ -52,7 +56,11 @@ from services.post_call_processor.call_context import (
     callback_booked_during_call,
     messages_for_archive,
 )
-from services.post_call_processor.callbacks import decide_callback, no_answer_redial_expected, schedule_callback
+from services.post_call_processor.callbacks import (
+    decide_callback,
+    no_answer_redial_expected,
+    schedule_callback,
+)
 from services.post_call_processor.crm.base import CallOutcomeRecord, CrmUpdater
 from services.post_call_processor.metrics import (
     POST_CALL_CALLBACKS,
@@ -67,6 +75,8 @@ tracer = get_tracer(__name__)
 
 
 class PostCallProcessor:
+    """Analyze a finalized call, store artifacts, and arrange the required follow-ups."""
+
     def __init__(
         self,
         settings: Settings,
@@ -87,8 +97,10 @@ class PostCallProcessor:
             # Raising makes the base class retry, then dead-letter (nothing is lost silently).
             raise ValueError(f"call.finalized for unknown call {event.call_id}")
         if call_row["post_processed_at"] is not None:
-            logger.info("call already post-processed, skipping", extra={"tenant_id": tenant_id,
-                                                                        "call_id": event.call_id})
+            logger.info(
+                "call already post-processed, skipping",
+                extra={"tenant_id": tenant_id, "call_id": event.call_id},
+            )
             return
 
         message_rows = await repository.list_call_messages(connection, tenant_id, event.call_id)
@@ -107,19 +119,33 @@ class PostCallProcessor:
             callback_job_id = await self.book_callback_if_needed(
                 event, connection, finished_call, analysis, callback_booked_during_call(tool_rows)
             )
-            resolution_status = RESOLUTION_CALLBACK_SCHEDULED if callback_job_id else analysis.resolution_status
+            resolution_status = (
+                RESOLUTION_CALLBACK_SCHEDULED if callback_job_id else analysis.resolution_status
+            )
             await repository.save_post_call_conclusions(
-                connection, tenant_id, finished_call.call_id, analysis.intent, resolution_status, analysis.summary
+                connection,
+                tenant_id,
+                finished_call.call_id,
+                analysis.intent,
+                resolution_status,
+                analysis.summary,
             )
 
-            crm_updated = await self.update_crm(event, connection, finished_call, analysis.intent,
-                                                resolution_status, analysis.summary)
+            crm_updated = await self.update_crm(
+                event, connection, finished_call, analysis.intent, resolution_status, analysis.summary
+            )
             notification_requested = await self.request_follow_up_notifications(
                 event, connection, finished_call, resolution_status, analysis.summary
             )
 
             await self.emit_post_processed(
-                event, connection, analysis, resolution_status, crm_updated, notification_requested, callback_job_id
+                event,
+                connection,
+                analysis,
+                resolution_status,
+                crm_updated,
+                notification_requested,
+                callback_job_id,
             )
             span.set_attribute("call.intent", analysis.intent)
             span.set_attribute("call.resolution_status", resolution_status)
@@ -127,16 +153,26 @@ class PostCallProcessor:
         POST_CALL_PROCESSED.labels(resolution_status).inc()
         logger.info(
             "call post-processed",
-            extra={"tenant_id": tenant_id, "call_id": finished_call.call_id, "intent": analysis.intent,
-                   "resolution_status": resolution_status, "crm_updated": crm_updated,
-                   "notification_requested": notification_requested, "callback_call_job_id": callback_job_id},
+            extra={
+                "tenant_id": tenant_id,
+                "call_id": finished_call.call_id,
+                "intent": analysis.intent,
+                "resolution_status": resolution_status,
+                "crm_updated": crm_updated,
+                "notification_requested": notification_requested,
+                "callback_call_job_id": callback_job_id,
+            },
         )
 
     # ------------------------------------------------------------------
     # Steps
     # ------------------------------------------------------------------
     async def store_artifacts(
-        self, event: DomainEvent, connection: asyncpg.Connection, finished_call: FinishedCall, message_rows: list
+        self,
+        event: DomainEvent,
+        connection: asyncpg.Connection,
+        finished_call: FinishedCall,
+        message_rows: list,
     ) -> None:
         """After-call step A7. A call without any conversation (e.g. no answer) gets no transcript file."""
         if message_rows or finished_call.transcript:

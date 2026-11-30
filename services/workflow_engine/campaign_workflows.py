@@ -71,7 +71,9 @@ async def _choose_agent_config_id(
     if campaign_agent_config_id is not None:
         if await repository.agent_config_belongs_to_tenant(connection, tenant_id, campaign_agent_config_id):
             return campaign_agent_config_id
-        logger.warning("campaign agent config is not in this tenant, using the default", extra={"tenant_id": tenant_id})
+        logger.warning(
+            "campaign agent config is not in this tenant, using the default", extra={"tenant_id": tenant_id}
+        )
     return await repository.find_default_agent_config_id(connection, tenant_id)
 
 
@@ -162,10 +164,14 @@ async def _mark_campaign_launched(
     await save_event_to_outbox(connection, launched_event)
 
 
-async def handle_campaign_created(event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext) -> str:
+async def handle_campaign_created(
+    event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext
+) -> str:
     campaign_id = parse_uuid_or_none(event.payload.get("campaign_id"))
     if campaign_id is None:
-        logger.warning("campaign.created without a valid campaign_id, skipping", extra={"event_id": event.event_id})
+        logger.warning(
+            "campaign.created without a valid campaign_id, skipping", extra={"event_id": event.event_id}
+        )
         return "skipped_invalid_payload"
 
     # Read the campaign from OUR database (tenant filtered) instead of trusting
@@ -200,11 +206,17 @@ async def handle_campaign_created(event: DomainEvent, connection: asyncpg.Connec
             else:
                 call_job_ids.append(call_job_id)
 
-        await _mark_campaign_launched(connection, event, context, campaign_id, call_job_ids, skipped_customer_ids)
+        await _mark_campaign_launched(
+            connection, event, context, campaign_id, call_job_ids, skipped_customer_ids
+        )
 
     logger.info(
         "campaign launched",
-        extra={"campaign_id": str(campaign_id), "tenant_id": event.tenant_id,
-               "call_jobs": len(call_job_ids), "skipped": len(skipped_customer_ids)},
+        extra={
+            "campaign_id": str(campaign_id),
+            "tenant_id": event.tenant_id,
+            "call_jobs": len(call_job_ids),
+            "skipped": len(skipped_customer_ids),
+        },
     )
     return "campaign_launched"

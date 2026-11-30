@@ -30,7 +30,7 @@ class FakePaymentProvider(PaymentProvider):
     def __init__(self, failure_limit: Decimal = Decimal("1000")):
         self.failure_limit = failure_limit
         self.results_by_idempotency_key: dict[str, PaymentResult] = {}
-        self.charge_count = 0   # how many NEW charges were made (tests use this)
+        self.charge_count = 0  # how many NEW charges were made (tests use this)
 
     async def charge(
         self,
@@ -45,7 +45,7 @@ class FakePaymentProvider(PaymentProvider):
 
         earlier_result = self.results_by_idempotency_key.get(idempotency_key)
         if earlier_result is not None:
-            return earlier_result   # a retry: never charge twice
+            return earlier_result  # a retry: never charge twice
 
         provider_payment_id = make_fake_payment_id(idempotency_key)
         if "fail" in account_id:

@@ -41,23 +41,23 @@ class ConversationLine:
 class CallFacts:
     """Everything an analyzer may look at for one finished call."""
 
-    outcome: str                                  # completed | failed | transferred
+    outcome: str  # completed | failed | transferred
     ended_reason: str | None
-    provider_summary: str | None                  # summary written by the voice provider (may be empty)
-    lines: tuple[ConversationLine, ...]           # the conversation, in order
-    tool_names: tuple[str, ...] = ()              # every tool the agent used (any result)
-    callback_booked: bool = False                 # schedule_callback succeeded during the call
-    ticket_created: bool = False                  # create_support_ticket succeeded during the call
+    provider_summary: str | None  # summary written by the voice provider (may be empty)
+    lines: tuple[ConversationLine, ...]  # the conversation, in order
+    tool_names: tuple[str, ...] = ()  # every tool the agent used (any result)
+    callback_booked: bool = False  # schedule_callback succeeded during the call
+    ticket_created: bool = False  # create_support_ticket succeeded during the call
 
 
 @dataclass(frozen=True)
 class CallAnalysis:
     """The analyzer's conclusions about one call."""
 
-    intent: str                 # e.g. order_status, refund, product_question, support, other
-    resolution_status: str      # one of the RESOLUTION_* values
-    summary: str                # never empty
-    needs_callback: bool        # True = we should call the customer back automatically
+    intent: str  # e.g. order_status, refund, product_question, support, other
+    resolution_status: str  # one of the RESOLUTION_* values
+    summary: str  # never empty
+    needs_callback: bool  # True = we should call the customer back automatically
 
 
 class CallAnalyzer(ABC):

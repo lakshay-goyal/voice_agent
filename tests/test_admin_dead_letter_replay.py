@@ -47,7 +47,11 @@ def install_fakes(monkeypatch, dead_letter: dict, outbox_row_exists: bool = True
 
 
 def test_poison_outbox_row_is_reset_not_published(monkeypatch):
-    dead_letter = {"consumer_name": "outbox-relay", "event_id": EVENT.event_id, "envelope": EVENT.model_dump(mode="json")}
+    dead_letter = {
+        "consumer_name": "outbox-relay",
+        "event_id": EVENT.event_id,
+        "envelope": EVENT.model_dump(mode="json"),
+    }
     calls = install_fakes(monkeypatch, dead_letter)
     event_bus = FakeEventBus()
 
@@ -56,18 +60,29 @@ def test_poison_outbox_row_is_reset_not_published(monkeypatch):
     assert result["replay_method"] == "outbox_reset"
     assert event_bus.published == []
     # Both writes used the same transaction connection.
-    assert calls == [("reset", "transaction-connection", EVENT.event_id), ("mark", "transaction-connection", 7)]
+    assert calls == [
+        ("reset", "transaction-connection", EVENT.event_id),
+        ("mark", "transaction-connection", 7),
+    ]
 
 
 def test_missing_outbox_row_is_reported(monkeypatch):
-    dead_letter = {"consumer_name": "outbox-relay", "event_id": EVENT.event_id, "envelope": EVENT.model_dump(mode="json")}
+    dead_letter = {
+        "consumer_name": "outbox-relay",
+        "event_id": EVENT.event_id,
+        "envelope": EVENT.model_dump(mode="json"),
+    }
     install_fakes(monkeypatch, dead_letter, outbox_row_exists=False)
     with pytest.raises(service.OutboxRowMissingError):
         asyncio.run(service.replay_dead_letter(FakeDatabase(), FakeEventBus(), 7))
 
 
 def test_consumer_failure_is_republished(monkeypatch):
-    dead_letter = {"consumer_name": "call-lifecycle", "event_id": EVENT.event_id, "envelope": EVENT.model_dump(mode="json")}
+    dead_letter = {
+        "consumer_name": "call-lifecycle",
+        "event_id": EVENT.event_id,
+        "envelope": EVENT.model_dump(mode="json"),
+    }
     install_fakes(monkeypatch, dead_letter)
     event_bus = FakeEventBus()
 

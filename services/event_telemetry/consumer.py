@@ -174,7 +174,7 @@ class EventTelemetryConsumer(BaseEventConsumer):
     """Terminal consumer: event stream -> Prometheus counters. Emits no events, writes no business rows."""
 
     consumer_name = "event-telemetry"
-    interested_event_types: set[str] = set()   # empty set = ALL events
+    interested_event_types: set[str] = set()  # empty set = ALL events
 
     async def handle_event(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         # `connection` is not used on purpose: telemetry never writes business data.
@@ -201,4 +201,6 @@ def record_event_metrics(event: DomainEvent) -> None:
     if count_extra is not None:
         count_extra(tenant, payload)
 
-    logger.debug("event observed", extra={"event_id": event.event_id, "event_type": event_type, "tenant_id": tenant})
+    logger.debug(
+        "event observed", extra={"event_id": event.event_id, "event_type": event_type, "tenant_id": tenant}
+    )

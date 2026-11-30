@@ -36,7 +36,7 @@ def should_raise_dead_letter_alert(
         return False
     if last_alerted_id is None:
         return True
-    return newest_unreplayed_id > last_alerted_id   # new dead letters arrived since the last alert
+    return newest_unreplayed_id > last_alerted_id  # new dead letters arrived since the last alert
 
 
 def choose_alert_tenant(tenant_ids: list[str | None]) -> str:
@@ -51,6 +51,8 @@ def choose_alert_tenant(tenant_ids: list[str | None]) -> str:
 
 
 class DeadLetterAlertsJob(ScheduledJob):
+    """Raise alerts when failed events accumulate in the dead-letter table."""
+
     name = "dead_letter_alerts"
     interval_seconds = 60
     kind = "local_sql"
@@ -70,10 +72,14 @@ class DeadLetterAlertsJob(ScheduledJob):
             return details
 
         new_batches = await repository.summarize_new_dead_letters(context.database, last_alerted_id or 0)
-        tenant_id = choose_alert_tenant([str(row["tenant_id"]) if row["tenant_id"] else None for row in new_batches])
+        tenant_id = choose_alert_tenant(
+            [str(row["tenant_id"]) if row["tenant_id"] else None for row in new_batches]
+        )
         new_by_consumer: dict[str, int] = {}
         for row in new_batches:
-            new_by_consumer[row["consumer_name"]] = new_by_consumer.get(row["consumer_name"], 0) + row["dead_letter_count"]
+            new_by_consumer[row["consumer_name"]] = (
+                new_by_consumer.get(row["consumer_name"], 0) + row["dead_letter_count"]
+            )
 
         event = DomainEvent(
             event_type=EventType.ALERT_RAISED,

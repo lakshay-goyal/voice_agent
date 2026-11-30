@@ -26,4 +26,6 @@ def create_crm_updater(settings: Settings) -> CrmUpdater:
         return InMemoryCrmUpdater()
     if provider_name == "disabled":
         return DisabledCrmUpdater()
-    raise ValueError(f"Unknown CRM_PROVIDER '{settings.crm_provider}', expected one of {SUPPORTED_CRM_PROVIDERS}")
+    raise ValueError(
+        f"Unknown CRM_PROVIDER '{settings.crm_provider}', expected one of {SUPPORTED_CRM_PROVIDERS}"
+    )

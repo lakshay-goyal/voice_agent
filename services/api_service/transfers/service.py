@@ -10,8 +10,8 @@ and from the call envelope when Vapi reports the forward happened
 Safety rule: the destination number ALWAYS comes from the tenant's approved
 `transfer_destinations`, never from the LLM's tool arguments or the webhook body.
 
-Every function here takes a connection that is already inside a transaction,
-so the call_transfers change and its event are committed together.
+Live-path functions take an existing transaction connection so transfer changes
+and events commit together. Destination management owns its own transaction.
 """
 
 from dataclasses import dataclass
@@ -21,6 +21,8 @@ import asyncpg
 
 from services.api_service.transfers import repository
 from services.api_service.transfers.metrics import CALL_TRANSFERS_TOTAL
+from services.api_service.transfers.schemas import TransferDestinationCreate
+from shared.database.connection import Database
 from shared.events import DomainEvent, EventType, save_event_to_outbox
 from shared.telemetry import get_logger
 
@@ -30,6 +32,14 @@ TRANSFER_MESSAGE = "Please hold while I connect you to a member of our support t
 
 STATUS_FORWARDED = "forwarded"
 STATUS_FAILED = "failed"
+
+
+class TransferCallNotFoundError(Exception):
+    """The call is missing or belongs to another tenant."""
+
+
+class DuplicateTransferDestinationError(Exception):
+    """The tenant has already approved this destination number."""
 
 
 class NoTransferDestinationError(ValueError):
@@ -142,8 +152,10 @@ async def _save_transfer_requested_event(
     )
     await save_event_to_outbox(connection, event)
     CALL_TRANSFERS_TOTAL.labels(outcome="requested").inc()
-    logger.info("Transfer requested", extra={"tenant_id": str(tenant_id), "call_id": str(call_id),
-                                             "transfer_id": str(transfer["id"])})
+    logger.info(
+        "Transfer requested",
+        extra={"tenant_id": str(tenant_id), "call_id": str(call_id), "transfer_id": str(transfer["id"])},
+    )
 
 
 async def complete_transfer(
@@ -178,8 +190,15 @@ async def complete_transfer(
     )
     await save_event_to_outbox(connection, event)
     CALL_TRANSFERS_TOTAL.labels(outcome=new_status).inc()
-    logger.info("Transfer completed", extra={"tenant_id": str(tenant_id), "call_id": str(call_id),
-                                             "transfer_id": str(transfer["id"]), "status": new_status})
+    logger.info(
+        "Transfer completed",
+        extra={
+            "tenant_id": str(tenant_id),
+            "call_id": str(call_id),
+            "transfer_id": str(transfer["id"]),
+            "status": new_status,
+        },
+    )
     return dict(transfer)
 
 
@@ -202,3 +221,34 @@ async def current_destination_number(connection, tenant_id: UUID, call_id: UUID)
     if destination is not None:
         return destination["phone_number"]
     return None
+
+
+async def list_transfer_destinations(database: Database, tenant_id: UUID) -> list[dict]:
+    rows = await repository.list_destinations(database, tenant_id)
+    return [dict(row) for row in rows]
+
+
+async def create_transfer_destination(
+    database: Database, tenant_id: UUID, body: TransferDestinationCreate
+) -> dict:
+    try:
+        async with database.transaction() as connection:
+            if body.is_default:
+                await repository.clear_default_destination(connection, tenant_id)
+            destination = await repository.insert_destination(
+                connection, tenant_id, body.name, body.phone_number, body.is_default
+            )
+    except asyncpg.UniqueViolationError as error:
+        raise DuplicateTransferDestinationError() from error
+    logger.info(
+        "Transfer destination approved",
+        extra={"tenant_id": str(tenant_id), "destination_id": str(destination["id"])},
+    )
+    return dict(destination)
+
+
+async def list_call_transfers(database: Database, tenant_id: UUID, call_id: UUID) -> list[dict]:
+    if not await repository.call_belongs_to_tenant(database, tenant_id, call_id):
+        raise TransferCallNotFoundError()
+    rows = await repository.list_transfers_for_call(database, tenant_id, call_id)
+    return [dict(row) for row in rows]

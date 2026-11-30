@@ -2,13 +2,14 @@
 
 Multi-tenant AI customer-support voice agent (Vapi + local simulator). Python microservices; Postgres outbox → Redis Streams → consumers; OTel, Prometheus, Grafana. Every human and agent reads this before changing code.
 
-Rules live once. The service contract — golden rules, events, payloads, ports, interfaces, migrations, scheduler jobs — is `docs/CONTRACTS.md`; read its "Golden rules" (line ~32) before any change and update it first when a contract changes. Code style is `docs/REVIEW_HANDOFF.md` §4 (beginner-readable, SOLID, factories, folders by feature). This file adds only what those two do not say.
+Rules live once. The service contract — golden rules, events, payloads, ports, interfaces, migrations, scheduler jobs — is `docs/CONTRACTS.md`; read its "Golden rules" before any change and update it first when a contract changes. Code style and naming are defined in `docs/CODEBASE_GUIDE.md` (beginner-readable, SOLID, factories, folders by feature). `AGENTS.md` is the editor-independent entry point. This file adds only what those two guides do not say.
 
 ## Map
 - `services/<name>/main.py` — one process per service. Event workers start with `run_worker(lambda database, event_bus, settings: XConsumer(...))` (`shared/worker_runner.py`, health on :8080, optional `worker.http_router`). HTTP apps run uvicorn: `api_service` (:8010), `voice_simulator`, `commerce_mock`, `embedding_service`, `sms_gateway_mock`.
 - `shared/` — `config.py` (pydantic-settings `Settings`), `database/`, `events/` (envelope, outbox, `BaseEventConsumer`, retry, bus), swappable systems (`commerce/`, `storage/`, `embeddings/`, `task_queue/`), `security/`, `telemetry/`, `tenancy.py`.
 - `db/migrations/NNN_name.sql` — applied in name order by `python -m shared.database.migrate`.
 - `docs/CONTRACTS.md` (contract) · `docs/ARCHITECTURE_REVIEW.md` (diagram traceability, findings S1-S18, gaps G1-G9) · README §7 (known limitations).
+- `services/README.md` and each service's README — ownership, entry points, reference tests. `shared/README.md` — reusable infrastructure. `tests/README.md` — navigation, not coverage claims.
 
 ## Layers
 Folders by feature. Inside `services/api_service/<feature>/`: `routes.py` (thin: dependencies, call service, map exceptions to `HTTPException`) → `service.py` (logic, guards, feature exception classes at the top, transaction + outbox) → `repository.py` (SQL only; module-level async functions, `tenant_id` first argument and in every WHERE) → `schemas.py` (pydantic request/response models). Workers: `consumer.py` (dispatch table `self.handlers`, never if/elif chains) → small pure-logic modules → `repository.py` → `metrics.py`.
@@ -24,11 +25,11 @@ Folders by feature. Inside `services/api_service/<feature>/`: `routes.py` (thin:
 `Database` / `database.transaction()`, `save_event_to_outbox`, `DomainEvent` + `create_follow_up`, `EventType` constants, `BaseEventConsumer`, `run_worker`, `require_internal_token`, `require_tenant` / `require_writer`, `get_logger`, telemetry `metrics.py`/`tracing.py`, `shared/security/redaction.py`, `shared/security/signatures.py`, every `create_<thing>(settings)` factory, `get_settings()`.
 
 ## Deliberate repetition and known debt
-- Feature exceptions are small classes at the top of each `service.py` (no central errors module); routes translate them. Keep that shape: new exceptions go in the feature's `service.py`, translated in its `routes.py`.
+- Small feature exceptions live at the top of `service.py` and routes translate them. If that list grows enough to obscure the service, move it into the feature's own `errors.py`; never create a repository-wide catalog of unrelated errors. The codebase guide is the source for this convention.
 - Another tenant's id answers 404, the same as a missing id.
-- `services/call_dispatcher/repository.py` `DispatchRepository` is the only class-based repository (S4, deferred); new repositories are module functions.
-- `shared/events/event_bus.py` keeps interface, implementation and factory in one file (S15, open).
-- Open gaps G2-G9 and S13-S18 in `docs/ARCHITECTURE_REVIEW.md`: do not widen them; fixing one updates that file.
+- `services/call_dispatcher/repository.py` keeps the established `DispatchRepository` facade; SQL lives in named `*_repository.py` modules. New queries are module functions in the owning repository.
+- `shared/events/event_bus.py` keeps legacy imports compatible; contracts, Redis transport, and selection now live in `base.py`, `redis_stream_event_bus.py`, and `factory.py`.
+- Read the current status of gaps and findings in `docs/ARCHITECTURE_REVIEW.md`; do not treat a structure refactor as proof of production reliability.
 
 ## Generated files (never hand-edit)
 None in source. `infra/grafana/dashboards/*.json` are exported from Grafana; edit them through Grafana and re-export.
@@ -40,9 +41,10 @@ None in source. `infra/grafana/dashboards/*.json` are exported from Grafana; edi
 - Owned tests: `.venv/bin/python -m pytest tests/test_<x>.py -q`. All unit tests: `.venv/bin/python -m pytest tests -q --ignore=tests/integration`.
 
 ## Verify
-- **Quick**: `.venv/bin/python -m compileall -q services shared scripts` and the owned tests.
-- **Full**: `.venv/bin/python -m compileall -q services shared scripts && .venv/bin/python -m pytest tests -q`; when the change touches a service's runtime, also `docker compose up -d --build <service>` and `docker compose ps` shows it healthy, plus `.venv/bin/python scripts/demo_call.py` for live-path changes.
-- No linter or type checker is configured: report lint/type-check as "not run (not configured)" unless `uvx ruff check services shared` was run.
+- Install development tools: `.venv/bin/python -m pip install -r requirements-dev.txt`.
+- **Quick**: `.venv/bin/python -m ruff check services shared scripts tests`, `.venv/bin/python scripts/check_repository_structure.py`, and the owned tests.
+- **Full**: `.venv/bin/python scripts/verify_repository.py --coverage`; when the change touches a service's runtime, also `docker compose up -d --build <service>` and `docker compose ps` shows it healthy, plus `.venv/bin/python scripts/demo_call.py` for live-path changes.
+- Ruff checks all Python source and tests. Mypy checks only the explicit eight-module list in `pyproject.toml`; never present that as application-wide type safety. CI runs the same verifier with `--unit-only --coverage`; container and emulator checks remain separate.
 - Report each command as pass / fail (first error) / not run (why).
 
 ## Repo checks

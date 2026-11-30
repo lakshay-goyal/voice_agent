@@ -17,11 +17,15 @@ TEMPLATE_TRANSFERRED_CALL_NOTE = "transferred_call_note"
 
 @dataclass(frozen=True)
 class NotificationMessage:
+    """Carry rendered notification text before a delivery channel is chosen."""
+
     subject: str
     body: str
 
 
-def call_summary_message(customer_name: str | None, summary: str | None, duration_seconds: int | None) -> NotificationMessage:
+def call_summary_message(
+    customer_name: str | None, summary: str | None, duration_seconds: int | None
+) -> NotificationMessage:
     """E-mail to the customer after a successful call."""
     greeting_name = customer_name or "there"
     summary_text = summary or "Thank you for speaking with us."
@@ -76,7 +80,9 @@ def human_handoff_message(
         f"Reason: {reason or 'not given'}\n\n"
         "Please call the customer back as soon as possible.\n"
     )
-    return NotificationMessage(subject=f"Human handoff requested for {customer_name or 'a customer'}", body=body)
+    return NotificationMessage(
+        subject=f"Human handoff requested for {customer_name or 'a customer'}", body=body
+    )
 
 
 def transferred_call_note_message(

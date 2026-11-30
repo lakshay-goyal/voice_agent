@@ -7,7 +7,11 @@ from pydantic import BaseModel, Field
 
 
 class TenantCreate(BaseModel):
-    slug: str = Field(min_length=2, max_length=50, pattern=r"^[a-z0-9-]+$", description="Short name, e.g. 'acme'")
+    """Validate a new tenant's identity, calling limits, and contact settings."""
+
+    slug: str = Field(
+        min_length=2, max_length=50, pattern=r"^[a-z0-9-]+$", description="Short name, e.g. 'acme'"
+    )
     name: str = Field(min_length=1)
     timezone: str = "UTC"
     calling_hours_start: int = Field(default=0, ge=0, le=23)
@@ -19,6 +23,8 @@ class TenantCreate(BaseModel):
 
 
 class TenantOut(BaseModel):
+    """Expose a tenant's saved settings and current operating status."""
+
     id: UUID
     slug: str
     name: str
@@ -34,6 +40,8 @@ class TenantOut(BaseModel):
 
 
 class ApiKeyCreate(BaseModel):
+    """Validate the label attached to a newly issued tenant API key."""
+
     label: str = Field(default="api key", min_length=1, max_length=100)
 
 

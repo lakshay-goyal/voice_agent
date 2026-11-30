@@ -35,14 +35,19 @@ def run(coroutine):
 
 # ----- factory -----
 
+
 def test_factory_creates_http_provider_for_mock():
-    provider = create_commerce_provider(Settings(commerce_provider="mock", commerce_base_url="http://store:8130/"))
+    provider = create_commerce_provider(
+        Settings(commerce_provider="mock", commerce_base_url="http://store:8130/")
+    )
     assert isinstance(provider, MockHttpCommerceProvider)
     assert provider.base_url == "http://store:8130"
 
 
 def test_factory_creates_in_memory_provider():
-    assert isinstance(create_commerce_provider(Settings(commerce_provider="memory")), InMemoryCommerceProvider)
+    assert isinstance(
+        create_commerce_provider(Settings(commerce_provider="memory")), InMemoryCommerceProvider
+    )
 
 
 def test_factory_rejects_unknown_provider():
@@ -52,13 +57,32 @@ def test_factory_rejects_unknown_provider():
 
 # ----- in-memory provider -----
 
+
 def make_in_memory_store() -> InMemoryCommerceProvider:
     provider = InMemoryCommerceProvider()
-    provider.add_order("acme-store", {"order_id": "ORD-1", "status": "shipped", "eta": "2026-12-01", "items": []})
-    provider.add_product("acme-store", {"product_id": "P-1", "name": "Blue Mug", "description": "ceramic",
-                                        "price": 9.5, "currency": "USD", "in_stock": True})
-    provider.add_customer("acme-store", {"name": "Alice", "phone": "+15550000001", "loyalty_tier": "gold",
-                                         "orders": [{"order_id": "ORD-1", "status": "shipped"}]})
+    provider.add_order(
+        "acme-store", {"order_id": "ORD-1", "status": "shipped", "eta": "2026-12-01", "items": []}
+    )
+    provider.add_product(
+        "acme-store",
+        {
+            "product_id": "P-1",
+            "name": "Blue Mug",
+            "description": "ceramic",
+            "price": 9.5,
+            "currency": "USD",
+            "in_stock": True,
+        },
+    )
+    provider.add_customer(
+        "acme-store",
+        {
+            "name": "Alice",
+            "phone": "+15550000001",
+            "loyalty_tier": "gold",
+            "orders": [{"order_id": "ORD-1", "status": "shipped"}],
+        },
+    )
     return provider
 
 
@@ -68,10 +92,13 @@ def test_in_memory_provider_finds_data_only_in_its_store():
     assert run(provider.get_order(GLOBEX_TENANT_ID, "globex-store", "ORD-1")) is None
     assert run(provider.search_products(ACME_TENANT_ID, "acme-store", "mug"))[0]["product_id"] == "P-1"
     assert run(provider.search_products(ACME_TENANT_ID, "acme-store", "")) == []
-    assert run(provider.find_customer_by_phone(ACME_TENANT_ID, "acme-store", "+15550000001"))["name"] == "Alice"
+    assert (
+        run(provider.find_customer_by_phone(ACME_TENANT_ID, "acme-store", "+15550000001"))["name"] == "Alice"
+    )
 
 
 # ----- HTTP provider against the real commerce-mock routes (in-process) -----
+
 
 def make_http_provider() -> MockHttpCommerceProvider:
     app = FastAPI()
@@ -114,6 +141,7 @@ def test_http_provider_raises_when_store_is_down():
 
 # ----- commerce tools (store id comes from the database, never from arguments) -----
 
+
 class FakeDatabase:
     """Answers the two lookups the commerce tools make (store id, customer phone)."""
 
@@ -134,8 +162,13 @@ def make_context(tenant_id: UUID, customer_id: UUID | None = None) -> ToolContex
         phone_by_customer={(ACME_TENANT_ID, ALICE_CUSTOMER_ID): "+15550000001"},
     )
     return ToolContext(
-        database=database, settings=Settings(commerce_provider="memory"), tenant_id=tenant_id,
-        call_id=None, customer_id=customer_id, agent_config_id=None, correlation_id=None,
+        database=database,
+        settings=Settings(commerce_provider="memory"),
+        tenant_id=tenant_id,
+        call_id=None,
+        customer_id=customer_id,
+        agent_config_id=None,
+        correlation_id=None,
     )
 
 
@@ -173,8 +206,12 @@ def test_get_product_info_tool_by_query_and_by_id():
 def test_lookup_commerce_customer_tool_uses_callers_phone():
     tool = LookupCommerceCustomerTool(make_in_memory_store())
     result = run(tool.run(make_context(ACME_TENANT_ID, ALICE_CUSTOMER_ID), {"phone": "+19999999999"}))
-    assert result == {"found": True, "name": "Alice", "loyalty_tier": "gold",
-                      "recent_orders": [{"order_id": "ORD-1", "status": "shipped"}]}
+    assert result == {
+        "found": True,
+        "name": "Alice",
+        "loyalty_tier": "gold",
+        "recent_orders": [{"order_id": "ORD-1", "status": "shipped"}],
+    }
 
     unknown_caller = run(tool.run(make_context(ACME_TENANT_ID, None), {}))
     assert unknown_caller["found"] is False

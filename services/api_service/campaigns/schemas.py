@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class CampaignCreate(BaseModel):
+    """Validate the audience and agent setup for a batch of outbound calls."""
+
     name: str = Field(min_length=1, max_length=200)
     reason: str = Field(min_length=1, description="What the agent calls about, e.g. 'Spring sale reminder'")
     agent_config_id: UUID | None = Field(default=None, description="Empty = the tenant's default config")
@@ -24,6 +26,8 @@ class CampaignCreate(BaseModel):
 
 
 class CampaignOut(BaseModel):
+    """Return a campaign's configuration, launch state, and scheduling totals."""
+
     id: UUID
     tenant_id: UUID
     name: str
@@ -38,6 +42,8 @@ class CampaignOut(BaseModel):
 
 
 class CampaignAudienceMember(BaseModel):
+    """Show one customer's progress through a campaign and its call job."""
+
     customer_id: UUID
     full_name: str
     status: str
@@ -47,4 +53,6 @@ class CampaignAudienceMember(BaseModel):
 
 
 class CampaignDetail(CampaignOut):
+    """Include individual audience progress alongside the campaign summary."""
+
     audience: list[CampaignAudienceMember]

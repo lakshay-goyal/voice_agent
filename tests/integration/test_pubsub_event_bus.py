@@ -35,7 +35,9 @@ def emulator_is_reachable() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(not emulator_is_reachable(), reason="Pub/Sub emulator not running on localhost:8085")
+pytestmark = pytest.mark.skipif(
+    not emulator_is_reachable(), reason="Pub/Sub emulator not running on localhost:8085"
+)
 
 
 def make_event(name: str) -> DomainEvent:
@@ -71,7 +73,7 @@ def test_publish_read_acknowledge():
         bus = make_bus()
         try:
             await bus.create_consumer_group(GROUP_NAME)
-            await bus.create_consumer_group(GROUP_NAME)   # second call is a no-op (like BUSYGROUP)
+            await bus.create_consumer_group(GROUP_NAME)  # second call is a no-op (like BUSYGROUP)
             assert await bus.is_healthy()
 
             event = make_event("first")
@@ -106,13 +108,20 @@ def test_failed_message_is_redelivered_with_higher_delivery_count():
             first_delivery = (await read_until(bus, 1))[0]
 
             # The handler "failed": no ack. Not idle long enough yet -> nothing to claim.
-            assert await bus.claim_messages(GROUP_NAME, "worker-1", [first_delivery.message_id], min_idle_ms=60_000) == []
+            assert (
+                await bus.claim_messages(
+                    GROUP_NAME, "worker-1", [first_delivery.message_id], min_idle_ms=60_000
+                )
+                == []
+            )
 
             await asyncio.sleep(0.3)
             pending = await bus.list_pending(GROUP_NAME)
             assert pending[0].idle_ms >= 300
 
-            claimed = await bus.claim_messages(GROUP_NAME, "worker-1", [pending[0].message_id], min_idle_ms=200)
+            claimed = await bus.claim_messages(
+                GROUP_NAME, "worker-1", [pending[0].message_id], min_idle_ms=200
+            )
             assert len(claimed) == 1
             assert claimed[0].event.event_id == event.event_id
             assert (await bus.list_pending(GROUP_NAME))[0].delivery_count == 2
@@ -135,7 +144,7 @@ def test_nacked_message_comes_back_from_pubsub():
         event = make_event("redeliver-me")
         await first_bus.publish(event)
         assert len(await read_until(first_bus, 1)) == 1
-        await first_bus.close()   # never acknowledged -> nacked back to Pub/Sub
+        await first_bus.close()  # never acknowledged -> nacked back to Pub/Sub
 
         second_bus = PubSubEventBus(
             project_id=PROJECT_ID,
@@ -157,8 +166,10 @@ def test_dead_letter_is_published_to_the_dead_letter_topic():
     async def scenario():
         bus = make_bus()
         try:
-            await bus.create_consumer_group(GROUP_NAME)   # also creates the dead-letter topic
-            dead_letter_subscription = bus.subscriber.subscription_path(PROJECT_ID, f"{bus.topic_name}-dlq-reader")
+            await bus.create_consumer_group(GROUP_NAME)  # also creates the dead-letter topic
+            dead_letter_subscription = bus.subscriber.subscription_path(
+                PROJECT_ID, f"{bus.topic_name}-dlq-reader"
+            )
             await asyncio.to_thread(
                 bus.subscriber.create_subscription,
                 request={"name": dead_letter_subscription, "topic": bus.dead_letter_topic_path},

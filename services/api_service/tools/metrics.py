@@ -23,5 +23,8 @@ TOOL_CALL_SECONDS = Histogram(
 TOOL_AUTHORIZATION_DENIED_TOTAL = Counter(
     "tool_authorization_denied_total",
     "Tool calls refused by the gateway before execution",
-    ["tool_name", "reason"],  # reason: no_tenant_permission | tenant_denied | not_enabled_for_agent | authorization_error
+    [
+        "tool_name",
+        "reason",
+    ],  # reason: no_tenant_permission | tenant_denied | not_enabled_for_agent | authorization_error
 )

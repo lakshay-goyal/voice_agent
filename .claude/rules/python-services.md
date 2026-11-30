@@ -7,7 +7,7 @@ paths:
 
 # Python service rules
 
-The golden rules are `docs/CONTRACTS.md` "Golden rules"; style is `docs/REVIEW_HANDOFF.md` §4. Checkable additions:
+The golden rules are `docs/CONTRACTS.md` "Golden rules"; style and naming are `docs/CODEBASE_GUIDE.md`. Checkable additions:
 
 - Routes only parse, call one service function and translate feature exceptions to `HTTPException`. Repositories only run parameterised SQL (`$1`), never f-string SQL. Services and handlers hold the logic.
 - Each new module and class starts with a docstring that says why it exists; comments explain reasoning, not syntax.

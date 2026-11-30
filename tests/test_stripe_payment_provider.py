@@ -16,7 +16,9 @@ from shared.config import Settings
 class RecordingStripe:
     """A fake Stripe endpoint: remembers every request and answers with a fixed response."""
 
-    def __init__(self, status_code: int = 200, body: dict | None = None, raise_error: Exception | None = None):
+    def __init__(
+        self, status_code: int = 200, body: dict | None = None, raise_error: Exception | None = None
+    ):
         self.status_code = status_code
         self.body = body if body is not None else {"id": "pi_123", "status": "succeeded"}
         self.raise_error = raise_error
@@ -144,7 +146,9 @@ def test_api_key_is_required():
 
 
 def test_factory_builds_stripe_provider():
-    settings = Settings(payment_provider="stripe", stripe_api_base="http://stripe.test", stripe_api_key="sk_x")
+    settings = Settings(
+        payment_provider="stripe", stripe_api_base="http://stripe.test", stripe_api_key="sk_x"
+    )
     provider = create_payment_provider(settings)
     assert isinstance(provider, StripePaymentProvider)
     assert provider.api_base == "http://stripe.test"

@@ -18,7 +18,6 @@ from pydantic import BaseModel
 
 from shared.security.internal_auth import require_internal_token
 
-from services.scheduler import repository
 from services.scheduler.jobs.http_job import HttpTriggerJob
 
 if TYPE_CHECKING:
@@ -26,6 +25,8 @@ if TYPE_CHECKING:
 
 
 class LastRunResponse(BaseModel):
+    """Expose the timing, status, and details of a scheduled job's latest run."""
+
     run_id: int
     started_at: datetime
     finished_at: datetime | None
@@ -35,6 +36,8 @@ class LastRunResponse(BaseModel):
 
 
 class JobSummaryResponse(BaseModel):
+    """Describe a registered job's schedule and most recent execution."""
+
     name: str
     kind: str
     interval_seconds: int
@@ -43,18 +46,22 @@ class JobSummaryResponse(BaseModel):
 
 
 class JobListResponse(BaseModel):
+    """Return the scheduler's registered jobs through the HTTP API."""
+
     jobs: list[JobSummaryResponse]
 
 
 class RunJobRequest(BaseModel):
     """Optional body of POST /jobs/{name}/run."""
 
-    http_body: dict | None = None   # replaces the JSON body an HTTP job sends (one run only)
+    http_body: dict | None = None  # replaces the JSON body an HTTP job sends (one run only)
 
 
 class JobRunResponse(BaseModel):
+    """Return the outcome and timing of a requested scheduler job run."""
+
     job_name: str
-    status: str            # succeeded | failed | already_running
+    status: str  # succeeded | failed | already_running
     run_id: int | None
     triggered_by: str
     duration_seconds: float
@@ -79,7 +86,7 @@ def build_scheduler_router(runner: "SchedulerRunner") -> APIRouter:
 
     @router.get("", response_model=JobListResponse)
     async def list_jobs() -> JobListResponse:
-        latest_runs = await repository.fetch_latest_run_per_job(runner.database)
+        latest_runs = await runner.latest_job_runs()
         summaries = [
             JobSummaryResponse(
                 name=job.name,
@@ -103,7 +110,9 @@ def build_scheduler_router(runner: "SchedulerRunner") -> APIRouter:
         # itself is never changed; we run a one-off copy of the job.
         if run_request is not None and run_request.http_body is not None:
             if not isinstance(job, HttpTriggerJob):
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="http_body only works for HTTP jobs")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail="http_body only works for HTTP jobs"
+                )
             job = HttpTriggerJob(
                 name=job.name,
                 interval_seconds=job.interval_seconds,
@@ -114,7 +123,9 @@ def build_scheduler_router(runner: "SchedulerRunner") -> APIRouter:
 
         result = await runner.run_job(job, triggered_by="http")
         if result.status == "already_running":
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Job '{job_name}' is already running")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=f"Job '{job_name}' is already running"
+            )
 
         return JobRunResponse(
             job_name=result.job_name,

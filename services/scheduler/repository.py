@@ -19,6 +19,16 @@ from shared.database.connection import Database
 # ----------------------------------------------------------------------
 # 1. scheduled_job_runs
 # ----------------------------------------------------------------------
+async def try_acquire_job_lock(connection: asyncpg.Connection, lock_key: str) -> bool:
+    """Acquire a session lock; the runner must release it on this same connection."""
+    return bool(await connection.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", lock_key))
+
+
+async def release_job_lock(connection: asyncpg.Connection, lock_key: str) -> None:
+    """Release the lock even when a scheduled job fails."""
+    await connection.execute("SELECT pg_advisory_unlock(hashtext($1))", lock_key)
+
+
 async def fetch_last_started_at(connection: asyncpg.Connection, job_name: str) -> datetime | None:
     return await connection.fetchval(
         "SELECT max(started_at) FROM scheduled_job_runs WHERE job_name = $1",
@@ -45,7 +55,9 @@ async def insert_job_run(connection: asyncpg.Connection, job_name: str, triggere
     )
 
 
-async def finish_job_run(connection: asyncpg.Connection, run_id: int, status: str, details: dict) -> asyncpg.Record:
+async def finish_job_run(
+    connection: asyncpg.Connection, run_id: int, status: str, details: dict
+) -> asyncpg.Record:
     return await connection.fetchrow(
         """
         UPDATE scheduled_job_runs
@@ -73,7 +85,9 @@ async def fetch_latest_run_per_job(database: Database) -> dict[str, asyncpg.Reco
 # ----------------------------------------------------------------------
 # 2a. sweep_stuck_tools
 # ----------------------------------------------------------------------
-async def find_stuck_tool_invocations(database: Database, stuck_minutes: int, limit: int) -> list[asyncpg.Record]:
+async def find_stuck_tool_invocations(
+    database: Database, stuck_minutes: int, limit: int
+) -> list[asyncpg.Record]:
     return await database.fetch(
         """
         SELECT id, tenant_id
@@ -111,7 +125,9 @@ async def mark_tool_invocation_timed_out(
 # ----------------------------------------------------------------------
 # 2b. requeue_overdue_jobs
 # ----------------------------------------------------------------------
-async def find_overdue_pending_call_jobs(database: Database, overdue_seconds: int, limit: int) -> list[asyncpg.Record]:
+async def find_overdue_pending_call_jobs(
+    database: Database, overdue_seconds: int, limit: int
+) -> list[asyncpg.Record]:
     return await database.fetch(
         """
         SELECT id, tenant_id, customer_id, scheduled_at, reason, campaign_id
@@ -173,7 +189,9 @@ async def summarize_new_dead_letters(database: Database, after_id: int) -> list[
 # 2d. retention_cleanup
 # ----------------------------------------------------------------------
 async def list_tenant_retention_settings(database: Database) -> list[asyncpg.Record]:
-    return await database.fetch("SELECT id, audit_retention_days, artifact_retention_days FROM tenants ORDER BY id")
+    return await database.fetch(
+        "SELECT id, audit_retention_days, artifact_retention_days FROM tenants ORDER BY id"
+    )
 
 
 async def delete_old_audit_log(database: Database, tenant_id: UUID, retention_days: int) -> str:
@@ -235,4 +253,3 @@ async def delete_old_call_artifacts(database: Database, tenant_id: UUID, retenti
         tenant_id,
         retention_days,
     )
-

@@ -22,6 +22,8 @@ def build_callback_idempotency_key(tool_invocation_id) -> str | None:
 
 
 class ScheduleCallbackTool(Tool):
+    """Create a later outbound call for the customer during a live conversation."""
+
     name = "schedule_callback"
 
     async def run(self, context: ToolContext, arguments: dict) -> dict:

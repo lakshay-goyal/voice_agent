@@ -10,6 +10,12 @@ It implements the full architecture in `Untitled-2026-09-14-2344.excalidraw.svg`
 local twin behind an interface, so `docker compose up` runs with **no accounts**.
 Component-by-component traceability: **`docs/ARCHITECTURE_REVIEW.md`**. Contracts: **`docs/CONTRACTS.md`**.
 
+New to the code? Start with the [codebase guide](docs/CODEBASE_GUIDE.md),
+[service ownership map](services/README.md), [shared building blocks](shared/README.md),
+and [test index](tests/README.md). Each service has a README explaining its entry points.
+The [repository guide assessment](docs/REPOSITORY_GUIDE_REVIEW.md) records the structure
+improvements and remaining limits against the supplied engineering guide.
+
 ---
 
 ## 1. Big picture
@@ -99,13 +105,30 @@ docs/              CONTRACTS.md, ARCHITECTURE_REVIEW.md
 
 ## 4. Run it
 
+Use Python 3.12 for the local virtual environment (matching the container).
+
 ```bash
 cp .env.example .env                    # once
 docker compose up -d --build            # 27 containers (+2 with --profile emulators); migrations run automatically
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python scripts/demo_call.py   # 2 tenants, 10 calls, transfer, campaign, commerce call, invoice
 .venv/bin/python -m pytest tests -q     # tenant isolation test needs the stack running (else it skips)
 ```
+
+If you manage Python with `uv`, the equivalent setup is `uv venv --python 3.12`
+followed by `uv pip install --python .venv/bin/python -r requirements-dev.txt`.
+
+For code changes, run the same checks as CI:
+
+```bash
+.venv/bin/python scripts/verify_repository.py --coverage
+```
+
+This runs lint, formatting, selected type checks, architectural boundaries,
+compilation, and tests, with a measured coverage report. Skipped tests are shown
+explicitly. CI uses `--unit-only --coverage`; it does not start Docker or the
+optional emulators. See [verification scope](docs/CODEBASE_GUIDE.md#checks-that-keep-this-consistent).
 
 Open:
 - Dashboard: http://localhost:8010/dashboard (log in as `owner@acme.example` / `change-me-now`, tenant `acme`,

@@ -34,6 +34,8 @@ def parse_deleted_count(status_text: str) -> int:
 
 
 class RetentionCleanupJob(ScheduledJob):
+    """Delete expired records and artifacts according to retention settings."""
+
     name = "retention_cleanup"
     interval_seconds = 3600
     kind = "local_sql"
@@ -55,7 +57,9 @@ class RetentionCleanupJob(ScheduledJob):
                     await repository.delete_old_inbox_events(database, tenant_id, INBOX_RETENTION_DAYS)
                 )
                 deleted_per_table["processed_events"] += parse_deleted_count(
-                    await repository.delete_old_processed_events(database, tenant_id, PROCESSED_EVENTS_RETENTION_DAYS)
+                    await repository.delete_old_processed_events(
+                        database, tenant_id, PROCESSED_EVENTS_RETENTION_DAYS
+                    )
                 )
                 if artifacts_table_ready:
                     deleted_per_table["call_artifacts"] += parse_deleted_count(
@@ -75,7 +79,9 @@ class RetentionCleanupJob(ScheduledJob):
         for table_name, deleted_count in deleted_per_table.items():
             SCHEDULER_RETENTION_ROWS_DELETED.labels(table=table_name).inc(deleted_count)
 
-        logger.info("retention cleanup finished", extra={"deleted": deleted_per_table, "tenants": len(tenants)})
+        logger.info(
+            "retention cleanup finished", extra={"deleted": deleted_per_table, "tenants": len(tenants)}
+        )
         return {
             "tenants": len(tenants),
             "deleted": deleted_per_table,

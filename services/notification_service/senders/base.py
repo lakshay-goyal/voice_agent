@@ -10,6 +10,8 @@ from abc import ABC, abstractmethod
 
 
 class NotificationSender(ABC):
+    """Define the delivery boundary implemented by notification providers."""
+
     @abstractmethod
     async def send(self, recipient: str, subject: str, body: str) -> None:
         """Deliver one message. Raise an exception if it could not be sent."""

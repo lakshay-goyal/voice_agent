@@ -143,7 +143,9 @@ class CallEnvelopeProcessor:
     def __init__(self, source_service: str):
         self.source_service = source_service
 
-    async def process(self, connection: asyncpg.Connection, tenant_id: UUID, call: dict, message: dict) -> None:
+    async def process(
+        self, connection: asyncpg.Connection, tenant_id: UUID, call: dict, message: dict
+    ) -> None:
         message_type = message.get("type")
         if message_type == "status-update":
             await self._handle_status_update(connection, tenant_id, call, message)
@@ -167,8 +169,12 @@ class CallEnvelopeProcessor:
             # call.transferred (status "forwarded") tells the lifecycle to set 'forwarding'.
             # We forward to OUR approved number only; the webhook's destination is just a report.
             await transfer_service.complete_transfer(
-                connection, tenant_id, call["id"], transfer_service.STATUS_FORWARDED,
-                ended_reason=None, source_service=self.source_service,
+                connection,
+                tenant_id,
+                call["id"],
+                transfer_service.STATUS_FORWARDED,
+                ended_reason=None,
+                source_service=self.source_service,
             )
             return
 
@@ -197,12 +203,16 @@ class CallEnvelopeProcessor:
         """
         marker_key = build_call_event_key(call["id"], event_type)
         if not await save_to_inbox(connection, marker_key, event_type, message, tenant_id):
-            logger.info("Call event already sent, duplicate status ignored",
-                        extra={"tenant_id": str(tenant_id), "call_id": str(call["id"]), "event_type": event_type})
+            logger.info(
+                "Call event already sent, duplicate status ignored",
+                extra={"tenant_id": str(tenant_id), "call_id": str(call["id"]), "event_type": event_type},
+            )
             return
         await save_event_to_outbox(connection, self._call_event(tenant_id, call, event_type, payload))
 
-    async def _handle_end_of_call_report(self, connection, tenant_id: UUID, call: dict, message: dict) -> None:
+    async def _handle_end_of_call_report(
+        self, connection, tenant_id: UUID, call: dict, message: dict
+    ) -> None:
         """
         Save the report and publish call.report.received. The call-lifecycle consumer
         stores the conversation and finalizes the call (keeps this webhook fast).
@@ -212,8 +222,12 @@ class CallEnvelopeProcessor:
         # Transfer report first, so consumers see it before the call is finalized.
         # complete_transfer does nothing if "forwarding" already closed the transfer.
         await transfer_service.complete_transfer(
-            connection, tenant_id, call["id"], transfer_status_for_ended_reason(payload["ended_reason"]),
-            ended_reason=payload["ended_reason"], source_service=self.source_service,
+            connection,
+            tenant_id,
+            call["id"],
+            transfer_status_for_ended_reason(payload["ended_reason"]),
+            ended_reason=payload["ended_reason"],
+            source_service=self.source_service,
         )
 
         call_report_id = await repository.insert_call_report(
@@ -229,8 +243,10 @@ class CallEnvelopeProcessor:
             recording_url=payload["recording_url"],
         )
         if call_report_id is None:
-            logger.info("Duplicate end-of-call report ignored", extra={"tenant_id": str(tenant_id),
-                                                                      "call_id": str(call["id"])})
+            logger.info(
+                "Duplicate end-of-call report ignored",
+                extra={"tenant_id": str(tenant_id), "call_id": str(call["id"])},
+            )
             return  # this call already has its report (and its event)
 
         payload["call_report_id"] = str(call_report_id)

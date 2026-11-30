@@ -73,7 +73,9 @@ class AgentConfigCache:
         keys_to_remove = [key for key in self._entries if key[0] == tenant_key]
         for key in keys_to_remove:
             del self._entries[key]
-        logger.info("Agent config cache invalidated", extra={"tenant_id": tenant_key, "entries": len(keys_to_remove)})
+        logger.info(
+            "Agent config cache invalidated", extra={"tenant_id": tenant_key, "entries": len(keys_to_remove)}
+        )
 
     def _read(self, cache_key: tuple[str, str]) -> CachedValue | None:
         """Return the entry if it is still fresh, else None (and drop it)."""

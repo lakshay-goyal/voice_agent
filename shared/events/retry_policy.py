@@ -41,9 +41,9 @@ class PendingMessage:
     """One entry of the consumer group's pending list (read but not acknowledged)."""
 
     message_id: str
-    idle_ms: int              # milliseconds since it was last delivered to a worker
-    delivery_count: int       # how many times it has been delivered so far (1 = first time)
-    consumer_name: str = ""   # the worker that currently owns it ("" when the bus does not know)
+    idle_ms: int  # milliseconds since it was last delivered to a worker
+    delivery_count: int  # how many times it has been delivered so far (1 = first time)
+    consumer_name: str = ""  # the worker that currently owns it ("" when the bus does not know)
 
 
 def retry_backoff_seconds(delivery_count: int, base_seconds: float) -> float:
@@ -52,9 +52,7 @@ def retry_backoff_seconds(delivery_count: int, base_seconds: float) -> float:
     return base_seconds * (2 ** (deliveries - 1))
 
 
-def required_idle_seconds(
-    pending: PendingMessage, my_worker_name: str, base_seconds: float
-) -> float:
+def required_idle_seconds(pending: PendingMessage, my_worker_name: str, base_seconds: float) -> float:
     """Back-off for our own messages; for another worker's messages also wait out the crash timeout."""
     backoff_seconds = retry_backoff_seconds(pending.delivery_count, base_seconds)
     owned_by_someone_else = bool(pending.consumer_name) and pending.consumer_name != my_worker_name

@@ -32,7 +32,7 @@ class FakeUsageConnection:
 
     async def fetch(self, query: str, *args):
         assert "FROM rate_cards" in query
-        return []   # no stored rate card -> settings fallback
+        return []  # no stored rate card -> settings fallback
 
     async def fetchval(self, query: str, *args):
         assert "INSERT INTO usage_records" in query
@@ -49,19 +49,32 @@ class FakeUsageConnection:
 
 
 def build_consumer() -> UsageMeteringConsumer:
-    settings = SimpleNamespace(service_name="usage-metering", price_per_voice_minute=0.06,
-                               price_per_tool_call=0.01, billing_currency="USD")
+    settings = SimpleNamespace(
+        service_name="usage-metering",
+        price_per_voice_minute=0.06,
+        price_per_tool_call=0.01,
+        billing_currency="USD",
+    )
     return UsageMeteringConsumer(database=None, event_bus=None, settings=settings)
 
 
 def tool_succeeded(tool_invocation_id: str) -> DomainEvent:
-    return DomainEvent(event_type=EventType.TOOL_SUCCEEDED, tenant_id=DEFAULT_TENANT_ID, call_id=CALL_ID,
-                       tool_invocation_id=tool_invocation_id, payload={"tool_name": "lookup_order"})
+    return DomainEvent(
+        event_type=EventType.TOOL_SUCCEEDED,
+        tenant_id=DEFAULT_TENANT_ID,
+        call_id=CALL_ID,
+        tool_invocation_id=tool_invocation_id,
+        payload={"tool_name": "lookup_order"},
+    )
 
 
 def call_finalized() -> DomainEvent:
-    return DomainEvent(event_type=EventType.CALL_FINALIZED, tenant_id=DEFAULT_TENANT_ID, call_id=CALL_ID,
-                       payload={"duration_seconds": 60, "tool_call_count": 2, "outcome": "completed"})
+    return DomainEvent(
+        event_type=EventType.CALL_FINALIZED,
+        tenant_id=DEFAULT_TENANT_ID,
+        call_id=CALL_ID,
+        payload={"duration_seconds": 60, "tool_call_count": 2, "outcome": "completed"},
+    )
 
 
 def test_voice_and_tool_usage_use_different_source_keys():
@@ -76,9 +89,9 @@ def test_tools_during_the_call_and_final_call_usage_are_each_counted_once():
     events = [
         tool_succeeded("tool-1"),
         tool_succeeded("tool-2"),
-        tool_succeeded("tool-1"),   # redelivered
+        tool_succeeded("tool-1"),  # redelivered
         call_finalized(),
-        call_finalized(),           # replayed
+        call_finalized(),  # replayed
     ]
     for event in events:
         asyncio.run(consumer.handle_event(event, connection))

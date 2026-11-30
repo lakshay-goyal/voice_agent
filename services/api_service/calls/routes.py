@@ -12,8 +12,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from services.api_service.artifacts import repository as artifacts_repository
-from services.api_service.calls import repository
+from services.api_service.calls import service
 from services.api_service.dependencies import TenantContext, get_database, require_tenant
 from shared.database.connection import Database
 
@@ -27,8 +26,7 @@ async def list_calls(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_calls(database, tenant.tenant_id, status, limit)
-    return [dict(row) for row in rows]
+    return await service.list_calls(database, tenant.tenant_id, status, limit)
 
 
 @router.get("/{call_id}")
@@ -38,22 +36,10 @@ async def get_call(
     database: Database = Depends(get_database),
 ):
     """One call with its conversation, the tools the agent used, its stored files and what it cost."""
-    call = await repository.get_call_overview(database, tenant.tenant_id, call_id)
-    if call is None:
-        raise HTTPException(status_code=404, detail="Call not found")
-
-    messages = await repository.list_call_messages(database, tenant.tenant_id, call_id)
-    tool_invocations = await repository.list_tool_invocations(database, tenant.tenant_id, call_id)
-    artifacts = await artifacts_repository.list_call_artifacts(database, tenant.tenant_id, call_id)
-    usage_records = await repository.list_usage_records(database, tenant.tenant_id, call_id)
-
-    return {
-        **dict(call),
-        "messages": [dict(row) for row in messages],
-        "tool_invocations": [dict(row) for row in tool_invocations],
-        "artifacts": [dict(row) for row in artifacts],
-        "usage": [dict(row) for row in usage_records],
-    }
+    try:
+        return await service.get_call(database, tenant.tenant_id, call_id)
+    except service.CallNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @router.get("/{call_id}/timeline")
@@ -63,7 +49,7 @@ async def get_call_timeline(
     database: Database = Depends(get_database),
 ):
     """Every domain event of this call in order (written by the audit-writer service)."""
-    if await repository.get_call_by_id(database, tenant.tenant_id, call_id) is None:
-        raise HTTPException(status_code=404, detail="Call not found")
-    rows = await repository.list_audit_entries(database, tenant.tenant_id, call_id)
-    return [dict(row) for row in rows]
+    try:
+        return await service.get_call_timeline(database, tenant.tenant_id, call_id)
+    except service.CallNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error

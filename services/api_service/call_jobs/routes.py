@@ -10,11 +10,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from services.api_service.agent_configs import repository as agent_configs_repository
-from services.api_service.call_jobs import repository
+from services.api_service.call_jobs import service
 from services.api_service.call_jobs.schemas import CallJobCreate, CallJobOut
-from services.api_service.call_jobs.service import CallJobRequest, schedule_call_job
-from services.api_service.customers import repository as customers_repository
 from services.api_service.dependencies import (
     TenantContext,
     get_database,
@@ -35,26 +32,12 @@ async def create_call_job(
     database: Database = Depends(get_database),
     settings: Settings = Depends(get_settings_from_app),
 ):
-    # Check references first so the caller gets a clear 404 instead of a database error.
-    if await customers_repository.get_tenant_customer(database, tenant.tenant_id, body.customer_id) is None:
+    try:
+        return await service.create_call_job(database, tenant.tenant_id, body, settings.service_name)
+    except service.CallJobCustomerNotFoundError:
         raise HTTPException(status_code=404, detail="Customer not found")
-    if body.agent_config_id is not None:
-        config = await agent_configs_repository.get_agent_config(database, tenant.tenant_id, body.agent_config_id)
-        if config is None:
-            raise HTTPException(status_code=404, detail="Agent config not found")
-
-    request = CallJobRequest(
-        tenant_id=str(tenant.tenant_id),
-        customer_id=body.customer_id,
-        agent_config_id=body.agent_config_id,
-        reason=body.reason,
-        scheduled_at=body.scheduled_at,
-        idempotency_key=body.idempotency_key,
-        source_service=settings.service_name,
-    )
-    async with database.transaction() as connection:
-        job = await schedule_call_job(connection, request)
-    return dict(job)
+    except service.CallJobAgentConfigNotFoundError:
+        raise HTTPException(status_code=404, detail="Agent config not found")
 
 
 @router.get("", response_model=list[CallJobOut])
@@ -65,5 +48,4 @@ async def list_call_jobs(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_call_jobs(database, tenant.tenant_id, status, limit, campaign_id)
-    return [dict(row) for row in rows]
+    return await service.list_call_jobs(database, tenant.tenant_id, status, limit, campaign_id)

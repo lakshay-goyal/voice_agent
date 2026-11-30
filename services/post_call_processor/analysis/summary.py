@@ -48,7 +48,7 @@ def customer_text(lines: tuple[ConversationLine, ...]) -> str:
 
 def shorten(text: str, max_characters: int = MAX_QUOTED_LINE_CHARACTERS) -> str:
     """Cut a long line and add '...' so a summary stays readable."""
-    text = " ".join(text.split())   # also removes line breaks and double spaces
+    text = " ".join(text.split())  # also removes line breaks and double spaces
     if len(text) <= max_characters:
         return text
     return text[: max_characters - 3] + "..."

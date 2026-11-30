@@ -20,21 +20,30 @@ async def insert_customer(database: Database, tenant_id: UUID, values: dict) -> 
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING *
         """,
-        tenant_id, values["full_name"], values["phone_number"], values["email"], values["notes"],
-        values["do_not_call"], values["consent_status"], values["timezone"],
+        tenant_id,
+        values["full_name"],
+        values["phone_number"],
+        values["email"],
+        values["notes"],
+        values["do_not_call"],
+        values["consent_status"],
+        values["timezone"],
     )
 
 
 async def list_customers(database: Database, tenant_id: UUID, limit: int) -> list[asyncpg.Record]:
     return await database.fetch(
         "SELECT * FROM customers WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2",
-        tenant_id, limit,
+        tenant_id,
+        limit,
     )
 
 
 async def list_customer_ids(connection, tenant_id: UUID) -> list[UUID]:
     """All customer ids of a tenant (used by "campaign for all customers")."""
-    rows = await connection.fetch("SELECT id FROM customers WHERE tenant_id = $1 ORDER BY created_at", tenant_id)
+    rows = await connection.fetch(
+        "SELECT id FROM customers WHERE tenant_id = $1 ORDER BY created_at", tenant_id
+    )
     return [row["id"] for row in rows]
 
 
@@ -42,7 +51,8 @@ async def find_existing_customer_ids(connection, tenant_id: UUID, customer_ids: 
     """Which of these ids really belong to the tenant (others are unknown or another tenant's)."""
     rows = await connection.fetch(
         "SELECT id FROM customers WHERE tenant_id = $1 AND id = ANY($2::uuid[])",
-        tenant_id, customer_ids,
+        tenant_id,
+        customer_ids,
     )
     return {row["id"] for row in rows}
 
@@ -51,7 +61,8 @@ async def get_tenant_customer(connection, tenant_id: UUID, customer_id: UUID) ->
     """One customer, but only if it belongs to this tenant (otherwise None -> 404)."""
     return await connection.fetchrow(
         "SELECT * FROM customers WHERE tenant_id = $1 AND id = $2",
-        tenant_id, customer_id,
+        tenant_id,
+        customer_id,
     )
 
 
@@ -65,7 +76,11 @@ async def get_customer_by_id(database: Database, customer_id: UUID) -> asyncpg.R
 
 
 async def update_consent(
-    database: Database, tenant_id: UUID, customer_id: UUID, do_not_call: bool | None, consent_status: str | None
+    database: Database,
+    tenant_id: UUID,
+    customer_id: UUID,
+    do_not_call: bool | None,
+    consent_status: str | None,
 ) -> asyncpg.Record | None:
     # COALESCE keeps the stored value when the field was not sent (NULL).
     return await database.fetchrow(
@@ -76,5 +91,8 @@ async def update_consent(
         WHERE tenant_id = $1 AND id = $2
         RETURNING *
         """,
-        tenant_id, customer_id, do_not_call, consent_status,
+        tenant_id,
+        customer_id,
+        do_not_call,
+        consent_status,
     )

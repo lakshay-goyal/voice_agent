@@ -26,7 +26,9 @@ def client():
         yield test_client
 
 
-def send(client: TestClient, to_number: str = "+15551234567", body: str = "hello", auth=(ACCOUNT_SID, AUTH_TOKEN)):
+def send(
+    client: TestClient, to_number: str = "+15551234567", body: str = "hello", auth=(ACCOUNT_SID, AUTH_TOKEN)
+):
     return client.post(MESSAGES_PATH, data={"To": to_number, "From": "+15550009999", "Body": body}, auth=auth)
 
 
@@ -49,7 +51,12 @@ def test_wrong_credentials_are_rejected(client):
     response = send(client, auth=(ACCOUNT_SID, "wrong"))
     assert response.status_code == 401
     assert response.json()["code"] == 20003
-    assert client.post(MESSAGES_PATH, data={"To": "+15551234567", "From": "+15550009999", "Body": "x"}).status_code == 401
+    assert (
+        client.post(
+            MESSAGES_PATH, data={"To": "+15551234567", "From": "+15550009999", "Body": "x"}
+        ).status_code
+        == 401
+    )
 
 
 def test_invalid_phone_number_is_rejected(client):

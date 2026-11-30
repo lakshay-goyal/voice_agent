@@ -57,6 +57,8 @@ def upgrade_envelope(raw_envelope: dict[str, Any]) -> dict[str, Any]:
 
 
 class DomainEvent(BaseModel):
+    """Carry business data with tenant, tracing, and causation details across services."""
+
     event_id: str = Field(default_factory=_new_id)
     event_type: str
     schema_version: int = CURRENT_SCHEMA_VERSION
@@ -74,7 +76,9 @@ class DomainEvent(BaseModel):
     trace_context: dict[str, str] = Field(default_factory=dict)
     payload: dict[str, Any] = Field(default_factory=dict)
 
-    def create_follow_up(self, event_type: str, payload: dict[str, Any], source_service: str) -> "DomainEvent":
+    def create_follow_up(
+        self, event_type: str, payload: dict[str, Any], source_service: str
+    ) -> "DomainEvent":
         """Make a new event that was CAUSED by this one (keeps tenant, correlation id and call id)."""
         return DomainEvent(
             event_type=event_type,

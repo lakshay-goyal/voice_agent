@@ -33,8 +33,8 @@ COMMERCE_MOCK_URL = os.getenv("COMMERCE_MOCK_URL", "http://localhost:8130")
 SCHEDULER_URL = os.getenv("SCHEDULER_URL", "http://localhost:8120")
 INTERNAL_API_TOKEN = os.getenv("INTERNAL_API_TOKEN", "change-me-internal-token")
 
-ACME_LINE = "+15550000001"     # the phone number customers dial to reach acme
-GLOBEX_LINE = "+15550000002"   # ... and globex
+ACME_LINE = "+15550000001"  # the phone number customers dial to reach acme
+GLOBEX_LINE = "+15550000002"  # ... and globex
 
 POLL_EVERY_SECONDS = 2
 WAIT_AT_MOST_SECONDS = 120
@@ -47,14 +47,15 @@ ACME_CALL_REASONS = [
     "Reminder call - no answer test",
 ]
 TRANSFER_REASON = "Billing dispute - customer wants a human, transfer the call"
-NO_ANSWER_REASON = "Reminder call - no answer test"   # the simulator plays "no answer" -> redials
-EXPECTED_REDIAL_NUMBERS = (1, 2)                      # MAX_NO_ANSWER_REDIALS = 2
+NO_ANSWER_REASON = "Reminder call - no answer test"  # the simulator plays "no answer" -> redials
+EXPECTED_REDIAL_NUMBERS = (1, 2)  # MAX_NO_ANSWER_REDIALS = 2
 FINISHED_JOB_STATUSES = {"completed", "failed", "blocked"}
 
 
 # ---------------------------------------------------------------------------
 # small helpers
 # ---------------------------------------------------------------------------
+
 
 def as_list(response_json) -> list[dict]:
     """List endpoints may return a plain list or {"items": [...]}; accept both."""
@@ -127,8 +128,10 @@ def wait_for_calls(api: httpx.Client, old_call_ids: set[str], expected_count: in
         all_calls = as_list(api.get("/calls", params={"limit": 500}).json())
         new_calls = [call for call in all_calls if call["id"] not in old_call_ids]
         finished = [call for call in new_calls if call.get("status") in FINISHED_STATUSES]
-        print(f"  [{label}] {len(finished)}/{expected_count} calls finished "
-              f"(statuses: {sorted(call.get('status') for call in new_calls)})")
+        print(
+            f"  [{label}] {len(finished)}/{expected_count} calls finished "
+            f"(statuses: {sorted(call.get('status') for call in new_calls)})"
+        )
         if len(new_calls) >= expected_count and len(finished) == len(new_calls):
             return new_calls
         time.sleep(POLL_EVERY_SECONDS)
@@ -138,8 +141,10 @@ def wait_for_calls(api: httpx.Client, old_call_ids: set[str], expected_count: in
 def print_call_details(api: httpx.Client, call: dict) -> None:
     details = api.get(f"/calls/{call['id']}").json()
     tool_names = [tool.get("tool_name") for tool in details.get("tool_invocations") or []]
-    print(f"- {call['id']} {call.get('direction'):8} {call.get('status'):9} "
-          f"{call.get('duration_seconds')}s tools={tool_names}")
+    print(
+        f"- {call['id']} {call.get('direction'):8} {call.get('status'):9} "
+        f"{call.get('duration_seconds')}s tools={tool_names}"
+    )
 
 
 def wait_until(check, description: str, timeout_seconds: float = 60) -> bool:
@@ -158,6 +163,7 @@ def wait_until(check, description: str, timeout_seconds: float = 60) -> bool:
 # checks
 # ---------------------------------------------------------------------------
 
+
 def check_transfer(api: httpx.Client, calls: list[dict]) -> bool:
     for call in calls:
         transfers = as_list(api.get(f"/calls/{call['id']}/transfers").json())
@@ -172,8 +178,11 @@ def check_campaign(api: httpx.Client, campaign_id: str) -> bool:
     def launched() -> bool:
         campaign = api.get(f"/campaigns/{campaign_id}").json()
         return campaign.get("status") in ("launched", "completed") and all(
-            member.get("call_job_id") for member in campaign.get("audience", []) if member.get("status") != "skipped"
+            member.get("call_job_id")
+            for member in campaign.get("audience", [])
+            if member.get("status") != "skipped"
         )
+
     return wait_until(launched, "campaign launched and every audience member has a call job")
 
 
@@ -181,7 +190,9 @@ def check_commerce_call(api: httpx.Client) -> bool:
     jobs = as_list(api.get("/call-jobs", params={"limit": 200}).json())
     commerce_jobs = [job for job in jobs if "ORD-1001" in (job.get("reason") or "")]
     if commerce_jobs:
-        print(f"  ok: commerce event created call job '{commerce_jobs[0]['reason']}' ({commerce_jobs[0]['status']})")
+        print(
+            f"  ok: commerce event created call job '{commerce_jobs[0]['reason']}' ({commerce_jobs[0]['status']})"
+        )
         return True
     print("  FAILED: no call job was created from the commerce event")
     return False
@@ -190,7 +201,9 @@ def check_commerce_call(api: httpx.Client) -> bool:
 def check_no_answer_redials(api: httpx.Client) -> bool:
     """The no-answer job of THIS run must get redial #1 and #2 (workflow engine), and both must finish."""
     jobs = as_list(api.get("/call-jobs", params={"limit": 500}).json())
-    original_jobs = [job for job in jobs if job.get("reason") == NO_ANSWER_REASON and not job.get("redial_number")]
+    original_jobs = [
+        job for job in jobs if job.get("reason") == NO_ANSWER_REASON and not job.get("redial_number")
+    ]
     if not original_jobs:
         print("  FAILED: no original no-answer call job found")
         return False
@@ -198,13 +211,21 @@ def check_no_answer_redials(api: httpx.Client) -> bool:
 
     def redials_finished() -> bool:
         all_jobs = as_list(api.get("/call-jobs", params={"limit": 500}).json())
-        redials = {job.get("redial_number"): job for job in all_jobs if job.get("redial_of_job_id") == original_job["id"]}
+        redials = {
+            job.get("redial_number"): job
+            for job in all_jobs
+            if job.get("redial_of_job_id") == original_job["id"]
+        }
         return all(
             number in redials and redials[number].get("status") in FINISHED_JOB_STATUSES
             for number in EXPECTED_REDIAL_NUMBERS
         )
-    return wait_until(redials_finished, f"no-answer job {original_job['id']} was redialed "
-                                        f"{len(EXPECTED_REDIAL_NUMBERS)} times and every redial finished")
+
+    return wait_until(
+        redials_finished,
+        f"no-answer job {original_job['id']} was redialed "
+        f"{len(EXPECTED_REDIAL_NUMBERS)} times and every redial finished",
+    )
 
 
 def check_recording_artifact(api: httpx.Client, calls: list[dict]) -> bool:
@@ -212,8 +233,9 @@ def check_recording_artifact(api: httpx.Client, calls: list[dict]) -> bool:
     At least one finalized acme call has a 'recording' artifact that downloads as audio.
     We wait a little: the post-call processor copies the recording AFTER call.finalized.
     """
-    return wait_until(lambda: has_downloadable_recording(api, calls),
-                      "a finalized acme call has its recording in storage")
+    return wait_until(
+        lambda: has_downloadable_recording(api, calls), "a finalized acme call has its recording in storage"
+    )
 
 
 def has_downloadable_recording(api: httpx.Client, calls: list[dict]) -> bool:
@@ -226,7 +248,11 @@ def has_downloadable_recording(api: httpx.Client, calls: list[dict]) -> bool:
             continue
         download = api.get(f"/artifacts/{recordings[0]['id']}/download")
         content_type = download.headers.get("content-type", "")
-        if download.status_code == 200 and content_type.startswith("audio/") and download.content[:4] == b"RIFF":
+        if (
+            download.status_code == 200
+            and content_type.startswith("audio/")
+            and download.content[:4] == b"RIFF"
+        ):
             print(f"  call {call['id']} recording: {len(download.content)} bytes, {content_type}")
             return True
     return False
@@ -245,9 +271,13 @@ def check_tenant_isolation(acme_call_id: str) -> bool:
 
 def close_billing_period_and_check(api: httpx.Client) -> bool:
     """Wait until usage is billed, then close the CURRENT period through the scheduler (Cloud Scheduler)."""
+
     def has_billed_usage() -> bool:
         invoices = as_list(api.get("/invoices").json())
-        return any(invoice.get("status") == "open" and int(invoice.get("line_count") or 0) > 0 for invoice in invoices)
+        return any(
+            invoice.get("status") == "open" and int(invoice.get("line_count") or 0) > 0
+            for invoice in invoices
+        )
 
     if not wait_until(has_billed_usage, "rated usage reached an open invoice"):
         return False
@@ -268,8 +298,10 @@ def close_billing_period_and_check(api: httpx.Client) -> bool:
     if not wait_until(invoice_paid, "invoice finalized and charged"):
         return False
     for invoice in as_list(api.get("/invoices").json()):
-        print(f"  invoice {invoice['id']} status={invoice.get('status')} total={invoice.get('total_amount')} "
-              f"{invoice.get('currency')} lines={invoice.get('line_count')}")
+        print(
+            f"  invoice {invoice['id']} status={invoice.get('status')} total={invoice.get('total_amount')} "
+            f"{invoice.get('currency')} lines={invoice.get('line_count')}"
+        )
     payments = as_list(api.get("/payments").json())
     print(f"  payments: {[(payment.get('status'), payment.get('amount')) for payment in payments]}")
     return True
@@ -278,6 +310,7 @@ def close_billing_period_and_check(api: httpx.Client) -> bool:
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
+
 
 def main() -> int:
     print("1) Seeding both tenants...")
@@ -310,9 +343,13 @@ def main() -> int:
         schedule_call(globex_api, globex_customers[0], globex_config_id, "Welcome call for new customer")
         trigger_inbound_call(globex_customers[1]["phone_number"], GLOBEX_LINE)
 
-        acme_expected = len(ACME_CALL_REASONS) + 1 + 1 + 2 + 1   # outbound + inbound + transfer + campaign + commerce
+        acme_expected = (
+            len(ACME_CALL_REASONS) + 1 + 1 + 2 + 1
+        )  # outbound + inbound + transfer + campaign + commerce
         globex_expected = 2
-        print(f"6) Waiting up to {WAIT_AT_MOST_SECONDS}s for {acme_expected} acme + {globex_expected} globex calls...")
+        print(
+            f"6) Waiting up to {WAIT_AT_MOST_SECONDS}s for {acme_expected} acme + {globex_expected} globex calls..."
+        )
         acme_calls = wait_for_calls(acme_api, acme_old_calls, acme_expected, "acme")
         globex_calls = wait_for_calls(globex_api, globex_old_calls, globex_expected, "globex")
 
@@ -330,8 +367,10 @@ def main() -> int:
             checks_passed &= check_tenant_isolation(acme_calls[0]["id"])
             timeline = as_list(acme_api.get(f"/calls/{acme_calls[0]['id']}/timeline").json())
             print(f"  timeline of first acme call: {[event.get('event_type') for event in timeline]}")
-        print(f"  acme notifications: {len(as_list(acme_api.get('/notifications').json()))}, "
-              f"usage: {acme_api.get('/usage/summary').json()}")
+        print(
+            f"  acme notifications: {len(as_list(acme_api.get('/notifications').json()))}, "
+            f"usage: {acme_api.get('/usage/summary').json()}"
+        )
 
         checks_passed &= check_recording_artifact(acme_api, acme_calls)
         checks_passed &= check_no_answer_redials(acme_api)

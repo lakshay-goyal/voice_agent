@@ -20,10 +20,10 @@ import wave
 # Other containers reach the simulator by its compose service name.
 RECORDING_BASE_URL = os.getenv("SIMULATOR_RECORDING_BASE_URL", "http://voice-simulator:8100")
 
-RECORDING_SAMPLE_RATE = 8000        # telephone quality
+RECORDING_SAMPLE_RATE = 8000  # telephone quality
 RECORDING_SECONDS = 1.5
 RECORDING_TONE_HZ = 440.0
-RECORDING_AMPLITUDE = 3000          # out of 32767: quiet
+RECORDING_AMPLITUDE = 3000  # out of 32767: quiet
 WAV_CONTENT_TYPE = "audio/wav"
 
 
@@ -43,7 +43,7 @@ def build_recording_wav() -> bytes:
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav_file:
         wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)       # 16-bit
+        wav_file.setsampwidth(2)  # 16-bit
         wav_file.setframerate(RECORDING_SAMPLE_RATE)
         wav_file.writeframes(bytes(samples))
     return buffer.getvalue()

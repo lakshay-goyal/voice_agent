@@ -22,7 +22,11 @@ async def insert_campaign(
         VALUES ($1, $2, $3, $4, COALESCE($5, now()))
         RETURNING *
         """,
-        tenant_id, name, reason, agent_config_id, start_at,
+        tenant_id,
+        name,
+        reason,
+        agent_config_id,
+        start_at,
     )
 
 
@@ -35,7 +39,9 @@ async def insert_audience(
         INSERT INTO campaign_audience (campaign_id, tenant_id, customer_id)
         SELECT $1, $2, customer_id FROM unnest($3::uuid[]) AS customer_id
         """,
-        campaign_id, tenant_id, customer_ids,
+        campaign_id,
+        tenant_id,
+        customer_ids,
     )
 
 
@@ -58,7 +64,8 @@ async def list_campaigns(database: Database, tenant_id: UUID, limit: int) -> lis
         ORDER BY c.created_at DESC
         LIMIT $2
         """,
-        tenant_id, limit,
+        tenant_id,
+        limit,
     )
 
 
@@ -69,7 +76,8 @@ async def get_campaign(database: Database, tenant_id: UUID, campaign_id: UUID) -
         WHERE c.tenant_id = $1 AND c.id = $2
         GROUP BY c.id
         """,
-        tenant_id, campaign_id,
+        tenant_id,
+        campaign_id,
     )
 
 
@@ -85,5 +93,6 @@ async def list_audience(database: Database, tenant_id: UUID, campaign_id: UUID) 
         WHERE a.tenant_id = $1 AND a.campaign_id = $2
         ORDER BY cu.full_name
         """,
-        tenant_id, campaign_id,
+        tenant_id,
+        campaign_id,
     )

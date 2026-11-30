@@ -28,7 +28,7 @@ def require_internal_token(
     """FastAPI dependency for internal routes."""
     received_token = x_internal_token
     if not received_token and authorization.lower().startswith("bearer "):
-        received_token = authorization[len("bearer "):]
+        received_token = authorization[len("bearer ") :]
 
     if not internal_token_is_valid(received_token, get_settings().internal_api_token):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid internal token")

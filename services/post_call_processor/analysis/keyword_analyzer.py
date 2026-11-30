@@ -42,6 +42,8 @@ TRANSFER_TOOL_NAME = "transfer_to_human"
 
 @dataclass(frozen=True)
 class IntentRule:
+    """Associate an intent with the tool names and keywords that suggest it."""
+
     intent: str
     tool_names: tuple[str, ...]
     keywords: tuple[str, ...]
@@ -50,10 +52,15 @@ class IntentRule:
 # Order matters: "I want a refund for my order" is a refund, not an order status question.
 INTENT_RULES: tuple[IntentRule, ...] = (
     IntentRule("refund", (), ("refund", "money back", "reimburse", "return my", "return the")),
-    IntentRule("order_status", ("lookup_order",),
-               ("order", "delivery", "package", "shipping", "shipped", "tracking", "where is my")),
+    IntentRule(
+        "order_status",
+        ("lookup_order",),
+        ("order", "delivery", "package", "shipping", "shipped", "tracking", "where is my"),
+    ),
     IntentRule("product_question", ("get_product_info",), ("product", "price", "in stock", "available")),
-    IntentRule("support", ("create_support_ticket",), ("problem", "broken", "not working", "issue", "complaint")),
+    IntentRule(
+        "support", ("create_support_ticket",), ("problem", "broken", "not working", "issue", "complaint")
+    ),
     IntentRule("human_request", (TRANSFER_TOOL_NAME,), ("real person", "a human", "speak to someone")),
     IntentRule("callback_request", ("schedule_callback",), ("call me back", "call back")),
     IntentRule("general_question", ("search_knowledge_base",), ("question",)),

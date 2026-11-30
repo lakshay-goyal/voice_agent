@@ -24,19 +24,23 @@ def test_charge_succeeds():
 def test_same_idempotency_key_returns_same_result_without_charging_again():
     provider = FakePaymentProvider()
     first = charge(provider, "invoice:1")
-    second = charge(provider, "invoice:1", amount="99999")   # retry must not re-evaluate
+    second = charge(provider, "invoice:1", amount="99999")  # retry must not re-evaluate
     assert second == first
     assert provider.charge_count == 1
 
 
 def test_payment_id_is_stable_across_restarts():
-    assert charge(FakePaymentProvider(), "invoice:7").provider_payment_id == \
+    assert (
         charge(FakePaymentProvider(), "invoice:7").provider_payment_id
+        == charge(FakePaymentProvider(), "invoice:7").provider_payment_id
+    )
 
 
 def test_different_keys_get_different_payment_ids():
     provider = FakePaymentProvider()
-    assert charge(provider, "invoice:1").provider_payment_id != charge(provider, "invoice:2").provider_payment_id
+    assert (
+        charge(provider, "invoice:1").provider_payment_id != charge(provider, "invoice:2").provider_payment_id
+    )
 
 
 def test_account_containing_fail_is_declined():

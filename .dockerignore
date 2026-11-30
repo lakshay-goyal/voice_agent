@@ -3,3 +3,10 @@
 **/__pycache__
 *.svg
 tests
+.env
+.claude
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage*
+coverage.xml

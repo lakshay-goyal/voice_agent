@@ -41,15 +41,15 @@ def test_allowed_urls():
     [
         None,
         "",
-        "ftp://voice-simulator/rec.wav",                          # wrong scheme
+        "ftp://voice-simulator/rec.wav",  # wrong scheme
         "file:///etc/passwd",
-        "http://postgres:5432/",                                   # internal host, not allowed
-        "http://169.254.169.254/latest/meta-data/",                # cloud metadata
-        "http://storage.vapi.ai.evil.com/rec.wav",                 # suffix trick
+        "http://postgres:5432/",  # internal host, not allowed
+        "http://169.254.169.254/latest/meta-data/",  # cloud metadata
+        "http://storage.vapi.ai.evil.com/rec.wav",  # suffix trick
         "http://evil.com/storage.vapi.ai/rec.wav",
-        "http://storage.vapi.ai@evil.com/rec.wav",                 # userinfo trick
+        "http://storage.vapi.ai@evil.com/rec.wav",  # userinfo trick
         "http://user:pw@storage.vapi.ai/rec.wav",
-        "http://voice-simulator:abc/rec.wav",                      # broken port
+        "http://voice-simulator:abc/rec.wav",  # broken port
         "not a url",
     ],
 )
@@ -81,6 +81,7 @@ def test_simulator_wav_is_valid_and_deterministic():
 
 # ----- the downloader against a fake network (httpx.MockTransport) -----
 
+
 def make_downloader(handler, max_bytes: int = 1000) -> RecordingDownloader:
     settings = Settings(recording_allowed_hosts="voice-simulator", recording_max_bytes=max_bytes)
     return RecordingDownloader(settings, transport=httpx.MockTransport(handler))
@@ -91,7 +92,9 @@ def download(downloader: RecordingDownloader, url: str = "http://voice-simulator
 
 
 def test_download_success():
-    downloader = make_downloader(lambda request: httpx.Response(200, content=b"RIFF1234", headers={"content-type": "audio/wav"}))
+    downloader = make_downloader(
+        lambda request: httpx.Response(200, content=b"RIFF1234", headers={"content-type": "audio/wav"})
+    )
     recording = download(downloader)
     assert recording.data == b"RIFF1234"
     assert recording.content_type == "audio/wav"
@@ -109,12 +112,17 @@ def expect_failure(downloader: RecordingDownloader, reason: str, url: str | None
 def test_download_refuses_forbidden_host_without_network_call():
     def handler(request):
         raise AssertionError("must not be called")
+
     expect_failure(make_downloader(handler), REASON_NOT_ALLOWED, "http://postgres:5432/x.wav")
 
 
 def test_download_rejects_non_audio_and_bad_status():
-    expect_failure(make_downloader(lambda request: httpx.Response(200, content=b"<html>", headers={"content-type": "text/html"})),
-                   REASON_NOT_AUDIO)
+    expect_failure(
+        make_downloader(
+            lambda request: httpx.Response(200, content=b"<html>", headers={"content-type": "text/html"})
+        ),
+        REASON_NOT_AUDIO,
+    )
     expect_failure(make_downloader(lambda request: httpx.Response(404)), REASON_HTTP_STATUS)
 
 
@@ -125,6 +133,9 @@ def test_download_does_not_follow_redirects():
 
 def test_download_enforces_size_cap():
     big_body = b"x" * 2000
-    expect_failure(make_downloader(lambda request: httpx.Response(200, content=big_body,
-                                                                 headers={"content-type": "audio/wav"})),
-                   REASON_TOO_LARGE)
+    expect_failure(
+        make_downloader(
+            lambda request: httpx.Response(200, content=big_body, headers={"content-type": "audio/wav"})
+        ),
+        REASON_TOO_LARGE,
+    )

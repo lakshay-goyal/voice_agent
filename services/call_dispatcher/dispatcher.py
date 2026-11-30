@@ -19,7 +19,6 @@ for the same attempt (README §7 "duplicate-dial risk").
 """
 
 import time
-from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from shared.config import Settings
@@ -27,15 +26,25 @@ from shared.database.connection import Database
 from shared.events.event_types import EventType
 from shared.events.outbox import save_event_to_outbox
 from shared.telemetry import get_logger, get_tracer
-from shared.voice.assistant_builder import build_assistant
+from services.call_dispatcher.dial_models import (
+    DialOutcome,
+    DialPlan,
+    NoAgentConfigError,
+    OUTCOME_NOT_CLAIMABLE,
+    OUTCOME_BLOCKED as OUTCOME_BLOCKED,
+    OUTCOME_DEFERRED as OUTCOME_DEFERRED,
+    OUTCOME_DIALED,
+    OUTCOME_RETRY_SCHEDULED,
+    OUTCOME_FAILED,
+    OUTCOME_UNCERTAIN,
+)
+from services.call_dispatcher.eligibility_refusals import EligibilityRefusalRecorder
+from services.call_dispatcher.outbound_request import build_outbound_request
 from services.call_dispatcher.eligibility import (
     ALLOWED,
-    BLOCKED,
-    REASON_DAILY_QUOTA_REACHED,
     DialFacts,
     EligibilityDecision,
     check_eligibility,
-    load_timezone,
     tenant_day_bounds,
 )
 from services.call_dispatcher.job_events import DialFailureRecorder, DispatchEvents
@@ -48,52 +57,17 @@ from services.call_dispatcher.metrics import (
     UNCERTAIN_DIALS,
 )
 from services.call_dispatcher.repository import DispatchRepository
-from services.call_dispatcher.call_reason import find_order_id
-from services.call_dispatcher.voice_providers.base import OutboundCallRequest, VoiceProvider
+from services.call_dispatcher.voice_providers.base import VoiceProvider
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
-CLAIM_SLACK_SECONDS = 5   # accept a task up to 5s "early" (clocks on two machines differ a little)
-
-# Outcomes returned to the HTTP route
-OUTCOME_NOT_CLAIMABLE = "not_claimable"
-OUTCOME_BLOCKED = "blocked"
-OUTCOME_DEFERRED = "deferred"
-OUTCOME_DIALED = "dialed"
-OUTCOME_RETRY_SCHEDULED = "retry_scheduled"
-OUTCOME_FAILED = "failed"
-OUTCOME_UNCERTAIN = "uncertain"
-
-
-@dataclass
-class DialOutcome:
-    """What happened to the job (the route turns this into the HTTP answer)."""
-
-    outcome: str
-    call_id: str | None = None
-    detail: str | None = None
-
-
-@dataclass
-class DialPlan:
-    """Everything step 4 needs, prepared (and committed) in step 3."""
-
-    job: dict
-    customer: dict
-    call_id: str
-    attempt: int
-    dial_idempotency_key: str
-    agent_config: dict | None
-    provider_phone_number_id: str | None
-    correlation_id: str
-
-
-class NoAgentConfigError(RuntimeError):
-    """The tenant has no agent config at all - dialing cannot work until one is created."""
+CLAIM_SLACK_SECONDS = 5  # accept a task up to 5s "early" (clocks on two machines differ a little)
 
 
 class CallDispatcher:
+    """Coordinate claim, eligibility, dialing, and settlement without holding locks during I/O."""
+
     def __init__(
         self,
         settings: Settings,
@@ -109,11 +83,14 @@ class CallDispatcher:
         self.voice_provider = voice_provider
         self.events = events
         self.failure_recorder = failure_recorder
+        self.refusal_recorder = EligibilityRefusalRecorder(repository, events)
 
     # ------------------------------------------------------------------
     # Entry point (POST /tasks/dial-call-job)
     # ------------------------------------------------------------------
-    async def dial_call_job(self, call_job_id: str, tenant_id: str, correlation_id: str | None) -> DialOutcome:
+    async def dial_call_job(
+        self, call_job_id: str, tenant_id: str, correlation_id: str | None
+    ) -> DialOutcome:
         with tracer.start_as_current_span(
             "dispatcher.dial_call_job", attributes={"call_job.id": call_job_id, "tenant.id": tenant_id}
         ) as span:
@@ -121,7 +98,9 @@ class CallDispatcher:
             job = await self.repository.claim_job(call_job_id, tenant_id, CLAIM_SLACK_SECONDS)
             if job is None:
                 CLAIM_CONFLICTS.inc()
-                logger.info("call job not claimable", extra={"call_job_id": call_job_id, "tenant_id": tenant_id})
+                logger.info(
+                    "call job not claimable", extra={"call_job_id": call_job_id, "tenant_id": tenant_id}
+                )
                 return DialOutcome(OUTCOME_NOT_CLAIMABLE, detail="job is not pending or not due yet")
             CALL_JOBS_CLAIMED.inc()
 
@@ -151,7 +130,12 @@ class CallDispatcher:
             if tenant is None or customer is None:
                 # Data problem (customer deleted / wrong tenant): retrying will not help.
                 await self.failure_recorder.record(
-                    connection, job, None, None, self.settings.max_call_attempts, "customer not found for tenant"
+                    connection,
+                    job,
+                    None,
+                    None,
+                    self.settings.max_call_attempts,
+                    "customer not found for tenant",
                 )
                 return DialOutcome(OUTCOME_FAILED, detail="customer not found for tenant")
 
@@ -166,14 +150,18 @@ class CallDispatcher:
                 customer_do_not_call=customer["do_not_call"],
                 customer_consent_status=customer["consent_status"],
                 customer_timezone=customer["timezone"],
-                dials_today=await self.repository.count_dials_between(connection, tenant_id, day_start, day_end),
+                dials_today=await self.repository.count_dials_between(
+                    connection, tenant_id, day_start, day_end
+                ),
                 live_outbound_calls=await self.repository.count_live_outbound_calls(connection, tenant_id),
             )
             decision = check_eligibility(facts, now)
             ELIGIBILITY_DECISIONS.labels(outcome=decision.outcome, reason=decision.reason or "none").inc()
 
             if decision.outcome != ALLOWED:
-                return await self.apply_refusal(connection, job, customer, tenant, decision, correlation_id, now)
+                return await self.apply_refusal(
+                    connection, job, customer, tenant, decision, correlation_id, now
+                )
 
             # Allowed -> step 3: remember "we are about to dial" BEFORE calling the provider
             attempt = job["attempts"] + 1
@@ -201,66 +189,25 @@ class CallDispatcher:
         )
 
     async def apply_refusal(
-        self, connection, job: dict, customer: dict, tenant: dict, decision: EligibilityDecision,
-        correlation_id: str, now: datetime,
+        self,
+        connection,
+        job: dict,
+        customer: dict,
+        tenant: dict,
+        decision: EligibilityDecision,
+        correlation_id: str,
+        now: datetime,
     ) -> DialOutcome:
-        """Save a BLOCKED or DEFERRED decision together with its event (same transaction)."""
-        tenant_id = job["tenant_id"]
-        log_fields = {"call_job_id": str(job["id"]), "tenant_id": str(tenant_id), "reason": decision.reason}
-
-        if decision.outcome == BLOCKED:
-            await self.repository.block_job(connection, tenant_id, job["id"], decision.reason)
-            event = self.events.new_event(
-                EventType.CALL_JOB_BLOCKED,
-                tenant_id,
-                None,
-                correlation_id,
-                {"call_job_id": str(job["id"]), "customer_id": str(customer["id"]), "reason": decision.reason},
-            )
-            await save_event_to_outbox(connection, event)
-            logger.info("call job blocked", extra=log_fields)
-            return DialOutcome(OUTCOME_BLOCKED, detail=decision.reason)
-
-        await self.repository.defer_job(connection, tenant_id, job["id"], decision.reason, decision.next_attempt_at)
-        event = self.events.new_event(
-            EventType.CALL_JOB_DEFERRED,
-            tenant_id,
-            None,
-            correlation_id,
-            {
-                "call_job_id": str(job["id"]),
-                "reason": decision.reason,
-                "next_attempt_at": decision.next_attempt_at.isoformat(),
-            },
+        """Record the refusal using the caller's open transaction."""
+        return await self.refusal_recorder.apply_refusal(
+            connection, job, customer, tenant, decision, correlation_id, now
         )
-        await save_event_to_outbox(connection, event)
 
-        if decision.reason == REASON_DAILY_QUOTA_REACHED:
-            await self.raise_quota_alert_once(connection, tenant, now, correlation_id)
-
-        logger.info("call job deferred", extra={**log_fields, "next_attempt_at": decision.next_attempt_at.isoformat()})
-        return DialOutcome(OUTCOME_DEFERRED, detail=decision.reason)
-
-    async def raise_quota_alert_once(self, connection, tenant: dict, now: datetime, correlation_id: str) -> None:
-        """One `alert.raised` per tenant per (tenant-local) day, not one per deferred job."""
-        quota_day = now.astimezone(load_timezone(tenant["timezone"])).date()
-        is_first_today = await self.repository.remember_quota_alert(connection, tenant["id"], quota_day)
-        if not is_first_today:
-            return
-        alert = self.events.new_event(
-            EventType.ALERT_RAISED,
-            tenant["id"],
-            None,
-            correlation_id,
-            {
-                "alert_name": "daily_call_quota_reached",
-                "severity": "warning",
-                "message": f"Tenant reached its daily outbound call quota ({tenant['daily_call_quota']} dials).",
-                "details": {"tenant_id": str(tenant["id"]), "quota_day": quota_day.isoformat(),
-                            "daily_call_quota": tenant["daily_call_quota"]},
-            },
-        )
-        await save_event_to_outbox(connection, alert)
+    async def raise_quota_alert_once(
+        self, connection, tenant: dict, now: datetime, correlation_id: str
+    ) -> None:
+        """Record the tenant's first daily quota alert, if any."""
+        await self.refusal_recorder.raise_quota_alert_once(connection, tenant, now, correlation_id)
 
     # ------------------------------------------------------------------
     # Steps 4 + 5
@@ -275,31 +222,7 @@ class CallDispatcher:
         return await self.record_success(plan, provider_call_id)
 
     async def dial(self, plan: DialPlan) -> str:
-        if plan.agent_config is None:
-            raise NoAgentConfigError("tenant has no agent config - create one first")
-
-        job = plan.job
-        assistant = build_assistant(
-            dict(plan.agent_config),
-            server_url=f"{self.settings.public_webhook_url}/webhooks/vapi",
-            webhook_secret=self.settings.vapi_webhook_secret,
-            customer_name=plan.customer["full_name"],
-            call_reason=job["reason"],
-        )
-        extra_metadata = {}
-        order_id = find_order_id(job["reason"])
-        if order_id is not None:
-            extra_metadata["order_id"] = order_id
-
-        request = OutboundCallRequest(
-            call_id=plan.call_id,
-            dial_idempotency_key=plan.dial_idempotency_key,
-            customer_phone=plan.customer["phone_number"],
-            customer_name=plan.customer["full_name"],
-            assistant=assistant,
-            phone_number_id=plan.provider_phone_number_id,
-            extra_metadata=extra_metadata,
-        )
+        request = build_outbound_request(self.settings, plan)
 
         started_at = time.perf_counter()
         with tracer.start_as_current_span(
@@ -307,7 +230,9 @@ class CallDispatcher:
             attributes={"call.id": plan.call_id, "dial.idempotency_key": plan.dial_idempotency_key},
         ):
             provider_call_id = await self.voice_provider.start_outbound_call(request)
-        DIAL_LATENCY_SECONDS.labels(provider=self.voice_provider.name).observe(time.perf_counter() - started_at)
+        DIAL_LATENCY_SECONDS.labels(provider=self.voice_provider.name).observe(
+            time.perf_counter() - started_at
+        )
         return provider_call_id
 
     async def handle_dial_error(self, plan: DialPlan, error: Exception) -> DialOutcome:
@@ -330,7 +255,10 @@ class CallDispatcher:
         if existing_call is not None:
             logger.warning(
                 "dial answer was lost but the provider has the call",
-                extra={"call_job_id": str(plan.job["id"]), "provider_call_id": existing_call.provider_call_id},
+                extra={
+                    "call_job_id": str(plan.job["id"]),
+                    "provider_call_id": existing_call.provider_call_id,
+                },
             )
             return await self.record_success(plan, existing_call.provider_call_id)
 
@@ -340,7 +268,12 @@ class CallDispatcher:
         job = plan.job
         async with self.database.transaction() as connection:
             was_updated = await self.repository.mark_dialed(
-                connection, job["tenant_id"], job["id"], plan.call_id, plan.dial_idempotency_key, provider_call_id
+                connection,
+                job["tenant_id"],
+                job["id"],
+                plan.call_id,
+                plan.dial_idempotency_key,
+                provider_call_id,
             )
             if was_updated:
                 event = self.events.new_event(
@@ -348,7 +281,11 @@ class CallDispatcher:
                     job["tenant_id"],
                     plan.call_id,
                     plan.correlation_id,
-                    {"call_job_id": str(job["id"]), "provider_call_id": provider_call_id, "attempt": plan.attempt},
+                    {
+                        "call_job_id": str(job["id"]),
+                        "provider_call_id": provider_call_id,
+                        "attempt": plan.attempt,
+                    },
                 )
                 await save_event_to_outbox(connection, event)
 
@@ -356,8 +293,13 @@ class CallDispatcher:
             CALL_JOBS_DIALED.labels(provider=self.voice_provider.name).inc()
         logger.info(
             "call dialed",
-            extra={"call_job_id": str(job["id"]), "call_id": plan.call_id, "provider_call_id": provider_call_id,
-                   "tenant_id": str(job["tenant_id"]), "already_settled": not was_updated},
+            extra={
+                "call_job_id": str(job["id"]),
+                "call_id": plan.call_id,
+                "provider_call_id": provider_call_id,
+                "tenant_id": str(job["tenant_id"]),
+                "already_settled": not was_updated,
+            },
         )
         return DialOutcome(OUTCOME_DIALED, plan.call_id)
 
@@ -368,8 +310,13 @@ class CallDispatcher:
             )
         logger.warning(
             "dial failed",
-            extra={"call_job_id": str(plan.job["id"]), "call_id": plan.call_id, "attempt": plan.attempt,
-                   "will_retry": will_retry, "error": error_message},
+            extra={
+                "call_job_id": str(plan.job["id"]),
+                "call_id": plan.call_id,
+                "attempt": plan.attempt,
+                "will_retry": will_retry,
+                "error": error_message,
+            },
         )
         if will_retry:
             return DialOutcome(OUTCOME_RETRY_SCHEDULED, plan.call_id, error_message)

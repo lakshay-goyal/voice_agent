@@ -12,7 +12,11 @@ from services.voice_simulator.call_session import (
     new_provider_call_id,
 )
 from services.voice_simulator.metrics import duplicate_dials_total
-from services.voice_simulator.phone_lines import DEFAULT_INBOUND_LINE, number_for_phone_number_id, phone_number_id_for
+from services.voice_simulator.phone_lines import (
+    DEFAULT_INBOUND_LINE,
+    number_for_phone_number_id,
+    phone_number_id_for,
+)
 from services.voice_simulator.recordings import RECORDING_WAV_BYTES, WAV_CONTENT_TYPE
 from services.voice_simulator.scenarios.no_answer import NoAnswerScenario
 from shared.telemetry import get_logger
@@ -30,15 +34,17 @@ class OutboundCallRequest(BaseModel):
     customer_name: str | None = None
     assistant: dict = Field(default_factory=dict)
     metadata: dict = Field(default_factory=dict)
-    phone_number_id: str | None = None   # the tenant line used as caller id
+    phone_number_id: str | None = None  # the tenant line used as caller id
     scenario: str | None = None
 
 
 class InboundCallRequest(BaseModel):
+    """Validate the caller, destination, and scenario for a simulated inbound call."""
+
     customer_phone: str
-    to_phone_number: str = DEFAULT_INBOUND_LINE   # which tenant line the customer dials
+    to_phone_number: str = DEFAULT_INBOUND_LINE  # which tenant line the customer dials
     scenario: str | None = None
-    order_id: str | None = None                   # only for the order_status scenario
+    order_id: str | None = None  # only for the order_status scenario
 
 
 def _registry(request: Request) -> CallRegistry:

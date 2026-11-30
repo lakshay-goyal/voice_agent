@@ -19,7 +19,9 @@ from shared.database.connection import Database
 COMMERCE_PROVIDER_NAME = "commerce"
 
 
-async def find_store_id_for_tenant(connection_or_database: Database | asyncpg.Connection, tenant_id: UUID) -> str | None:
+async def find_store_id_for_tenant(
+    connection_or_database: Database | asyncpg.Connection, tenant_id: UUID
+) -> str | None:
     """The tenant's commerce store id (e.g. 'acme-store'), or None if the tenant has no store connected."""
     return await connection_or_database.fetchval(
         """
@@ -29,13 +31,17 @@ async def find_store_id_for_tenant(connection_or_database: Database | asyncpg.Co
         ORDER BY created_at
         LIMIT 1
         """,
-        tenant_id, COMMERCE_PROVIDER_NAME,
+        tenant_id,
+        COMMERCE_PROVIDER_NAME,
     )
 
 
-async def find_customer_phone(connection_or_database: Database | asyncpg.Connection, tenant_id: UUID, customer_id: UUID) -> str | None:
+async def find_customer_phone(
+    connection_or_database: Database | asyncpg.Connection, tenant_id: UUID, customer_id: UUID
+) -> str | None:
     """Phone number of one of OUR customers - only if that customer belongs to this tenant."""
     return await connection_or_database.fetchval(
         "SELECT phone_number FROM customers WHERE id = $1 AND tenant_id = $2",
-        customer_id, tenant_id,
+        customer_id,
+        tenant_id,
     )

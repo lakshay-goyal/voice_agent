@@ -17,6 +17,8 @@ REQUEST_TIMEOUT_SECONDS = 10
 
 
 class SimulatorVoiceProvider(VoiceProvider):
+    """Start and look up fake calls through the local voice simulator."""
+
     name = "simulator"
 
     def __init__(self, simulator_url: str):
@@ -47,5 +49,7 @@ class SimulatorVoiceProvider(VoiceProvider):
         for call in calls:
             metadata = call.get("metadata") or {}
             if metadata.get("dial_idempotency_key") == dial_idempotency_key:
-                return ProviderCall(provider_call_id=call["id"], status=call.get("status", "unknown"), metadata=metadata)
+                return ProviderCall(
+                    provider_call_id=call["id"], status=call.get("status", "unknown"), metadata=metadata
+                )
         return None

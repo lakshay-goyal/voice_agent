@@ -58,6 +58,8 @@ class RecordingDownloadError(Exception):
 
 @dataclass(frozen=True)
 class DownloadedRecording:
+    """Pair downloaded recording bytes with their media type for storage."""
+
     data: bytes
     content_type: str
 
@@ -81,15 +83,15 @@ def is_allowed_recording_url(url: str | None, allowed_hosts: set[str]) -> bool:
         return False
     try:
         parts = urlsplit(url.strip())
-        host = parts.hostname    # lower-cased by urlsplit, without port and brackets
-        parts.port               # raises ValueError for a broken port like ':abc'
+        host = parts.hostname  # lower-cased by urlsplit, without port and brackets
+        parts.port  # raises ValueError for a broken port like ':abc'
     except ValueError:
         return False
 
     if parts.scheme.lower() not in ALLOWED_URL_SCHEMES:
         return False
     if parts.username is not None or parts.password is not None:
-        return False             # "http://allowed-host@evil-host/" tricks
+        return False  # "http://allowed-host@evil-host/" tricks
     if not host:
         return False
     return host in allowed_hosts
@@ -130,7 +132,9 @@ class RecordingDownloader:
                 async with client.stream("GET", url) as response:
                     return await self._read_response(response)
         except httpx.HTTPError as error:
-            raise RecordingDownloadError(REASON_NETWORK, f"download failed: {type(error).__name__}") from error
+            raise RecordingDownloadError(
+                REASON_NETWORK, f"download failed: {type(error).__name__}"
+            ) from error
 
     async def _read_response(self, response: httpx.Response) -> DownloadedRecording:
         if response.status_code != 200:
@@ -138,7 +142,9 @@ class RecordingDownloader:
 
         content_type = clean_content_type(response.headers.get("content-type"))
         if not is_audio_content_type(content_type):
-            raise RecordingDownloadError(REASON_NOT_AUDIO, f"content type {content_type or 'missing'} is not audio")
+            raise RecordingDownloadError(
+                REASON_NOT_AUDIO, f"content type {content_type or 'missing'} is not audio"
+            )
 
         declared_length = response.headers.get("content-length")
         if declared_length and declared_length.isdigit() and int(declared_length) > self.max_bytes:
@@ -153,4 +159,6 @@ class RecordingDownloader:
 
         if not received:
             raise RecordingDownloadError(REASON_EMPTY, "recording is empty")
-        return DownloadedRecording(data=bytes(received), content_type=content_type or DEFAULT_AUDIO_CONTENT_TYPE)
+        return DownloadedRecording(
+            data=bytes(received), content_type=content_type or DEFAULT_AUDIO_CONTENT_TYPE
+        )

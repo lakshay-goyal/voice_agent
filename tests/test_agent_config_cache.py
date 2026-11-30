@@ -38,7 +38,12 @@ class FakeConfigDatabase:
             return None
         if len(args) == 2 and args[1] != ACME_CONFIG_ID:
             return None
-        return {"id": ACME_CONFIG_ID, "tenant_id": ACME, "system_prompt": self.acme_prompt, "is_default": True}
+        return {
+            "id": ACME_CONFIG_ID,
+            "tenant_id": ACME,
+            "system_prompt": self.acme_prompt,
+            "is_default": True,
+        }
 
 
 def make_cache(ttl_seconds: float = 30.0):

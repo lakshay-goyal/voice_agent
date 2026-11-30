@@ -46,7 +46,7 @@ def test_order_shipped_sms_is_an_sms_without_recipient():
     payload = build_order_shipped_sms("Ann", "9")
     assert payload["channel"] == "sms"
     assert "9" in payload["body"] and "Ann" in payload["body"]
-    assert "recipient" not in payload   # the handler adds the trusted phone number
+    assert "recipient" not in payload  # the handler adds the trusted phone number
 
 
 def test_order_shipped_sms_without_name():
@@ -54,15 +54,23 @@ def test_order_shipped_sms_without_name():
 
 
 def test_payment_failed_email():
-    payload = build_payment_failed_email({"invoice_id": "inv-1", "amount": 12.5, "currency": "USD", "error": "declined"})
+    payload = build_payment_failed_email(
+        {"invoice_id": "inv-1", "amount": 12.5, "currency": "USD", "error": "declined"}
+    )
     assert payload["channel"] == "email"
     assert "inv-1" in payload["subject"]
     assert "declined" in payload["body"]
 
 
 def test_classify_campaign_customer():
-    assert classify_campaign_customer(customer_found_in_tenant=False, do_not_call=False) == DECISION_SKIP_UNKNOWN_CUSTOMER
-    assert classify_campaign_customer(customer_found_in_tenant=True, do_not_call=True) == DECISION_SKIP_DO_NOT_CALL
+    assert (
+        classify_campaign_customer(customer_found_in_tenant=False, do_not_call=False)
+        == DECISION_SKIP_UNKNOWN_CUSTOMER
+    )
+    assert (
+        classify_campaign_customer(customer_found_in_tenant=True, do_not_call=True)
+        == DECISION_SKIP_DO_NOT_CALL
+    )
     assert classify_campaign_customer(customer_found_in_tenant=True, do_not_call=False) == DECISION_SCHEDULE
 
 
@@ -78,7 +86,7 @@ def test_parse_uuid_helpers():
     assert parse_uuid_or_none("not-a-uuid") is None
     assert parse_uuid_or_none(None) is None
     valid, invalid = parse_uuid_list([str(good), "junk", str(good)])
-    assert valid == [good]          # duplicates removed, order kept
+    assert valid == [good]  # duplicates removed, order kept
     assert invalid == ["junk"]
     assert parse_uuid_list("not a list") == ([], [])
 
@@ -90,7 +98,7 @@ def test_dispatch_table_covers_contract_events():
         EventType.COMMERCE_ORDER_SHIPPED,
         EventType.CAMPAIGN_CREATED,
         EventType.PAYMENT_FAILED,
-        EventType.CALL_FINALIZED,   # no-answer redial (batch 2)
+        EventType.CALL_FINALIZED,  # no-answer redial (batch 2)
     }
     assert set(WORKFLOW_HANDLERS) == expected
     assert WorkflowEngineConsumer.interested_event_types == expected

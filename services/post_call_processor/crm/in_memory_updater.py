@@ -4,6 +4,8 @@ from services.post_call_processor.crm.base import CallOutcomeRecord, CrmUpdater
 
 
 class InMemoryCrmUpdater(CrmUpdater):
+    """Keep call outcome records in memory for tests and local experiments."""
+
     def __init__(self):
         # store_id -> {call_id -> record}; keyed by call id, so a retry overwrites instead of duplicating
         self.records_by_store: dict[str, dict[str, CallOutcomeRecord]] = {}

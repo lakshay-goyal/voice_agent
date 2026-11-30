@@ -31,4 +31,6 @@ def create_embedding_provider(settings: Settings) -> EmbeddingProvider:
             dimensions=settings.embedding_dimensions,
         )
 
-    raise ValueError(f"Unknown EMBEDDING_PROVIDER '{settings.embedding_provider}' (use 'hashing' or 'openai')")
+    raise ValueError(
+        f"Unknown EMBEDDING_PROVIDER '{settings.embedding_provider}' (use 'hashing' or 'openai')"
+    )

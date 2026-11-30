@@ -10,14 +10,11 @@ webhook; the API only shows them. The tenant comes from require_tenant
 (API key lookup), so a tenant can only ever see its own invoices.
 """
 
-from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from services.api_service.billing import repository
-from services.api_service.billing.accrued import build_accrued_charges
-from services.billing.periods import billing_period_for
+from services.api_service.billing import service
 from services.api_service.dependencies import TenantContext, get_database, require_tenant
 from shared.database.connection import Database
 
@@ -31,8 +28,7 @@ async def list_invoices(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_invoices(database, tenant.tenant_id, status, limit)
-    return [dict(row) for row in rows]
+    return await service.list_invoices(database, tenant.tenant_id, status, limit)
 
 
 @router.get("/invoices/{invoice_id}")
@@ -42,18 +38,10 @@ async def get_invoice(
     database: Database = Depends(get_database),
 ):
     """One invoice with its line items and payment attempts."""
-    invoice = await repository.get_invoice(database, tenant.tenant_id, invoice_id)
-    if invoice is None:
-        # Same answer for "does not exist" and "belongs to another tenant".
+    try:
+        return await service.get_invoice(database, tenant.tenant_id, invoice_id)
+    except service.InvoiceNotFoundError:
         raise HTTPException(status_code=404, detail="Invoice not found")
-
-    lines = await repository.list_invoice_lines(database, tenant.tenant_id, invoice_id)
-    payments = await repository.list_payments(database, tenant.tenant_id, invoice_id, None, 50)
-    return {
-        **dict(invoice),
-        "lines": [dict(row) for row in lines],
-        "payments": [dict(row) for row in payments],
-    }
 
 
 @router.get("/payments")
@@ -64,8 +52,7 @@ async def list_payments(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_payments(database, tenant.tenant_id, invoice_id, status, limit)
-    return [dict(row) for row in rows]
+    return await service.list_payments(database, tenant.tenant_id, invoice_id, status, limit)
 
 
 @router.get("/usage")
@@ -76,8 +63,7 @@ async def list_usage(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_usage_records(database, tenant.tenant_id, usage_type, call_id, limit)
-    return [dict(row) for row in rows]
+    return await service.list_usage(database, tenant.tenant_id, usage_type, call_id, limit)
 
 
 @router.get("/billing/accrued")
@@ -89,7 +75,4 @@ async def accrued_charges(
     Accrued charges = subtotal of the OPEN invoices. We use the same monthly
     UTC period as the billing worker, so both agree on "this month".
     """
-    period = billing_period_for(datetime.now(timezone.utc))
-    open_invoices = await repository.list_invoices(database, tenant.tenant_id, "open", 50)
-    usage_rows = await repository.summarize_usage_between(database, tenant.tenant_id, period.start, period.end)
-    return build_accrued_charges(period.start, period.end, open_invoices, usage_rows)
+    return await service.accrued_charges(database, tenant.tenant_id)

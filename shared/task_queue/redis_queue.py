@@ -50,6 +50,8 @@ MAX_DEAD_LETTERS_KEPT = 10_000
 
 
 class RedisTaskQueue(TaskQueue):
+    """Store delayed tasks in Redis and coordinate delivery across workers."""
+
     def __init__(self, redis_url: str, queue_key: str):
         self.client = redis.from_url(redis_url, decode_responses=True)
         self.scheduled_key = queue_key
@@ -68,7 +70,9 @@ class RedisTaskQueue(TaskQueue):
 
     async def take_due_tasks(self, limit: int) -> list[QueuedTask]:
         now_seconds = utc_now().timestamp()
-        due_task_ids = await self.client.zrangebyscore(self.scheduled_key, "-inf", now_seconds, start=0, num=limit)
+        due_task_ids = await self.client.zrangebyscore(
+            self.scheduled_key, "-inf", now_seconds, start=0, num=limit
+        )
 
         taken_tasks = []
         for task_id in due_task_ids:
@@ -105,7 +109,11 @@ class RedisTaskQueue(TaskQueue):
             await pipeline.execute()
 
     async def move_to_dead_letter(self, task: QueuedTask, error: str) -> None:
-        dead_letter = {"task": task.model_dump(mode="json"), "error": error[:1000], "failed_at": utc_now().isoformat()}
+        dead_letter = {
+            "task": task.model_dump(mode="json"),
+            "error": error[:1000],
+            "failed_at": utc_now().isoformat(),
+        }
         async with self.client.pipeline(transaction=True) as pipeline:
             pipeline.lpush(self.dead_letter_key, json.dumps(dead_letter))
             pipeline.ltrim(self.dead_letter_key, 0, MAX_DEAD_LETTERS_KEPT - 1)
@@ -119,7 +127,9 @@ class RedisTaskQueue(TaskQueue):
         )
         requeued_count = 0
         for task_id in abandoned_ids:
-            moved = await self.move_task(keys=[self.in_flight_key, self.scheduled_key], args=[task_id, now_seconds])
+            moved = await self.move_task(
+                keys=[self.in_flight_key, self.scheduled_key], args=[task_id, now_seconds]
+            )
             if moved == 1:
                 requeued_count += 1
         return requeued_count

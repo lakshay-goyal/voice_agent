@@ -417,7 +417,7 @@ const FINDINGS = [
   ["F26","medium","Global rate card; thin usage.recorded","fixed","Per-tenant rate cards, full rated payload"],
   ["F27","low","Webhook handler and tools mixed responsibilities","fixed","webhooks/ split into classifier, resolver, envelopes, live lookup"],
   ["F28","low","Normalizer edge cases","partly","Open: non-inbound types map to outbound; dedupe key embeds raw timestamp"],
-  ["F29","low","Too clever / leaky code","partly","Scenario rule now in one place. Open: tool list kept in two places"],
+  ["F29","low","Too clever / leaky code","fixed","Scenario selection has one rule; shared tool catalog and registry validation prevent contract drift"],
   ["F30","low","Knowledge search: unescaped wildcard, no tenant","fixed","Tenant-filtered pgvector search"],
 ].map(([id, severity, title, status, detail]) => ({ id, severity, title, status, detail }));
 
@@ -426,7 +426,7 @@ const AUDIT = [
   ["S1","High","calls.status had two writers (API and lifecycle)","fixed","Lifecycle owns every live status; API status writers deleted"],
   ["S2","Medium","13-branch if/elif chain in event_telemetry","fixed","13 small count_* functions + EXTRA_COUNTERS table"],
   ["S3","Medium","Three different dispatch styles across consumers","fixed","One convention: a dispatch table (dict) per consumer"],
-  ["S4","Medium","DispatchRepository is the only class repository (424 lines, 20 methods)","deferred","Needs a database test run; do it with the next integration pass"],
+  ["S4","Medium","Dispatcher persistence mixed several concerns","fixed","Named call-job, call, dial-attempt, and eligibility repositories; explicit compatibility facade preserves callers"],
   ["S5","Medium","outbox_relay mixed SQL with logic","fixed","New outbox_relay/repository.py; dead-letter INSERTs kept separate on purpose"],
   ["S6","Medium","Scenario choice duplicated with different results","fixed","One rule: voice_simulator/scenarios/factory.py::scenario_for_reason"],
   ["S7","Medium","Post-call processor does network I/O inside its transaction","open","Kept for now (idempotent); split into follow-up events later"],
@@ -435,11 +435,11 @@ const AUDIT = [
   ["S10","Low","Lifecycle subscribed to tool events only to log","fixed","Subscription and handler removed"],
   ["S11","Low","Stale producer comments in event_types.py","fixed","Now name the post-call processor"],
   ["S12","Low","Conflicting step numbers in code comments","fixed","All use the workflow ids (26–28, A1–A14)"],
-  ["S13","Low","SQL inside the require_tenant auth dependency","open","Move the two queries to tenants/repository.py"],
-  ["S14","Low","Billing consumer also builds the HTTP jobs API","open","Build the router in main.py; split InvoiceCloser and PaymentCharger"],
-  ["S15","Low","EventBus interface, implementation and factory in one file","open","Split into base / redis_streams / pubsub / factory"],
-  ["S16","Low","Tool list kept in two places; provider names hard-coded","open","Build TOOL_DEFINITIONS from the tool registry"],
-  ["S17","Low","Five levels of nesting in update_config","open","Extract _save_new_version and _apply_activation"],
+  ["S13","Low","SQL inside the require_tenant auth dependency","fixed","Authentication queries now live in tenants/repository.py; shared API-key hashing removes HTTP coupling"],
+  ["S14","Low","Billing consumer also builds the HTTP jobs API","fixed","main.create_billing_worker composes HTTP jobs; InvoiceCloser and PaymentCharger own separate operations"],
+  ["S15","Low","EventBus interface, implementation and factory in one file","fixed","base.py, redis_stream_event_bus.py, factory.py; old imports remain compatible"],
+  ["S16","Low","Tool contract drift fixed; provider names remain hard-coded","open","Shared tool catalog plus registry parity validation; broader provider configuration remains open"],
+  ["S17","Low","Five levels of nesting in update_config","fixed","Named content/default steps retain one transaction; regression tests cover no-op, activation, tenant guards, and rollback"],
   ["S18","Low","find_first_article guesses four result shapes","open","Read result[\"articles\"] only"],
 ].map(([id, priority, title, status, fix]) => ({ id, priority, title, status, fix }));
 

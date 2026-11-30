@@ -171,7 +171,9 @@ async def list_call_outcomes(store_id: str, phone: str, request: Request) -> dic
 async def simulate_webhook(action: str, body: SimulateWebhookRequest, request: Request) -> dict:
     """Pretend the store changed an order: send the matching signed webhook to the API."""
     if action not in SIMULATED_WEBHOOKS:
-        raise HTTPException(status_code=404, detail=f"Unknown action. Use one of {sorted(SIMULATED_WEBHOOKS)}")
+        raise HTTPException(
+            status_code=404, detail=f"Unknown action. Use one of {sorted(SIMULATED_WEBHOOKS)}"
+        )
     store_data = get_store_data(request)
     require_store(store_data, body.store_id)
     webhook_type, new_order_status = SIMULATED_WEBHOOKS[action]

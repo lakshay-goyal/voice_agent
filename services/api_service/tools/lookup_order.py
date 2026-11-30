@@ -24,6 +24,8 @@ def normalize_order_id(spoken_order_id: str) -> str:
 
 
 class LookupOrderTool(CommerceTool):
+    """Retrieve order status from the tenant's store for the live conversation."""
+
     name = "lookup_order"
 
     async def run(self, context: ToolContext, arguments: dict) -> dict:

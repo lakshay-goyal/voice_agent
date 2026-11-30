@@ -22,6 +22,8 @@ tracer = get_tracer(__name__)
 
 
 class LookupCommerceCustomerTool(CommerceTool):
+    """Retrieve the caller's customer details and recent orders from the store."""
+
     name = "lookup_commerce_customer"
 
     async def run(self, context: ToolContext, arguments: dict) -> dict:

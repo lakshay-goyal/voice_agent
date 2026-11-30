@@ -43,6 +43,8 @@ logger = get_logger(__name__)
 
 
 class Worker(Protocol):
+    """Define the run and stop methods required by the shared worker launcher."""
+
     async def run_forever(self) -> None: ...
     def stop(self) -> None: ...
 
@@ -101,7 +103,9 @@ async def _main(build_worker: WorkerFactory) -> None:
 
     http_app = build_worker_http_app(database, event_bus, getattr(worker, "http_router", None))
     http_server = _QuietUvicornServer(
-        uvicorn.Config(http_app, host="0.0.0.0", port=settings.http_port, log_level="warning", access_log=False)
+        uvicorn.Config(
+            http_app, host="0.0.0.0", port=settings.http_port, log_level="warning", access_log=False
+        )
     )
 
     def request_shutdown() -> None:
@@ -113,7 +117,9 @@ async def _main(build_worker: WorkerFactory) -> None:
     for signal_name in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signal_name, request_shutdown)
 
-    logger.info("worker starting", extra={"metrics_port": settings.metrics_port, "http_port": settings.http_port})
+    logger.info(
+        "worker starting", extra={"metrics_port": settings.metrics_port, "http_port": settings.http_port}
+    )
     http_task = asyncio.create_task(http_server.serve())
     try:
         await worker.run_forever()

@@ -1,3 +1,13 @@
+# Current contributor guidance
+
+This handoff records the original implementation requirements and review.
+For current file ownership, naming, examples, and verification commands, read
+[CODEBASE_GUIDE.md](CODEBASE_GUIDE.md), [CONTRACTS.md](CONTRACTS.md), and the
+owning service README. Historical check counts below describe their original
+run; they are not results for the current checkout.
+
+---
+
 # Handoff: review the Voice Agent codebase against the architecture diagram, then fill every gap
 
 You are taking over a Python voice-agent project. Your job has two parts:

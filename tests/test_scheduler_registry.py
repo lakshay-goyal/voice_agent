@@ -103,7 +103,13 @@ def test_stuck_tool_payload():
 
 def test_requeue_payload_matches_scheduling_interface_shape():
     scheduled_at = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
-    row = {"id": "job-1", "customer_id": "cust-1", "scheduled_at": scheduled_at, "reason": "r", "campaign_id": None}
+    row = {
+        "id": "job-1",
+        "customer_id": "cust-1",
+        "scheduled_at": scheduled_at,
+        "reason": "r",
+        "campaign_id": None,
+    }
     payload = build_call_job_scheduled_payload(row)
     assert payload == {
         "call_job_id": "job-1",

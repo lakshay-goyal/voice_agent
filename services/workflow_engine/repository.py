@@ -12,7 +12,9 @@ from uuid import UUID
 import asyncpg
 
 
-async def find_customer(connection: asyncpg.Connection, tenant_id: str, customer_id: UUID) -> asyncpg.Record | None:
+async def find_customer(
+    connection: asyncpg.Connection, tenant_id: str, customer_id: UUID
+) -> asyncpg.Record | None:
     """The customer row, or None if it does not exist IN THIS TENANT."""
     return await connection.fetchrow(
         """
@@ -33,7 +35,9 @@ async def find_default_agent_config_id(connection: asyncpg.Connection, tenant_id
     )
 
 
-async def agent_config_belongs_to_tenant(connection: asyncpg.Connection, tenant_id: str, agent_config_id: UUID) -> bool:
+async def agent_config_belongs_to_tenant(
+    connection: asyncpg.Connection, tenant_id: str, agent_config_id: UUID
+) -> bool:
     found_id = await connection.fetchval(
         "SELECT id FROM agent_configs WHERE tenant_id = $1 AND id = $2",
         UUID(tenant_id),
@@ -46,7 +50,9 @@ async def find_tenant_billing_email(connection: asyncpg.Connection, tenant_id: s
     return await connection.fetchval("SELECT billing_email FROM tenants WHERE id = $1", UUID(tenant_id))
 
 
-async def lock_campaign(connection: asyncpg.Connection, tenant_id: str, campaign_id: UUID) -> asyncpg.Record | None:
+async def lock_campaign(
+    connection: asyncpg.Connection, tenant_id: str, campaign_id: UUID
+) -> asyncpg.Record | None:
     """
     Read the campaign and lock its row until the transaction ends.
 
@@ -101,7 +107,9 @@ async def mark_campaign_launched(connection: asyncpg.Connection, tenant_id: str,
     )
 
 
-async def find_call_job(connection: asyncpg.Connection, tenant_id: str, call_job_id: UUID) -> asyncpg.Record | None:
+async def find_call_job(
+    connection: asyncpg.Connection, tenant_id: str, call_job_id: UUID
+) -> asyncpg.Record | None:
     """The call job (with its redial counters), or None if it does not exist IN THIS TENANT."""
     return await connection.fetchrow(
         """

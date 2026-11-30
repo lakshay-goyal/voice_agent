@@ -50,7 +50,9 @@ class LiveLookupHandler:
             if row is not None:
                 return dict(row)
 
-        logger.warning("Tenant has no default agent config, using the fallback", extra={"tenant_id": str(tenant_id)})
+        logger.warning(
+            "Tenant has no default agent config, using the fallback", extra={"tenant_id": str(tenant_id)}
+        )
         return dict(FALLBACK_AGENT_CONFIG)
 
     async def find_customer_name(
@@ -89,7 +91,9 @@ class LiveLookupHandler:
                 return {"error": str(error)}
             destination_number = result.destination_number
         else:
-            destination_number = await transfer_service.current_destination_number(connection, tenant_id, call["id"])
+            destination_number = await transfer_service.current_destination_number(
+                connection, tenant_id, call["id"]
+            )
             if destination_number is None:
                 return {"error": "No approved human support number is configured for this business"}
 

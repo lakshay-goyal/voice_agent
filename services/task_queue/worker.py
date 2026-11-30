@@ -19,6 +19,8 @@ from services.task_queue.delivery import TaskDeliverer
 
 
 class TaskQueueWorker:
+    """Run event intake and delayed task delivery together in one worker process."""
+
     def __init__(self, consumer: TaskQueueConsumer, deliverer: TaskDeliverer):
         self.consumer = consumer
         self.deliverer = deliverer

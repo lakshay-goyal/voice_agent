@@ -14,6 +14,8 @@ from services.voice_simulator.call_session import CallSession
 
 
 class CallRegistry:
+    """Keep simulator calls in memory and find prior calls by their dial key."""
+
     def __init__(self) -> None:
         self._calls_by_id: dict[str, CallSession] = {}
         self._calls_by_dial_key: dict[str, CallSession] = {}

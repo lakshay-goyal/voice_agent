@@ -8,7 +8,7 @@ tenant can only add to and read its own knowledge base.
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 
 from services.api_service.dependencies import TenantContext, get_database, require_tenant, require_writer
-from services.api_service.knowledge import repository
+from services.api_service.knowledge import service as knowledge_service
 from services.api_service.knowledge.schemas import KnowledgeArticleCreate, KnowledgeArticleOut, ReindexResult
 from services.api_service.knowledge.service import MAX_UPLOAD_BYTES, KnowledgeService, KnowledgeUploadError
 from shared.database.connection import Database
@@ -66,5 +66,4 @@ async def list_articles(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_articles(database, tenant.tenant_id, limit)
-    return [dict(row) for row in rows]
+    return await knowledge_service.list_articles(database, tenant.tenant_id, limit)

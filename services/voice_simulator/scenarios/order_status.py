@@ -28,6 +28,8 @@ def describe_order(order_result: dict | None, order_id: str) -> str:
 
 
 class OrderStatusScenario(CallScenario):
+    """Simulate an order question answered through the commerce lookup tools."""
+
     name = "order_status"
 
     async def play(self, call_session: CallSession, webhook_client: VapiWebhookClient) -> None:

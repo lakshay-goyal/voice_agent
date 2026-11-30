@@ -9,7 +9,12 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from services.api_service.dependencies import get_database, get_settings_from_app, get_tool_gateway, verify_vapi_secret
+from services.api_service.dependencies import (
+    get_database,
+    get_settings_from_app,
+    get_tool_gateway,
+    verify_vapi_secret,
+)
 from services.api_service.tools.gateway import ToolGateway
 from services.api_service.webhooks.handlers import InvalidWebhookError, VapiWebhookHandler
 from services.api_service.webhooks.tenant_resolver import UnknownTenantError

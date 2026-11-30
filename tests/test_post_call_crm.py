@@ -18,7 +18,7 @@ from services.post_call_processor.crm.mock_http_updater import MockHttpCrmUpdate
 from shared.config import Settings
 
 ACME_TENANT_ID = "00000000-0000-0000-0000-000000000001"
-ALICE_PHONE = "+15550000001"   # a customer of acme-store in the fake store
+ALICE_PHONE = "+15550000001"  # a customer of acme-store in the fake store
 
 
 def run(coroutine):
@@ -26,11 +26,17 @@ def run(coroutine):
 
 
 def record(call_id="call-1", phone=ALICE_PHONE, resolution_status="resolved") -> CallOutcomeRecord:
-    return CallOutcomeRecord(call_id=call_id, customer_phone=phone, intent="order_status",
-                             resolution_status=resolution_status, summary="Asked where the order is.")
+    return CallOutcomeRecord(
+        call_id=call_id,
+        customer_phone=phone,
+        intent="order_status",
+        resolution_status=resolution_status,
+        summary="Asked where the order is.",
+    )
 
 
 # ----- factory -----
+
 
 def test_factory_picks_the_configured_updater():
     http_updater = create_crm_updater(Settings(crm_provider="mock_http", crm_base_url="http://crm:8130/"))
@@ -47,10 +53,13 @@ def test_factory_rejects_unknown_provider():
 
 # ----- simple versions -----
 
+
 def test_in_memory_updater_keeps_one_entry_per_call():
     updater = InMemoryCrmUpdater()
     assert run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record())) is True
-    assert run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record(resolution_status="unresolved")))
+    assert run(
+        updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record(resolution_status="unresolved"))
+    )
     assert len(updater.records_by_store["acme-store"]) == 1
     assert updater.records_by_store["acme-store"]["call-1"].resolution_status == "unresolved"
 
@@ -60,6 +69,7 @@ def test_disabled_updater_never_updates():
 
 
 # ----- HTTP updater against the commerce-mock CRM API -----
+
 
 def make_http_updater() -> tuple[MockHttpCrmUpdater, StoreData]:
     app = FastAPI()
@@ -83,10 +93,14 @@ def test_http_updater_records_the_outcome_once_per_call():
 
 def test_http_updater_returns_false_for_unknown_customer_or_store():
     updater, _ = make_http_updater()
-    assert run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record(phone="+19999999999"))) is False
+    assert (
+        run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record(phone="+19999999999"))) is False
+    )
     assert run(updater.record_call_outcome(ACME_TENANT_ID, "no-such-store", record())) is False
     # A globex customer is not visible through the acme store.
-    assert run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record(phone="+15550200001"))) is False
+    assert (
+        run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record(phone="+15550200001"))) is False
+    )
 
 
 def test_http_updater_raises_when_crm_is_down():
@@ -115,13 +129,20 @@ def test_http_updater_does_not_retry_a_rejected_request():
     # A provider summary longer than the CRM accepts -> 422. Retrying the same body can never
     # succeed and would dead-letter the whole post-call step (no summary, no alert, no callback).
     updater, store_data = make_http_updater()
-    too_long = CallOutcomeRecord(call_id="call-9", customer_phone=ALICE_PHONE, intent="other",
-                                 resolution_status="resolved", summary="x" * 5000)
+    too_long = CallOutcomeRecord(
+        call_id="call-9",
+        customer_phone=ALICE_PHONE,
+        intent="other",
+        resolution_status="resolved",
+        summary="x" * 5000,
+    )
     assert run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", too_long)) is False
     assert store_data.list_call_outcomes("acme-store", ALICE_PHONE) == []
 
 
 def test_http_updater_retries_when_the_crm_asks_to_slow_down():
-    updater = MockHttpCrmUpdater("http://crm", transport=httpx.MockTransport(lambda request: httpx.Response(429)))
+    updater = MockHttpCrmUpdater(
+        "http://crm", transport=httpx.MockTransport(lambda request: httpx.Response(429))
+    )
     with pytest.raises(CrmUnavailableError):
         run(updater.record_call_outcome(ACME_TENANT_ID, "acme-store", record()))

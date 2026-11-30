@@ -25,5 +25,8 @@ async def list_call_jobs(
         ORDER BY scheduled_at DESC
         LIMIT $4
         """,
-        tenant_id, status, campaign_id, limit,
+        tenant_id,
+        status,
+        campaign_id,
+        limit,
     )

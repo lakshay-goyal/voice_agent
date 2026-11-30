@@ -13,7 +13,9 @@ import asyncpg
 from shared.database.connection import Database
 
 
-async def list_tickets(database: Database, tenant_id: UUID, status: str | None, limit: int) -> list[asyncpg.Record]:
+async def list_tickets(
+    database: Database, tenant_id: UUID, status: str | None, limit: int
+) -> list[asyncpg.Record]:
     return await database.fetch(
         """
         SELECT * FROM support_tickets
@@ -21,11 +23,15 @@ async def list_tickets(database: Database, tenant_id: UUID, status: str | None, 
         ORDER BY created_at DESC
         LIMIT $3
         """,
-        tenant_id, status, limit,
+        tenant_id,
+        status,
+        limit,
     )
 
 
-async def list_notifications(database: Database, tenant_id: UUID, status: str | None, limit: int) -> list[asyncpg.Record]:
+async def list_notifications(
+    database: Database, tenant_id: UUID, status: str | None, limit: int
+) -> list[asyncpg.Record]:
     return await database.fetch(
         """
         SELECT * FROM notifications
@@ -33,7 +39,9 @@ async def list_notifications(database: Database, tenant_id: UUID, status: str | 
         ORDER BY created_at DESC
         LIMIT $3
         """,
-        tenant_id, status, limit,
+        tenant_id,
+        status,
+        limit,
     )
 
 
@@ -62,7 +70,8 @@ async def list_dead_letters(database: Database, only_open: bool, limit: int) -> 
         ORDER BY failed_at DESC
         LIMIT $2
         """,
-        only_open, limit,
+        only_open,
+        limit,
     )
 
 

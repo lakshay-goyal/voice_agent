@@ -16,7 +16,9 @@ import asyncpg
 VERSIONED_FIELDS = ["name", "system_prompt", "first_message", "voice_id", "llm_model", "enabled_tools"]
 
 
-async def insert_agent_config(connection: asyncpg.Connection, tenant_id: UUID, values: dict) -> asyncpg.Record:
+async def insert_agent_config(
+    connection: asyncpg.Connection, tenant_id: UUID, values: dict
+) -> asyncpg.Record:
     """New configs start at version 1 and are NOT default (activation is a separate step)."""
     return await connection.fetchrow(
         """
@@ -25,8 +27,13 @@ async def insert_agent_config(connection: asyncpg.Connection, tenant_id: UUID, v
         VALUES ($1, $2, $3, $4, $5, $6, $7, false, 1)
         RETURNING *
         """,
-        tenant_id, values["name"], values["system_prompt"], values["first_message"],
-        values["voice_id"], values["llm_model"], values["enabled_tools"],
+        tenant_id,
+        values["name"],
+        values["system_prompt"],
+        values["first_message"],
+        values["voice_id"],
+        values["llm_model"],
+        values["enabled_tools"],
     )
 
 
@@ -41,8 +48,15 @@ async def update_agent_config_content(
         WHERE tenant_id = $1 AND id = $2
         RETURNING *
         """,
-        tenant_id, agent_config_id, values["name"], values["system_prompt"], values["first_message"],
-        values["voice_id"], values["llm_model"], values["enabled_tools"], new_version,
+        tenant_id,
+        agent_config_id,
+        values["name"],
+        values["system_prompt"],
+        values["first_message"],
+        values["voice_id"],
+        values["llm_model"],
+        values["enabled_tools"],
+        new_version,
     )
 
 
@@ -57,9 +71,16 @@ async def insert_version_snapshot(
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         RETURNING *
         """,
-        config_row["tenant_id"], config_row["id"], config_row["version"], config_row["name"],
-        config_row["system_prompt"], config_row["first_message"], config_row["voice_id"],
-        config_row["llm_model"], config_row["enabled_tools"], changed_fields,
+        config_row["tenant_id"],
+        config_row["id"],
+        config_row["version"],
+        config_row["name"],
+        config_row["system_prompt"],
+        config_row["first_message"],
+        config_row["voice_id"],
+        config_row["llm_model"],
+        config_row["enabled_tools"],
+        changed_fields,
     )
 
 
@@ -71,29 +92,36 @@ async def clear_default_flag(connection: asyncpg.Connection, tenant_id: UUID) ->
     )
 
 
-async def set_default_flag(connection: asyncpg.Connection, tenant_id: UUID, agent_config_id: UUID) -> asyncpg.Record | None:
+async def set_default_flag(
+    connection: asyncpg.Connection, tenant_id: UUID, agent_config_id: UUID
+) -> asyncpg.Record | None:
     return await connection.fetchrow(
         """
         UPDATE agent_configs SET is_default = true, updated_at = now()
         WHERE tenant_id = $1 AND id = $2
         RETURNING *
         """,
-        tenant_id, agent_config_id,
+        tenant_id,
+        agent_config_id,
     )
 
 
-async def lock_agent_config(connection: asyncpg.Connection, tenant_id: UUID, agent_config_id: UUID) -> asyncpg.Record | None:
+async def lock_agent_config(
+    connection: asyncpg.Connection, tenant_id: UUID, agent_config_id: UUID
+) -> asyncpg.Record | None:
     """FOR UPDATE: two parallel edits of the same config wait for each other (no lost version)."""
     return await connection.fetchrow(
         "SELECT * FROM agent_configs WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
-        tenant_id, agent_config_id,
+        tenant_id,
+        agent_config_id,
     )
 
 
 async def get_agent_config(connection, tenant_id: UUID, agent_config_id: UUID) -> asyncpg.Record | None:
     return await connection.fetchrow(
         "SELECT * FROM agent_configs WHERE tenant_id = $1 AND id = $2",
-        tenant_id, agent_config_id,
+        tenant_id,
+        agent_config_id,
     )
 
 
@@ -119,5 +147,6 @@ async def list_versions(connection, tenant_id: UUID, agent_config_id: UUID) -> l
         WHERE tenant_id = $1 AND agent_config_id = $2
         ORDER BY version DESC
         """,
-        tenant_id, agent_config_id,
+        tenant_id,
+        agent_config_id,
     )

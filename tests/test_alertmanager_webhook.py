@@ -93,13 +93,15 @@ def test_handler_raises_one_event_per_firing_and_dedupes_resends():
         alerts=[
             firing_alert(),
             firing_alert(status="resolved", fingerprint="old"),
-            firing_alert(fingerprint="tenant-alert", labels={"alertname": "PaymentFailures",
-                                                             "severity": "warning", "tenant_id": SECOND_TENANT_ID}),
+            firing_alert(
+                fingerprint="tenant-alert",
+                labels={"alertname": "PaymentFailures", "severity": "warning", "tenant_id": SECOND_TENANT_ID},
+            ),
         ]
     )
 
     first = asyncio.run(handler.handle(payload))
-    second = asyncio.run(handler.handle(payload))   # Alertmanager repeat_interval re-send
+    second = asyncio.run(handler.handle(payload))  # Alertmanager repeat_interval re-send
 
     assert first["raised"] == 2
     assert second["raised"] == 0 and second["duplicates"] == 2

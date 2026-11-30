@@ -1,8 +1,11 @@
-"""Logic for admin actions that do more than read data."""
+"""Build admin views and safely replay failed events."""
+
+from uuid import UUID
 
 from pydantic import ValidationError
 
 from services.api_service.admin import repository
+from services.api_service.admin.usage_summary import build_usage_summary_response
 from shared.database.connection import Database
 from shared.events import DomainEvent, EventBus
 from shared.telemetry import get_logger
@@ -15,7 +18,7 @@ OUTBOX_RELAY_CONSUMER = "outbox-relay"
 
 
 class DeadLetterNotFoundError(Exception):
-    pass
+    """The requested dead letter no longer exists."""
 
 
 class InvalidDeadLetterEnvelopeError(Exception):
@@ -75,3 +78,25 @@ async def replay_dead_letter(database: Database, event_bus: EventBus, dead_lette
         "stream_message_id": stream_message_id,
         "replayed_at": updated["replayed_at"],
     }
+
+
+async def list_tickets(database: Database, tenant_id: UUID, status: str | None, limit: int) -> list[dict]:
+    rows = await repository.list_tickets(database, tenant_id, status, limit)
+    return [dict(row) for row in rows]
+
+
+async def list_notifications(
+    database: Database, tenant_id: UUID, status: str | None, limit: int
+) -> list[dict]:
+    rows = await repository.list_notifications(database, tenant_id, status, limit)
+    return [dict(row) for row in rows]
+
+
+async def usage_summary(database: Database, tenant_id: UUID) -> dict:
+    rows = await repository.summarize_usage_by_type(database, tenant_id)
+    return build_usage_summary_response(tenant_id, rows)
+
+
+async def list_dead_letters(database: Database, only_open: bool, limit: int) -> list[dict]:
+    rows = await repository.list_dead_letters(database, only_open, limit)
+    return [dict(row) for row in rows]

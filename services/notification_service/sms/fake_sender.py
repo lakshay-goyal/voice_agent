@@ -12,11 +12,15 @@ from services.notification_service.sms.base import SmsSender
 
 @dataclass(frozen=True)
 class SentSms:
+    """Keep the recipient and body of one text captured by the fake sender."""
+
     to_number: str
     body: str
 
 
 class FakeSmsSender(SmsSender):
+    """Capture text messages in memory so tests can inspect requested deliveries."""
+
     def __init__(self, should_fail: bool = False):
         self.sent_messages: list[SentSms] = []
         self.should_fail = should_fail

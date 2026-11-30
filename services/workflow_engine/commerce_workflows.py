@@ -105,7 +105,7 @@ async def _schedule_commerce_call(
                 reason=reason,
                 source_service=context.source_service,
                 agent_config_id=agent_config_id,
-                scheduled_at=None,   # as soon as possible (dispatcher still checks calling hours)
+                scheduled_at=None,  # as soon as possible (dispatcher still checks calling hours)
                 idempotency_key=build_commerce_idempotency_key(event.event_id),
                 correlation_id=event.correlation_id,
                 causation_id=event.event_id,
@@ -116,23 +116,33 @@ async def _schedule_commerce_call(
     WORKFLOW_CALL_JOBS_SCHEDULED.labels(workflow="commerce").inc()
     logger.info(
         "commerce event turned into a call job",
-        extra={"event_id": event.event_id, "event_type": event.event_type, "call_job_id": str(job["id"]),
-               "tenant_id": event.tenant_id},
+        extra={
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "call_job_id": str(job["id"]),
+            "tenant_id": event.tenant_id,
+        },
     )
     return "call_job_scheduled"
 
 
-async def handle_order_delayed(event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext) -> str:
+async def handle_order_delayed(
+    event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext
+) -> str:
     order_id = str(event.payload.get("order_id", "unknown"))
     return await _schedule_commerce_call(event, connection, context, build_order_delayed_reason(order_id))
 
 
-async def handle_refund_requested(event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext) -> str:
+async def handle_refund_requested(
+    event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext
+) -> str:
     order_id = str(event.payload.get("order_id", "unknown"))
     return await _schedule_commerce_call(event, connection, context, build_refund_requested_reason(order_id))
 
 
-async def handle_order_shipped(event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext) -> str:
+async def handle_order_shipped(
+    event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext
+) -> str:
     """A shipped order is good news: a short SMS is enough, no call needed."""
     customer = await _find_known_customer(event, connection)
     if customer is None:
@@ -154,4 +164,3 @@ async def handle_order_shipped(event: DomainEvent, connection: asyncpg.Connectio
         extra={"event_id": event.event_id, "customer_id": str(customer["id"]), "tenant_id": event.tenant_id},
     )
     return "notification_requested"
-

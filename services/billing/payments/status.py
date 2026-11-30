@@ -11,7 +11,11 @@ late "failed" webhook must not undo a payment that already succeeded).
     succeeded -> (final)
 """
 
-from services.billing.payments.base import PAYMENT_STATUS_FAILED, PAYMENT_STATUS_PENDING, PAYMENT_STATUS_SUCCEEDED
+from services.billing.payments.base import (
+    PAYMENT_STATUS_FAILED,
+    PAYMENT_STATUS_PENDING,
+    PAYMENT_STATUS_SUCCEEDED,
+)
 
 INVOICE_STATUS_OPEN = "open"
 INVOICE_STATUS_FINALIZED = "finalized"

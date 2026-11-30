@@ -90,11 +90,15 @@ async def resolve_tenant(connection, call_info: ProviderCallInfo) -> TenantResol
     our_call_id = to_uuid(call_info.our_call_id)
     if our_call_id is not None:
         call = await repository.find_call_by_id(connection, our_call_id)
-        if call is not None and metadata_match_is_trusted(call["provider_call_id"], call_info.provider_call_id):
+        if call is not None and metadata_match_is_trusted(
+            call["provider_call_id"], call_info.provider_call_id
+        ):
             return TenantResolution(call["tenant_id"], SOURCE_METADATA_CALL_ID, dict(call))
         if call is not None:
-            logger.warning("metadata.call_id points to a call of another provider call, ignored",
-                           extra={"call_id": str(our_call_id)})
+            logger.warning(
+                "metadata.call_id points to a call of another provider call, ignored",
+                extra={"call_id": str(our_call_id)},
+            )
 
     # 3. Inbound: the tenant line that was dialled
     for source, value in inbound_lookup_keys(call_info):

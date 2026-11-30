@@ -33,6 +33,8 @@ def lag_gauge_value(group_health: GroupHealth) -> int:
 
 
 class EventStreamHealthJob(ScheduledJob):
+    """Publish event consumer lag and pending counts for monitoring."""
+
     name = "event_stream_health"
     interval_seconds = 15
     kind = "event_bus"

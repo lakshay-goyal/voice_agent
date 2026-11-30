@@ -14,7 +14,9 @@ def test_console_provider_gives_console_sender():
 
 
 def test_smtp_provider_gives_smtp_sender():
-    sender = create_notification_sender("email", Settings(notification_provider="smtp", smtp_host="mail.test"))
+    sender = create_notification_sender(
+        "email", Settings(notification_provider="smtp", smtp_host="mail.test")
+    )
     assert isinstance(sender, SmtpNotificationSender)
 
 

@@ -18,12 +18,15 @@ from datetime import datetime, timezone
 from opentelemetry import trace
 
 # Fields that every LogRecord has by default - we don't want to repeat them.
-_STANDARD_FIELDS = set(
-    logging.LogRecord("", 0, "", 0, "", None, None).__dict__.keys()
-) | {"message", "asctime"}
+_STANDARD_FIELDS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__.keys()) | {
+    "message",
+    "asctime",
+}
 
 
 class JsonFormatter(logging.Formatter):
+    """Render log records as JSON with service identity and available trace details."""
+
     def __init__(self, service_name: str):
         super().__init__()
         self.service_name = service_name

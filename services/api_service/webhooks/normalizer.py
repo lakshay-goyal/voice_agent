@@ -19,12 +19,12 @@ class ProviderCallInfo:
     """The `message.call` part of every webhook (plus the tenant line the call used)."""
 
     provider_call_id: str
-    direction: str                         # 'inbound' | 'outbound'
+    direction: str  # 'inbound' | 'outbound'
     customer_phone: str | None
     customer_name: str | None
-    our_call_id: str | None                # metadata.call_id, set by our dispatcher for outbound calls
-    tenant_phone_number: str | None        # the tenant line the customer dialled / was called from
-    provider_phone_number_id: str | None   # Vapi's id for that line (phoneNumberId)
+    our_call_id: str | None  # metadata.call_id, set by our dispatcher for outbound calls
+    tenant_phone_number: str | None  # the tenant line the customer dialled / was called from
+    provider_phone_number_id: str | None  # Vapi's id for that line (phoneNumberId)
 
 
 def _read_text(value) -> str | None:
@@ -53,7 +53,9 @@ def read_tenant_line(message: dict) -> tuple[str | None, str | None]:
             number = number or _read_text(phone_object.get("number"))
             phone_number_id = phone_number_id or _read_text(phone_object.get("id"))
 
-    phone_number_id = phone_number_id or _read_text(call.get("phoneNumberId")) or _read_text(message.get("phoneNumberId"))
+    phone_number_id = (
+        phone_number_id or _read_text(call.get("phoneNumberId")) or _read_text(message.get("phoneNumberId"))
+    )
     return number, phone_number_id
 
 

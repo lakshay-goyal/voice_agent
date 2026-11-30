@@ -92,7 +92,11 @@ def names_used_in_module(module) -> set[str]:
 def sql_strings_in_module(module) -> str:
     """All string constants of a module joined together (SQL lives in strings)."""
     tree = ast.parse(inspect.getsource(module))
-    texts = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+    texts = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
     return "\n".join(texts)
 
 
@@ -106,9 +110,15 @@ def test_audit_modules_never_use_the_outbox():
 @pytest.mark.parametrize(
     "event_type, payload",
     [
-        (EventType.CALL_REPORT_RECEIVED, {"transcript": "my number is +15551234567", "summary": "order status"}),
+        (
+            EventType.CALL_REPORT_RECEIVED,
+            {"transcript": "my number is +15551234567", "summary": "order status"},
+        ),
         (EventType.CALL_POST_PROCESSED, {"intent": "order_status", "resolution_status": "resolved"}),
-        (EventType.BILLING_USAGE_ACCRUED, {"invoice_id": "i-1", "amount": "0.010000", "invoice_subtotal": "0.26"}),
+        (
+            EventType.BILLING_USAGE_ACCRUED,
+            {"invoice_id": "i-1", "amount": "0.010000", "invoice_subtotal": "0.26"},
+        ),
     ],
 )
 def test_new_workflow_events_are_audited_with_one_row_and_no_follow_up(event_type, payload):

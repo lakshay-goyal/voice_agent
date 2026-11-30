@@ -32,11 +32,17 @@ async def insert_tool_invocation(
         ON CONFLICT (provider_tool_call_id) DO NOTHING
         RETURNING id
         """,
-        tenant_id, call_id, provider_tool_call_id, tool_name, arguments,
+        tenant_id,
+        call_id,
+        provider_tool_call_id,
+        tool_name,
+        arguments,
     )
 
 
-async def mark_tool_succeeded(connection: asyncpg.Connection, tenant_id: UUID, invocation_id: UUID, result: dict) -> bool:
+async def mark_tool_succeeded(
+    connection: asyncpg.Connection, tenant_id: UUID, invocation_id: UUID, result: dict
+) -> bool:
     """
     Returns False when the row is no longer 'requested' (the scheduler's stuck-tool
     sweep already failed it). Then we must not overwrite it or emit a second end event.
@@ -48,12 +54,16 @@ async def mark_tool_succeeded(connection: asyncpg.Connection, tenant_id: UUID, i
         WHERE tenant_id = $1 AND id = $2 AND status = 'requested'
         RETURNING id
         """,
-        tenant_id, invocation_id, result,
+        tenant_id,
+        invocation_id,
+        result,
     )
     return updated_id is not None
 
 
-async def mark_tool_failed(connection: asyncpg.Connection, tenant_id: UUID, invocation_id: UUID, error_message: str) -> bool:
+async def mark_tool_failed(
+    connection: asyncpg.Connection, tenant_id: UUID, invocation_id: UUID, error_message: str
+) -> bool:
     """Same rule as mark_tool_succeeded: only a 'requested' row may be finished."""
     updated_id = await connection.fetchval(
         """
@@ -62,7 +72,9 @@ async def mark_tool_failed(connection: asyncpg.Connection, tenant_id: UUID, invo
         WHERE tenant_id = $1 AND id = $2 AND status = 'requested'
         RETURNING id
         """,
-        tenant_id, invocation_id, error_message,
+        tenant_id,
+        invocation_id,
+        error_message,
     )
     return updated_id is not None
 
@@ -72,7 +84,8 @@ async def get_tool_invocation_by_provider_id(
 ) -> asyncpg.Record | None:
     return await database.fetchrow(
         "SELECT * FROM tool_invocations WHERE tenant_id = $1 AND provider_tool_call_id = $2",
-        tenant_id, provider_tool_call_id,
+        tenant_id,
+        provider_tool_call_id,
     )
 
 
@@ -85,7 +98,8 @@ async def get_tenant_tool_permission(database: Database, tenant_id: UUID, tool_n
     """The `allowed` flag, or None when the tenant has no row for this tool."""
     return await database.fetchval(
         "SELECT allowed FROM tenant_tool_permissions WHERE tenant_id = $1 AND tool_name = $2",
-        tenant_id, tool_name,
+        tenant_id,
+        tool_name,
     )
 
 
@@ -97,7 +111,8 @@ async def get_enabled_tools(database: Database, tenant_id: UUID, agent_config_id
     if agent_config_id is not None:
         row = await database.fetchrow(
             "SELECT enabled_tools FROM agent_configs WHERE tenant_id = $1 AND id = $2",
-            tenant_id, agent_config_id,
+            tenant_id,
+            agent_config_id,
         )
         if row is not None:
             return row["enabled_tools"]
@@ -118,14 +133,17 @@ async def get_enabled_tools(database: Database, tenant_id: UUID, agent_config_id
 # ----------------------------------------------------------------------
 
 
-async def get_customer_profile(database: Database, tenant_id: UUID, customer_id: UUID) -> asyncpg.Record | None:
+async def get_customer_profile(
+    database: Database, tenant_id: UUID, customer_id: UUID
+) -> asyncpg.Record | None:
     return await database.fetchrow(
         """
         SELECT full_name, email, notes, created_at
         FROM customers
         WHERE tenant_id = $1 AND id = $2
         """,
-        tenant_id, customer_id,
+        tenant_id,
+        customer_id,
     )
 
 
@@ -143,7 +161,10 @@ async def list_finalized_calls(
         ORDER BY created_at DESC
         LIMIT $4
         """,
-        tenant_id, customer_id, exclude_call_id, limit,
+        tenant_id,
+        customer_id,
+        exclude_call_id,
+        limit,
     )
 
 
@@ -168,11 +189,18 @@ async def insert_support_ticket(
         ON CONFLICT (tool_invocation_id) DO NOTHING
         RETURNING id, priority, status
         """,
-        tenant_id, call_id, customer_id, tool_invocation_id, subject, description, priority,
+        tenant_id,
+        call_id,
+        customer_id,
+        tool_invocation_id,
+        subject,
+        description,
+        priority,
     )
     if ticket is not None:
         return ticket
     return await database.fetchrow(
         "SELECT id, priority, status FROM support_tickets WHERE tenant_id = $1 AND tool_invocation_id = $2",
-        tenant_id, tool_invocation_id,
+        tenant_id,
+        tool_invocation_id,
     )

@@ -41,8 +41,10 @@ async def _run_call(
             # Like real Vapi: for inbound calls ask the api which assistant should answer.
             assistant = await webhook_client.request_assistant(call_session)
             if assistant is None:
-                logger.warning("No assistant returned, using a basic one",
-                               extra={"provider_call_id": call_session.provider_call_id})
+                logger.warning(
+                    "No assistant returned, using a basic one",
+                    extra={"provider_call_id": call_session.provider_call_id},
+                )
                 assistant = {"firstMessage": "Hello! How can I help you today?"}
             call_session.assistant = assistant
 
@@ -53,8 +55,11 @@ async def _run_call(
 
         logger.info(
             "Playing simulated call",
-            extra={"provider_call_id": call_session.provider_call_id, "scenario": scenario.name,
-                   "direction": call_session.direction},
+            extra={
+                "provider_call_id": call_session.provider_call_id,
+                "scenario": scenario.name,
+                "direction": call_session.direction,
+            },
         )
         await scenario.play(call_session, webhook_client)
         logger.info("Simulated call finished", extra={"provider_call_id": call_session.provider_call_id})

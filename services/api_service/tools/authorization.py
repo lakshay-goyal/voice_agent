@@ -39,6 +39,8 @@ NOT_AUTHORIZED_ERROR = "not_authorized"
 
 @dataclass(frozen=True)
 class AuthorizationDecision:
+    """Carry an allow-or-deny result and the reason used to explain it."""
+
     allowed: bool
     reason: str
 
@@ -89,12 +91,18 @@ class ToolAuthorizer:
             return list(ALL_TOOL_NAMES)
         return read_enabled_tools(raw_enabled_tools)
 
-    async def authorize(self, tenant_id: UUID, agent_config_id: UUID | None, tool_name: str) -> AuthorizationDecision:
+    async def authorize(
+        self, tenant_id: UUID, agent_config_id: UUID | None, tool_name: str
+    ) -> AuthorizationDecision:
         try:
-            tenant_permission = await repository.get_tenant_tool_permission(self.database, tenant_id, tool_name)
+            tenant_permission = await repository.get_tenant_tool_permission(
+                self.database, tenant_id, tool_name
+            )
             enabled_tools = await self.load_enabled_tools(tenant_id, agent_config_id)
         except Exception:
             # Fail closed: if we cannot check, we do not run the tool.
-            logger.exception("Tool authorization check failed", extra={"tool_name": tool_name, "tenant_id": str(tenant_id)})
+            logger.exception(
+                "Tool authorization check failed", extra={"tool_name": tool_name, "tenant_id": str(tenant_id)}
+            )
             return AuthorizationDecision(False, REASON_AUTHORIZATION_ERROR)
         return decide_tool_access(tool_name, tenant_permission, enabled_tools)

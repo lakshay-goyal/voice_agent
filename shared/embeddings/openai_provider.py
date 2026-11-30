@@ -146,7 +146,11 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             EMBEDDING_API_REQUESTS_TOTAL.labels(outcome="retry").inc()
             logger.warning(
                 "Embeddings API call failed, retrying",
-                extra={"attempt": attempt, "reason": failure_reason, "retry_in_seconds": round(retry_delay, 2)},
+                extra={
+                    "attempt": attempt,
+                    "reason": failure_reason,
+                    "retry_in_seconds": round(retry_delay, 2),
+                },
             )
             await asyncio.sleep(retry_delay)
 
@@ -171,7 +175,7 @@ def split_into_batches(texts: list[str], max_batch_size: int) -> list[list[str]]
     """[a, b, c, d, e] with size 2 -> [[a, b], [c, d], [e]]."""
     batches = []
     for start in range(0, len(texts), max_batch_size):
-        batches.append(texts[start:start + max_batch_size])
+        batches.append(texts[start : start + max_batch_size])
     return batches
 
 

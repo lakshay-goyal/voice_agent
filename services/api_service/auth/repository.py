@@ -10,7 +10,9 @@ from shared.database.connection import Database
 PUBLIC_USER_COLUMNS = "id, tenant_id, email, role, active, created_at, last_login_at"
 
 
-async def find_active_user_for_login(database: Database, tenant_slug: str, email: str) -> asyncpg.Record | None:
+async def find_active_user_for_login(
+    database: Database, tenant_slug: str, email: str
+) -> asyncpg.Record | None:
     """The one place that reads password_hash: active user, in an active tenant, by slug + email."""
     return await database.fetchrow(
         """
@@ -22,14 +24,16 @@ async def find_active_user_for_login(database: Database, tenant_slug: str, email
           AND u.active
           AND t.status = 'active'
         """,
-        tenant_slug, email,
+        tenant_slug,
+        email,
     )
 
 
 async def record_successful_login(database: Database, tenant_id: UUID, user_id: UUID) -> None:
     await database.execute(
         "UPDATE users SET last_login_at = now() WHERE id = $1 AND tenant_id = $2",
-        user_id, tenant_id,
+        user_id,
+        tenant_id,
     )
 
 
@@ -42,14 +46,16 @@ async def get_active_user_role(database: Database, tenant_id: UUID, user_id: UUI
         JOIN tenants t ON t.id = u.tenant_id
         WHERE u.id = $1 AND u.tenant_id = $2 AND u.active AND t.status = 'active'
         """,
-        user_id, tenant_id,
+        user_id,
+        tenant_id,
     )
 
 
 async def get_user(database: Database, tenant_id: UUID, user_id: UUID) -> asyncpg.Record | None:
     return await database.fetchrow(
         f"SELECT {PUBLIC_USER_COLUMNS} FROM users WHERE id = $1 AND tenant_id = $2",
-        user_id, tenant_id,
+        user_id,
+        tenant_id,
     )
 
 
@@ -70,5 +76,8 @@ async def insert_user(
         VALUES ($1, $2, $3, $4)
         RETURNING {PUBLIC_USER_COLUMNS}
         """,
-        tenant_id, email, password_hash, role,
+        tenant_id,
+        email,
+        password_hash,
+        role,
     )

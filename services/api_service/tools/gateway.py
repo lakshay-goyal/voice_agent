@@ -80,6 +80,8 @@ def _to_uuid(value) -> UUID | None:
 
 
 class ToolGateway:
+    """Authorize, execute, and record tool calls while the caller waits for a result."""
+
     def __init__(self, database: Database, registry: ToolRegistry, settings: Settings):
         self.database = database
         self.registry = registry
@@ -111,16 +113,24 @@ class ToolGateway:
             span.set_attribute("tool.invocation_id", str(invocation_id))
 
             # 2. Authorize.
-            decision = await self.authorizer.authorize(tenant_id, _to_uuid(call.get("agent_config_id")), request.tool_name)
+            decision = await self.authorizer.authorize(
+                tenant_id, _to_uuid(call.get("agent_config_id")), request.tool_name
+            )
             if not decision.allowed:
                 await self._save_failed(call, invocation_id, request, NOT_AUTHORIZED_ERROR, 0)
-                TOOL_AUTHORIZATION_DENIED_TOTAL.labels(tool_name=request.tool_name, reason=decision.reason).inc()
+                TOOL_AUTHORIZATION_DENIED_TOTAL.labels(
+                    tool_name=request.tool_name, reason=decision.reason
+                ).inc()
                 TOOL_CALLS_TOTAL.labels(tool_name=request.tool_name, outcome="denied").inc()
                 span.set_attribute("tool.outcome", "denied")
                 span.set_attribute("tool.denied_reason", decision.reason)
                 logger.warning(
                     "Tool call not authorized",
-                    extra={"tool_name": request.tool_name, "tenant_id": str(tenant_id), "reason": decision.reason},
+                    extra={
+                        "tool_name": request.tool_name,
+                        "tenant_id": str(tenant_id),
+                        "reason": decision.reason,
+                    },
                 )
                 return error_response(request.provider_tool_call_id, NOT_AUTHORIZED_ERROR)
 
@@ -130,7 +140,9 @@ class ToolGateway:
             duration_seconds = time.perf_counter() - started
             duration_ms = int(duration_seconds * 1000)
 
-            TOOL_CALL_SECONDS.labels(tool_name=request.tool_name, outcome=execution.outcome).observe(duration_seconds)
+            TOOL_CALL_SECONDS.labels(tool_name=request.tool_name, outcome=execution.outcome).observe(
+                duration_seconds
+            )
             TOOL_CALLS_TOTAL.labels(tool_name=request.tool_name, outcome=execution.outcome).inc()
             span.set_attribute("tool.duration_ms", duration_ms)
             span.set_attribute("tool.outcome", execution.outcome)
@@ -160,7 +172,9 @@ class ToolGateway:
     # Small helpers (one job each)
     # ------------------------------------------------------------------
 
-    async def _execute(self, call: dict, invocation_id: UUID, request: ToolCallRequest) -> ToolExecutionResult:
+    async def _execute(
+        self, call: dict, invocation_id: UUID, request: ToolCallRequest
+    ) -> ToolExecutionResult:
         """Run the tool. Never raises: every problem becomes an error message for the agent."""
         tool = self.registry.get(request.tool_name)
         if tool is None:
@@ -177,16 +191,22 @@ class ToolGateway:
             tool_invocation_id=invocation_id,
         )
         try:
-            result = await asyncio.wait_for(tool.run(context, request.arguments), timeout=TOOL_TIMEOUT_SECONDS)
+            result = await asyncio.wait_for(
+                tool.run(context, request.arguments), timeout=TOOL_TIMEOUT_SECONDS
+            )
             return ToolExecutionResult(result, None, "succeeded")
         except asyncio.TimeoutError:
-            return ToolExecutionResult(None, f"Tool timed out after {TOOL_TIMEOUT_SECONDS:.0f} seconds", "timed_out")
+            return ToolExecutionResult(
+                None, f"Tool timed out after {TOOL_TIMEOUT_SECONDS:.0f} seconds", "timed_out"
+            )
         except ValueError as error:
             # Bad arguments from the LLM - the message is safe to show to the agent.
             return ToolExecutionResult(None, str(error), "failed")
         except Exception:
             # Unexpected bug: log the details, but do not leak internals to the provider.
-            logger.exception("Tool crashed", extra={"tool_name": request.tool_name, "call_id": str(call["id"])})
+            logger.exception(
+                "Tool crashed", extra={"tool_name": request.tool_name, "call_id": str(call["id"])}
+            )
             return ToolExecutionResult(None, "The tool failed because of an internal error", "failed")
 
     def _new_event(self, call: dict, event_type: str, invocation_id: UUID, payload: dict) -> DomainEvent:
@@ -212,11 +232,16 @@ class ToolGateway:
             )
             if row is None:
                 return None
-            event = self._new_event(call, EventType.TOOL_REQUESTED, row["id"], {
-                "tool_name": request.tool_name,
-                "arguments": request.arguments,
-                "provider_tool_call_id": request.provider_tool_call_id,
-            })
+            event = self._new_event(
+                call,
+                EventType.TOOL_REQUESTED,
+                row["id"],
+                {
+                    "tool_name": request.tool_name,
+                    "arguments": request.arguments,
+                    "provider_tool_call_id": request.provider_tool_call_id,
+                },
+            )
             await save_event_to_outbox(connection, event)
             return row["id"]
 
@@ -229,13 +254,21 @@ class ToolGateway:
             )
             if not was_finished_now:
                 # The stuck-tool sweep already closed this row; one end event is enough.
-                logger.warning("tool row already finished, not emitting again", extra={"invocation_id": str(invocation_id)})
+                logger.warning(
+                    "tool row already finished, not emitting again",
+                    extra={"invocation_id": str(invocation_id)},
+                )
                 return
-            event = self._new_event(call, EventType.TOOL_SUCCEEDED, invocation_id, {
-                "tool_name": request.tool_name,
-                "result": result,
-                "duration_ms": duration_ms,
-            })
+            event = self._new_event(
+                call,
+                EventType.TOOL_SUCCEEDED,
+                invocation_id,
+                {
+                    "tool_name": request.tool_name,
+                    "result": result,
+                    "duration_ms": duration_ms,
+                },
+            )
             await save_event_to_outbox(connection, event)
 
     async def _save_failed(
@@ -247,11 +280,19 @@ class ToolGateway:
             )
             if not was_finished_now:
                 # The stuck-tool sweep already closed this row; one end event is enough.
-                logger.warning("tool row already finished, not emitting again", extra={"invocation_id": str(invocation_id)})
+                logger.warning(
+                    "tool row already finished, not emitting again",
+                    extra={"invocation_id": str(invocation_id)},
+                )
                 return
-            event = self._new_event(call, EventType.TOOL_FAILED, invocation_id, {
-                "tool_name": request.tool_name,
-                "error": error_message,
-                "duration_ms": duration_ms,
-            })
+            event = self._new_event(
+                call,
+                EventType.TOOL_FAILED,
+                invocation_id,
+                {
+                    "tool_name": request.tool_name,
+                    "error": error_message,
+                    "duration_ms": duration_ms,
+                },
+            )
             await save_event_to_outbox(connection, event)

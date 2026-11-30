@@ -17,7 +17,7 @@ from shared.events.outbox import save_event_to_outbox
 from services.call_dispatcher.metrics import CALL_JOBS_FAILED
 from services.call_dispatcher.repository import DispatchRepository
 
-RETRY_DELAY_SECONDS_PER_ATTEMPT = 30   # retry after 30s, 60s, 90s ...
+RETRY_DELAY_SECONDS_PER_ATTEMPT = 30  # retry after 30s, 60s, 90s ...
 
 
 def iso_or_none(moment: datetime | None) -> str | None:
@@ -30,7 +30,9 @@ class DispatchEvents:
     def __init__(self, settings: Settings):
         self.settings = settings
 
-    def new_event(self, event_type: str, tenant_id, call_id, correlation_id: str, payload: dict) -> DomainEvent:
+    def new_event(
+        self, event_type: str, tenant_id, call_id, correlation_id: str, payload: dict
+    ) -> DomainEvent:
         return DomainEvent(
             event_type=event_type,
             source_service=self.settings.service_name,

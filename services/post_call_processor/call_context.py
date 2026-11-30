@@ -33,21 +33,23 @@ class FinishedCall:
     """One finished call with everything the post-call steps need."""
 
     call_id: str
-    outcome: str                      # completed | failed | transferred (from call.finalized)
+    outcome: str  # completed | failed | transferred (from call.finalized)
     ended_reason: str | None
     duration_seconds: int | None
     provider_summary: str | None
     transcript: str | None
     recording_url: str | None
-    agent_config_id: Any              # UUID or None
-    customer_id: Any                  # UUID or None
+    agent_config_id: Any  # UUID or None
+    customer_id: Any  # UUID or None
     customer_name: str | None
     customer_email: str | None
     customer_phone: str | None
-    customer_opted_out: bool          # do-not-call or consent revoked
+    customer_opted_out: bool  # do-not-call or consent revoked
     dialed_by_post_call_callback: bool
-    direction: str | None = None              # inbound | outbound
-    call_job_redial_number: int | None = None  # None = not dialed by a call job; 0 = original job, 1 = first redial ...
+    direction: str | None = None  # inbound | outbound
+    call_job_redial_number: int | None = (
+        None  # None = not dialed by a call job; 0 = original job, 1 = first redial ...
+    )
 
 
 def build_finished_call(call_row: Mapping[str, Any], finalized_payload: Mapping[str, Any]) -> FinishedCall:
@@ -93,11 +95,13 @@ def messages_for_archive(message_rows: list[Mapping[str, Any]]) -> list[dict]:
     messages = []
     for row in message_rows:
         spoken_at = row["spoken_at"]
-        messages.append({
-            "role": row["role"],
-            "content": row["content"],
-            "spoken_at": spoken_at.isoformat() if spoken_at else None,
-        })
+        messages.append(
+            {
+                "role": row["role"],
+                "content": row["content"],
+                "spoken_at": spoken_at.isoformat() if spoken_at else None,
+            }
+        )
     return messages
 
 

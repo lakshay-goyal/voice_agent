@@ -19,13 +19,13 @@ from dataclasses import dataclass, field
 class OutboundCallRequest:
     """Everything a provider needs to place one outbound call."""
 
-    call_id: str                     # OUR calls.id - sent as metadata so webhooks can find the call
-    dial_idempotency_key: str        # "<call job id>:<attempt>" - same key = same dial
+    call_id: str  # OUR calls.id - sent as metadata so webhooks can find the call
+    dial_idempotency_key: str  # "<call job id>:<attempt>" - same key = same dial
     customer_phone: str
     customer_name: str
-    assistant: dict                  # built by shared.voice.assistant_builder.build_assistant
-    phone_number_id: str | None      # the TENANT's outbound line at the provider (caller id)
-    extra_metadata: dict = field(default_factory=dict)   # e.g. {"order_id": "ORD-1234"}
+    assistant: dict  # built by shared.voice.assistant_builder.build_assistant
+    phone_number_id: str | None  # the TENANT's outbound line at the provider (caller id)
+    extra_metadata: dict = field(default_factory=dict)  # e.g. {"order_id": "ORD-1234"}
 
     def metadata(self) -> dict:
         """The metadata the provider stores with the call and sends back in every webhook."""
@@ -44,6 +44,8 @@ class ProviderCall:
 
 
 class VoiceProvider(ABC):
+    """Define how dialing and duplicate-call lookup work across voice providers."""
+
     name: str = "unknown"
 
     @abstractmethod

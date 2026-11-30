@@ -27,9 +27,11 @@ def test_calls_with_a_saved_report_are_not_failed():
     connection = RecordingConnection()
     repository = DispatchRepository(database=None)
 
-    asyncio.run(repository.fail_calls_missing_webhooks(
-        connection, waiting_minutes=10, in_progress_minutes=60, reason="missed_webhook_timeout", limit=10
-    ))
+    asyncio.run(
+        repository.fail_calls_missing_webhooks(
+            connection, waiting_minutes=10, in_progress_minutes=60, reason="missed_webhook_timeout", limit=10
+        )
+    )
 
     normalized_sql = " ".join(connection.sql.split())
     assert "NOT EXISTS ( SELECT 1 FROM call_reports" in normalized_sql
@@ -44,9 +46,11 @@ def test_calls_whose_status_events_were_sent_are_not_failed_too_early():
     connection = RecordingConnection()
     repository = DispatchRepository(database=None)
 
-    asyncio.run(repository.fail_calls_missing_webhooks(
-        connection, waiting_minutes=10, in_progress_minutes=60, reason="missed_webhook_timeout", limit=10
-    ))
+    asyncio.run(
+        repository.fail_calls_missing_webhooks(
+            connection, waiting_minutes=10, in_progress_minutes=60, reason="missed_webhook_timeout", limit=10
+        )
+    )
 
     normalized_sql = " ".join(connection.sql.split())
     assert "'call-event:' || calls.id::text || ':call.started'" in normalized_sql

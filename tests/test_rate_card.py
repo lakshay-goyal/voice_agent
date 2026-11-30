@@ -8,7 +8,9 @@ import pytest
 from services.usage_metering.pricing import RateCard
 from services.usage_metering.rate_card import StoredRateCard, select_effective_rate_card
 
-FALLBACK = RateCard(price_per_voice_minute=Decimal("0.10"), price_per_tool_call=Decimal("0.01"), currency="USD")
+FALLBACK = RateCard(
+    price_per_voice_minute=Decimal("0.10"), price_per_tool_call=Decimal("0.01"), currency="USD"
+)
 
 
 def make_stored(card_id: str, per_minute: str, per_tool: str, effective_from: datetime) -> StoredRateCard:

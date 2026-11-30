@@ -52,7 +52,7 @@ class TwilioSmsSender(SmsSender):
         self.auth_token = auth_token
         self.from_number = from_number
         self.timeout_seconds = timeout_seconds
-        self.transport = transport   # tests pass an httpx.MockTransport here
+        self.transport = transport  # tests pass an httpx.MockTransport here
 
     def messages_url(self) -> str:
         return f"{self.api_base}/2010-04-01/Accounts/{self.account_sid}/Messages.json"
@@ -63,14 +63,18 @@ class TwilioSmsSender(SmsSender):
         with tracer.start_as_current_span("twilio.send_sms") as span:
             span.set_attribute("sms.length", len(body))
             try:
-                async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
+                async with httpx.AsyncClient(
+                    timeout=self.timeout_seconds, transport=self.transport
+                ) as client:
                     response = await client.post(
                         self.messages_url(),
                         data=form_fields,
                         auth=(self.account_sid, self.auth_token),
                     )
             except httpx.HTTPError as error:
-                raise SmsProviderUnavailableError(f"SMS provider unreachable: {type(error).__name__}") from error
+                raise SmsProviderUnavailableError(
+                    f"SMS provider unreachable: {type(error).__name__}"
+                ) from error
 
             span.set_attribute("http.status_code", response.status_code)
             if response.status_code == 429 or response.status_code >= 500:

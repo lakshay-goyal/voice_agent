@@ -27,6 +27,8 @@ class CallOutcomeRecord:
 
 
 class CrmUpdater(ABC):
+    """Define how providers save a finalized call's outcome on a customer record."""
+
     @abstractmethod
     async def record_call_outcome(self, tenant_id: str, store_id: str, record: CallOutcomeRecord) -> bool:
         """

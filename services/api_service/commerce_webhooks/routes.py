@@ -41,7 +41,9 @@ async def receive_commerce_webhook(
         webhook = CommerceWebhook.model_validate(raw_payload)
     except (json.JSONDecodeError, UnicodeDecodeError, ValidationError):
         COMMERCE_WEBHOOKS_RECEIVED.labels("unknown", "invalid").inc()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Body is not a valid commerce webhook")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Body is not a valid commerce webhook"
+        )
 
     service = CommerceWebhookService(database, settings)
     try:

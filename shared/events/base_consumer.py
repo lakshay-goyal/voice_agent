@@ -64,8 +64,10 @@ def known_tenant_uuid(event: DomainEvent | None) -> UUID | None:
 
 
 class BaseEventConsumer(ABC):
+    """Handle event delivery, transactions, retries, and dead letters for workers."""
+
     consumer_name: str = "base-consumer"
-    interested_event_types: set[str] = set()   # empty = every event
+    interested_event_types: set[str] = set()  # empty = every event
     # How often we look at the pending list for messages to retry / dead-letter.
     reclaim_interval_seconds: float = 2.0
     # How long one read waits for new messages (also how quickly the reclaim step can run).
@@ -117,7 +119,9 @@ class BaseEventConsumer(ABC):
             except asyncio.CancelledError:
                 break
             except Exception:
-                logger.exception("consumer loop error, retrying in 2s", extra={"consumer": self.consumer_name})
+                logger.exception(
+                    "consumer loop error, retrying in 2s", extra={"consumer": self.consumer_name}
+                )
                 await asyncio.sleep(2)
 
         logger.info("consumer stopped", extra={"consumer": self.consumer_name})
@@ -158,8 +162,11 @@ class BaseEventConsumer(ABC):
             return
         logger.info(
             "retrying pending event",
-            extra={"consumer": self.consumer_name, "message_id": message.message_id,
-                   "delivery_count": pending.delivery_count + 1},
+            extra={
+                "consumer": self.consumer_name,
+                "message_id": message.message_id,
+                "delivery_count": pending.delivery_count + 1,
+            },
         )
         await self._process_message(message)
 
@@ -177,8 +184,10 @@ class BaseEventConsumer(ABC):
         except Exception:
             # Neither handled nor safely parked. Do NOT ack (the event would be lost):
             # it stays pending and the next reclaim step tries to dead-letter it again.
-            logger.exception("could not save dead letter, leaving message pending",
-                             extra={"consumer": self.consumer_name, "message_id": message.message_id})
+            logger.exception(
+                "could not save dead letter, leaving message pending",
+                extra={"consumer": self.consumer_name, "message_id": message.message_id},
+            )
             EVENTS_CONSUMED.labels(self.consumer_name, event_type, "left_pending").inc()
             return
         EVENTS_CONSUMED.labels(self.consumer_name, event_type, "dead_letter").inc()
@@ -211,8 +220,12 @@ class BaseEventConsumer(ABC):
             self._remember_error(message.message_id, error)
             logger.exception(
                 "event handling failed, leaving it pending for a later retry",
-                extra={"consumer": self.consumer_name, "event_id": event.event_id,
-                       "event_type": event.event_type, "message_id": message.message_id},
+                extra={
+                    "consumer": self.consumer_name,
+                    "event_id": event.event_id,
+                    "event_type": event.event_type,
+                    "message_id": message.message_id,
+                },
             )
             EVENTS_CONSUMED.labels(self.consumer_name, event.event_type, "retry").inc()
             return
@@ -263,13 +276,17 @@ class BaseEventConsumer(ABC):
                 span.set_status(Status(StatusCode.ERROR, str(error)))
                 raise
 
-            EVENT_PROCESSING_SECONDS.labels(self.consumer_name, event.event_type).observe(time.perf_counter() - started)
+            EVENT_PROCESSING_SECONDS.labels(self.consumer_name, event.event_type).observe(
+                time.perf_counter() - started
+            )
             age = (datetime.now(timezone.utc) - event.occurred_at).total_seconds()
             EVENT_END_TO_END_SECONDS.labels(self.consumer_name, event.event_type).observe(max(age, 0))
             return "success"
 
     async def _dead_letter(self, event: DomainEvent | None, raw_data: str, error_message: str) -> None:
-        logger.error("sending event to dead letter", extra={"consumer": self.consumer_name, "error": error_message})
+        logger.error(
+            "sending event to dead letter", extra={"consumer": self.consumer_name, "error": error_message}
+        )
         try:
             await self.database.execute(
                 """

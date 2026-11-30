@@ -17,6 +17,8 @@ from services.notification_service.channel_router import CHANNEL_EMAIL
 
 @dataclass(frozen=True)
 class NotificationRequest:
+    """Carry a channel, recipient, and message independently of the source event."""
+
     channel: str
     recipient: str
     subject: str

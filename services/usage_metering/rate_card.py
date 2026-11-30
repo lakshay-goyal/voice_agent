@@ -44,7 +44,7 @@ def select_effective_rate_card(
     best_match: StoredRateCard | None = None
     for stored in stored_rate_cards:
         if stored.effective_from > usage_time:
-            continue   # not valid yet
+            continue  # not valid yet
         if best_match is None or stored.effective_from > best_match.effective_from:
             best_match = stored
 

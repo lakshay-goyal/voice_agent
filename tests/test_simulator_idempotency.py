@@ -29,8 +29,11 @@ def client_and_started(monkeypatch):
 
 def test_same_dial_key_returns_the_same_call(client_and_started):
     client, started_calls = client_and_started
-    body = {"customer_phone": "+15551234567", "metadata": {"call_id": "c-1", "dial_idempotency_key": "dial-1"},
-            "phone_number_id": "sim-phone-acme"}
+    body = {
+        "customer_phone": "+15551234567",
+        "metadata": {"call_id": "c-1", "dial_idempotency_key": "dial-1"},
+        "phone_number_id": "sim-phone-acme",
+    }
 
     first = client.post("/calls", json=body).json()
     second = client.post("/calls", json=body).json()
@@ -38,20 +41,29 @@ def test_same_dial_key_returns_the_same_call(client_and_started):
     assert first["id"] == second["id"]
     assert len(started_calls) == 1  # no second phone call
     assert started_calls[0].to_vapi_call()["phoneNumberId"] == "sim-phone-acme"
-    assert started_calls[0].to_vapi_call()["phoneNumber"] == {"id": "sim-phone-acme", "number": "+15550000001"}
+    assert started_calls[0].to_vapi_call()["phoneNumber"] == {
+        "id": "sim-phone-acme",
+        "number": "+15550000001",
+    }
 
 
 def test_different_dial_keys_make_different_calls(client_and_started):
     client, started_calls = client_and_started
-    first = client.post("/calls", json={"customer_phone": "+1555", "metadata": {"dial_idempotency_key": "a"}}).json()
-    second = client.post("/calls", json={"customer_phone": "+1555", "metadata": {"dial_idempotency_key": "b"}}).json()
+    first = client.post(
+        "/calls", json={"customer_phone": "+1555", "metadata": {"dial_idempotency_key": "a"}}
+    ).json()
+    second = client.post(
+        "/calls", json={"customer_phone": "+1555", "metadata": {"dial_idempotency_key": "b"}}
+    ).json()
     assert first["id"] != second["id"]
     assert len(started_calls) == 2
 
 
 def test_lookup_by_dial_key(client_and_started):
     client, _ = client_and_started
-    created = client.post("/calls", json={"customer_phone": "+1555", "metadata": {"dial_idempotency_key": "k"}}).json()
+    created = client.post(
+        "/calls", json={"customer_phone": "+1555", "metadata": {"dial_idempotency_key": "k"}}
+    ).json()
 
     found = client.get("/calls", params={"dial_idempotency_key": "k"}).json()
     assert found["calls"][0]["id"] == created["id"]
@@ -61,7 +73,9 @@ def test_lookup_by_dial_key(client_and_started):
 
 def test_inbound_sends_the_dialled_tenant_line(client_and_started):
     client, started_calls = client_and_started
-    client.post("/simulate/inbound", json={"customer_phone": "+15551112222", "to_phone_number": "+15550000002"})
+    client.post(
+        "/simulate/inbound", json={"customer_phone": "+15551112222", "to_phone_number": "+15550000002"}
+    )
     vapi_call = started_calls[0].to_vapi_call()
     assert vapi_call["phoneNumber"] == {"id": "sim-phone-globex", "number": "+15550000002"}
     assert vapi_call["phoneNumberId"] == "sim-phone-globex"

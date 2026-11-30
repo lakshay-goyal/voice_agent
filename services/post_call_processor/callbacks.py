@@ -43,8 +43,10 @@ SKIPPED_FOLLOW_UP_LIMIT = "skipped_follow_up_limit"
 
 @dataclass(frozen=True)
 class CallbackDecision:
+    """Explain whether an unresolved call should receive an automatic callback."""
+
     should_schedule: bool
-    reason: str     # one of the texts above
+    reason: str  # one of the texts above
 
 
 def decide_callback(
@@ -54,7 +56,7 @@ def decide_callback(
     if not needs_callback:
         return CallbackDecision(False, SKIPPED_NOT_NEEDED)
     if finished_call.outcome != OUTCOME_COMPLETED:
-        return CallbackDecision(False, SKIPPED_NOT_COMPLETED)   # failed calls belong to the redial workflow
+        return CallbackDecision(False, SKIPPED_NOT_COMPLETED)  # failed calls belong to the redial workflow
     if finished_call.customer_id is None:
         return CallbackDecision(False, SKIPPED_NO_CUSTOMER)
     if not finished_call.customer_phone:

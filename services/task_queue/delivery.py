@@ -37,10 +37,10 @@ from services.task_queue.metrics import (
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
-TASKS_PER_ROUND = 20                    # how many due tasks we take in one go
-MAX_DELIVERIES_AT_ONCE = 5              # don't flood the dispatcher
-HTTP_TIMEOUT_SECONDS = 30               # a dial includes a provider call (up to ~10s)
-ABANDONED_AFTER_SECONDS = 120           # in-flight longer than this -> the worker that took it died
+TASKS_PER_ROUND = 20  # how many due tasks we take in one go
+MAX_DELIVERIES_AT_ONCE = 5  # don't flood the dispatcher
+HTTP_TIMEOUT_SECONDS = 30  # a dial includes a provider call (up to ~10s)
+ABANDONED_AFTER_SECONDS = 120  # in-flight longer than this -> the worker that took it died
 FIRST_RETRY_DELAY_SECONDS = 5
 MAX_RETRY_DELAY_SECONDS = 300
 
@@ -76,6 +76,8 @@ def retry_delay_seconds(failed_attempts: int) -> float:
 
 
 class TaskDeliverer:
+    """Send due tasks over HTTP and handle retries or exhausted delivery attempts."""
+
     def __init__(self, settings: Settings, task_queue: TaskQueue):
         self.settings = settings
         self.task_queue = task_queue

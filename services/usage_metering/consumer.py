@@ -36,7 +36,12 @@ from shared.telemetry.tracing import get_tracer
 
 from services.usage_metering import repository
 from services.usage_metering.metrics import USAGE_METERING_RATED_AMOUNT, USAGE_METERING_RECORDS
-from services.usage_metering.pricing import USAGE_TYPE_TOOL_CALL, USAGE_TYPE_VOICE_SECONDS, RateCard, UsageCharge
+from services.usage_metering.pricing import (
+    USAGE_TYPE_TOOL_CALL,
+    USAGE_TYPE_VOICE_SECONDS,
+    RateCard,
+    UsageCharge,
+)
 from services.usage_metering.rate_card import select_effective_rate_card
 
 logger = get_logger(__name__)
@@ -91,7 +96,9 @@ class UsageMeteringConsumer(BaseEventConsumer):
 
         rate_card = await self._rate_card_for(event, connection)
         charge = rate_card.price_tool_call()
-        await self._record_usage(event, connection, charge, source_key=tool_source_key(event.tool_invocation_id))
+        await self._record_usage(
+            event, connection, charge, source_key=tool_source_key(event.tool_invocation_id)
+        )
 
     async def handle_tool_failed(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """Failed tools are not billed (see module docstring); we only count them."""
@@ -120,7 +127,9 @@ class UsageMeteringConsumer(BaseEventConsumer):
             if usage_record_id is None:
                 span.set_attribute("usage.duplicate", True)
                 USAGE_METERING_RECORDS.labels(charge.usage_type, "duplicate").inc()
-                logger.info("usage already recorded", extra={"source_key": source_key, "tenant_id": event.tenant_id})
+                logger.info(
+                    "usage already recorded", extra={"source_key": source_key, "tenant_id": event.tenant_id}
+                )
                 return
 
             # Money and quantities are sent as decimal STRINGS: JSON has no
@@ -146,6 +155,11 @@ class UsageMeteringConsumer(BaseEventConsumer):
         USAGE_METERING_RATED_AMOUNT.labels(charge.usage_type, charge.currency).inc(float(charge.total_cost))
         logger.info(
             "usage recorded",
-            extra={"source_key": source_key, "usage_type": charge.usage_type, "tenant_id": event.tenant_id,
-                   "total_cost": str(charge.total_cost), "rate_card_id": charge.rate_card_id},
+            extra={
+                "source_key": source_key,
+                "usage_type": charge.usage_type,
+                "tenant_id": event.tenant_id,
+                "total_cost": str(charge.total_cost),
+                "rate_card_id": charge.rate_card_id,
+            },
         )

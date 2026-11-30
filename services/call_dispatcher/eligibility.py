@@ -40,22 +40,24 @@ CONCURRENCY_RETRY_SECONDS = 60
 class DialFacts:
     """Everything the rules need to know about one job (loaded by the repository)."""
 
-    tenant_status: str                 # 'active' | 'suspended'
-    tenant_timezone: str               # e.g. 'Europe/Berlin'
-    calling_hours_start: int           # local hour 0-23, calls may start at this hour
-    calling_hours_end: int             # local hour 1-24, calls must stop before this hour
+    tenant_status: str  # 'active' | 'suspended'
+    tenant_timezone: str  # e.g. 'Europe/Berlin'
+    calling_hours_start: int  # local hour 0-23, calls may start at this hour
+    calling_hours_end: int  # local hour 1-24, calls must stop before this hour
     daily_call_quota: int
     max_concurrent_calls: int
     customer_do_not_call: bool
-    customer_consent_status: str       # 'granted' | 'revoked' | 'unknown'
-    customer_timezone: str | None      # None -> use the tenant's timezone
-    dials_today: int                   # dial attempts of this tenant today (tenant's day)
-    live_outbound_calls: int           # tenant calls in queued / ringing / in_progress
+    customer_consent_status: str  # 'granted' | 'revoked' | 'unknown'
+    customer_timezone: str | None  # None -> use the tenant's timezone
+    dials_today: int  # dial attempts of this tenant today (tenant's day)
+    live_outbound_calls: int  # tenant calls in queued / ringing / in_progress
 
 
 @dataclass
 class EligibilityDecision:
-    outcome: str                           # ALLOWED | BLOCKED | DEFERRED
+    """Explain whether a customer may be dialed now and when a retry is allowed."""
+
+    outcome: str  # ALLOWED | BLOCKED | DEFERRED
     reason: str | None = None
     next_attempt_at: datetime | None = None  # only for DEFERRED (UTC)
 
@@ -97,7 +99,9 @@ def tenant_day_bounds(now: datetime, tenant_timezone: str) -> tuple[datetime, da
     """Start and end (UTC) of "today" in the tenant's timezone - the window for the daily quota."""
     local_now = now.astimezone(load_timezone(tenant_timezone))
     local_midnight = datetime.combine(local_now.date(), time(0, 0), tzinfo=local_now.tzinfo)
-    next_local_midnight = datetime.combine(local_now.date() + timedelta(days=1), time(0, 0), tzinfo=local_now.tzinfo)
+    next_local_midnight = datetime.combine(
+        local_now.date() + timedelta(days=1), time(0, 0), tzinfo=local_now.tzinfo
+    )
     return local_midnight.astimezone(timezone.utc), next_local_midnight.astimezone(timezone.utc)
 
 
@@ -116,7 +120,9 @@ def check_eligibility(facts: DialFacts, now: datetime) -> EligibilityDecision:
     customer_local_time = now.astimezone(customer_zone)
     if not is_inside_calling_hours(customer_local_time, facts.calling_hours_start, facts.calling_hours_end):
         window_start = next_calling_window_start(customer_local_time, facts.calling_hours_start)
-        return EligibilityDecision(DEFERRED, REASON_OUTSIDE_CALLING_HOURS, window_start.astimezone(timezone.utc))
+        return EligibilityDecision(
+            DEFERRED, REASON_OUTSIDE_CALLING_HOURS, window_start.astimezone(timezone.utc)
+        )
 
     # 5: the daily quota is counted per TENANT day
     if facts.dials_today >= facts.daily_call_quota:
@@ -126,7 +132,9 @@ def check_eligibility(facts: DialFacts, now: datetime) -> EligibilityDecision:
     # 6: too many live calls right now -> try again in a minute
     if facts.live_outbound_calls >= facts.max_concurrent_calls:
         return EligibilityDecision(
-            DEFERRED, REASON_CONCURRENCY_LIMIT, now.astimezone(timezone.utc) + timedelta(seconds=CONCURRENCY_RETRY_SECONDS)
+            DEFERRED,
+            REASON_CONCURRENCY_LIMIT,
+            now.astimezone(timezone.utc) + timedelta(seconds=CONCURRENCY_RETRY_SECONDS),
         )
 
     return EligibilityDecision(ALLOWED)

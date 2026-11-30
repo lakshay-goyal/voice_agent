@@ -96,7 +96,9 @@ class CommerceWebhookService:
                     outcome = CommerceWebhookOutcome(status="ignored", tenant_id=tenant_id)
                 else:
                     event = await self._save_business_event(connection, tenant_id, envelope)
-                    outcome = CommerceWebhookOutcome(status="new", tenant_id=tenant_id, event_id=event.event_id)
+                    outcome = CommerceWebhookOutcome(
+                        status="new", tenant_id=tenant_id, event_id=event.event_id
+                    )
 
         # Count + log only after the commit succeeded.
         COMMERCE_WEBHOOKS_RECEIVED.labels(metric_label, outcome.status).inc()
@@ -115,7 +117,9 @@ class CommerceWebhookService:
     async def _save_business_event(
         self, connection: asyncpg.Connection, tenant_id: UUID, envelope: BusinessEnvelope
     ) -> DomainEvent:
-        customer_id = await repository.find_customer_id_by_phone(connection, tenant_id, envelope.customer_phone)
+        customer_id = await repository.find_customer_id_by_phone(
+            connection, tenant_id, envelope.customer_phone
+        )
         # A new correlation id (the DomainEvent default): this webhook starts a new "story"
         # (e.g. delayed order -> call job -> call), and every follow-up event will carry it.
         event = DomainEvent(

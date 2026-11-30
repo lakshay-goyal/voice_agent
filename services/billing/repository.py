@@ -25,7 +25,8 @@ QueryRunner = Database | asyncpg.Connection
 async def line_item_exists(connection: asyncpg.Connection, tenant_id: str, source_key: str) -> bool:
     found = await connection.fetchval(
         "SELECT 1 FROM billing_line_items WHERE tenant_id = $1 AND source_key = $2",
-        tenant_id, source_key,
+        tenant_id,
+        source_key,
     )
     return found is not None
 
@@ -58,7 +59,11 @@ async def add_amount_to_open_invoice(
                       updated_at = now()
         RETURNING id, currency, subtotal, period_start, period_end
         """,
-        tenant_id, period_start, period_end, currency, amount,
+        tenant_id,
+        period_start,
+        period_end,
+        currency,
+        amount,
     )
 
 
@@ -89,15 +94,29 @@ async def insert_line_item(
         ON CONFLICT (tenant_id, source_key) DO NOTHING
         RETURNING id
         """,
-        tenant_id, invoice_id, usage_record_id, source_key, usage_type, quantity, unit,
-        unit_cost, amount, currency, rate_card_id, call_id, usage_event_id, occurred_at,
+        tenant_id,
+        invoice_id,
+        usage_record_id,
+        source_key,
+        usage_type,
+        quantity,
+        unit,
+        unit_cost,
+        amount,
+        currency,
+        rate_card_id,
+        call_id,
+        usage_event_id,
+        occurred_at,
     )
 
 
 # ---------------------------------------------------------------------
 # Closing invoices
 # ---------------------------------------------------------------------
-async def list_invoices_ready_to_close(database: Database, period_ended_before: datetime | None) -> list[asyncpg.Record]:
+async def list_invoices_ready_to_close(
+    database: Database, period_ended_before: datetime | None
+) -> list[asyncpg.Record]:
     """
     Open invoices that have lines. `period_ended_before=None` means "all open
     invoices" (forced close of the current period, used by the demo).
@@ -124,14 +143,16 @@ async def lock_open_invoice(connection: asyncpg.Connection, tenant_id, invoice_i
         WHERE tenant_id = $1 AND id = $2 AND status = 'open'
         FOR UPDATE
         """,
-        tenant_id, invoice_id,
+        tenant_id,
+        invoice_id,
     )
 
 
 async def list_line_amounts(connection: asyncpg.Connection, tenant_id, invoice_id) -> list[Decimal]:
     rows = await connection.fetch(
         "SELECT amount FROM billing_line_items WHERE tenant_id = $1 AND invoice_id = $2",
-        tenant_id, invoice_id,
+        tenant_id,
+        invoice_id,
     )
     return [row["amount"] for row in rows]
 
@@ -147,14 +168,21 @@ async def finalize_invoice(
             finalized_at = now(), updated_at = now()
         WHERE tenant_id = $1 AND id = $2
         """,
-        tenant_id, invoice_id, new_status, totals.subtotal, totals.total_amount, totals.line_count,
+        tenant_id,
+        invoice_id,
+        new_status,
+        totals.subtotal,
+        totals.total_amount,
+        totals.line_count,
     )
 
 
 async def set_invoice_status(connection: asyncpg.Connection, tenant_id, invoice_id, new_status: str) -> None:
     await connection.execute(
         "UPDATE invoices SET status = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2",
-        tenant_id, invoice_id, new_status,
+        tenant_id,
+        invoice_id,
+        new_status,
     )
 
 
@@ -162,7 +190,12 @@ async def set_invoice_status(connection: asyncpg.Connection, tenant_id, invoice_
 # Payments
 # ---------------------------------------------------------------------
 async def insert_payment(
-    connection: asyncpg.Connection, tenant_id, invoice_id, amount: Decimal, currency: str, idempotency_key: str
+    connection: asyncpg.Connection,
+    tenant_id,
+    invoice_id,
+    amount: Decimal,
+    currency: str,
+    idempotency_key: str,
 ):
     """Returns the new payment id, or None if a payment with this idempotency key already exists."""
     return await connection.fetchval(
@@ -172,7 +205,11 @@ async def insert_payment(
         ON CONFLICT (idempotency_key) DO NOTHING
         RETURNING id
         """,
-        tenant_id, invoice_id, amount, currency, idempotency_key,
+        tenant_id,
+        invoice_id,
+        amount,
+        currency,
+        idempotency_key,
     )
 
 
@@ -193,21 +230,28 @@ async def record_payment_attempt(database: QueryRunner, tenant_id, payment_id) -
     """Count the attempt; updated_at also spaces out reconcile retries."""
     await database.execute(
         "UPDATE payments SET attempt_count = attempt_count + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2",
-        tenant_id, payment_id,
+        tenant_id,
+        payment_id,
     )
 
 
-async def set_provider_payment_id(database: QueryRunner, tenant_id, payment_id, provider_payment_id: str | None) -> None:
+async def set_provider_payment_id(
+    database: QueryRunner, tenant_id, payment_id, provider_payment_id: str | None
+) -> None:
     await database.execute(
         """
         UPDATE payments SET provider_payment_id = COALESCE($3, provider_payment_id), updated_at = now()
         WHERE tenant_id = $1 AND id = $2
         """,
-        tenant_id, payment_id, provider_payment_id,
+        tenant_id,
+        payment_id,
+        provider_payment_id,
     )
 
 
-async def list_stale_pending_payments(database: Database, older_than_seconds: int, limit: int) -> list[asyncpg.Record]:
+async def list_stale_pending_payments(
+    database: Database, older_than_seconds: int, limit: int
+) -> list[asyncpg.Record]:
     """Pending payments nobody touched for a while (we never learned the provider's answer)."""
     return await database.fetch(
         """
@@ -218,7 +262,8 @@ async def list_stale_pending_payments(database: Database, older_than_seconds: in
         ORDER BY created_at
         LIMIT $2
         """,
-        older_than_seconds, limit,
+        older_than_seconds,
+        limit,
     )
 
 
@@ -230,14 +275,16 @@ async def lock_payment(connection: asyncpg.Connection, tenant_id, payment_id) ->
         WHERE tenant_id = $1 AND id = $2
         FOR UPDATE
         """,
-        tenant_id, payment_id,
+        tenant_id,
+        payment_id,
     )
 
 
 async def find_payment_id_by_provider_id(connection: asyncpg.Connection, tenant_id, provider_payment_id: str):
     return await connection.fetchval(
         "SELECT id FROM payments WHERE tenant_id = $1 AND provider_payment_id = $2",
-        tenant_id, provider_payment_id,
+        tenant_id,
+        provider_payment_id,
     )
 
 
@@ -255,5 +302,9 @@ async def update_payment_result(
         SET status = $3, provider_payment_id = COALESCE($4, provider_payment_id), error = $5, updated_at = now()
         WHERE tenant_id = $1 AND id = $2
         """,
-        tenant_id, payment_id, new_status, provider_payment_id, error,
+        tenant_id,
+        payment_id,
+        new_status,
+        provider_payment_id,
+        error,
     )

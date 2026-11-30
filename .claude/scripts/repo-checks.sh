@@ -35,7 +35,9 @@ check "no-fstring-sql"       "$PY" 'f["'"'"'][[:space:]]*(SELECT|INSERT|UPDATE|D
 check "no-bare-except"       "$PY" '^[[:space:]]*except[[:space:]]*:'
 check "no-broad-except"      "$PY" 'except[[:space:]]+Exception[[:space:]]*:' '^shared/(worker_runner|events/base_consumer)[.]py$'
 check "no-direct-redis-publish" "$PY" '[.]xadd[(]' '^(shared/events|services/outbox_relay)/'
-check "no-float-money"       "$PY" 'float[(][^)]*(amount|price|cost|total)' '' '[.](inc|observe|set)[(]'
+# The legacy usage-summary API returns numbers; its final presentation mapper
+# keeps that response contract. Business pricing and new APIs still use Decimal.
+check "no-float-money"       "$PY" 'float[(][^)]*(amount|price|cost|total)' '^services/api_service/admin/usage_summary[.]py$' '[.](inc|observe|set)[(]'
 check "no-if-elif-event-dispatch" "$PY" 'elif[[:space:]]+event[.]event_type[[:space:]]*=='
 check "no-skipped-tests"     '^tests/.*[.]py$' '@pytest[.]mark[.]skip[(]|pytest[.]skip[(]"todo'
 # Applied migrations are never edited: only new files may appear under db/migrations.

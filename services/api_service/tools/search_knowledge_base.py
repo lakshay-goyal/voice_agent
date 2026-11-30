@@ -27,6 +27,8 @@ tracer = get_tracer(__name__)
 
 
 class SearchKnowledgeBaseTool(Tool):
+    """Find relevant tenant help articles for the agent's answer."""
+
     name = "search_knowledge_base"
 
     def __init__(self) -> None:
@@ -57,24 +59,35 @@ class SearchKnowledgeBaseTool(Tool):
         embedding_provider = self._get_embedding_provider(context)
         vectors = await embedding_provider.embed([query])
         rows = await knowledge_repository.search_chunks_by_embedding(
-            context.database, context.tenant_id, to_pgvector_literal(vectors[0]), MAX_RESULTS,
+            context.database,
+            context.tenant_id,
+            to_pgvector_literal(vectors[0]),
+            MAX_RESULTS,
             embedding_model=embedding_provider.model_name,
         )
-        useful_rows = [row for row in rows if row["distance"] is not None and row["distance"] < MAX_USEFUL_DISTANCE]
+        useful_rows = [
+            row for row in rows if row["distance"] is not None and row["distance"] < MAX_USEFUL_DISTANCE
+        ]
         if useful_rows:
             articles = []
             for row in useful_rows:
-                articles.append({
-                    "title": row["title"],
-                    "content": row["content"][:MAX_CONTENT_LENGTH],
-                    "score": round(1.0 - float(row["distance"]), 3),
-                })
+                articles.append(
+                    {
+                        "title": row["title"],
+                        "content": row["content"][:MAX_CONTENT_LENGTH],
+                        "score": round(1.0 - float(row["distance"]), 3),
+                    }
+                )
             return "vector", articles
 
-        rows = await knowledge_repository.full_text_search(context.database, context.tenant_id, query, MAX_RESULTS)
+        rows = await knowledge_repository.full_text_search(
+            context.database, context.tenant_id, query, MAX_RESULTS
+        )
         method = "full_text"
         if not rows:
-            rows = await knowledge_repository.simple_text_search(context.database, context.tenant_id, query, MAX_RESULTS)
+            rows = await knowledge_repository.simple_text_search(
+                context.database, context.tenant_id, query, MAX_RESULTS
+            )
             method = "simple_text"
         if not rows:
             return "none", []

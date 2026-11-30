@@ -39,11 +39,11 @@ def is_temporary_error(error: Exception) -> bool:
     Note: smtplib errors are subclasses of OSError, so they are checked first.
     """
     if isinstance(error, smtplib.SMTPResponseException):
-        return 400 <= error.smtp_code < 500          # 4xx = "try again later"
+        return 400 <= error.smtp_code < 500  # 4xx = "try again later"
     if isinstance(error, smtplib.SMTPServerDisconnected):
         return True
     if isinstance(error, smtplib.SMTPException):
-        return False                                 # e.g. recipients refused
+        return False  # e.g. recipients refused
     if isinstance(error, (TimeoutError, ConnectionError)):
         return True
     return False
@@ -70,6 +70,6 @@ async def deliver_with_retries(
             last_error = error
             if not is_temporary_error(error) or attempt == max_attempts:
                 return DeliveryResult(attempts=attempt, error=error)
-            await asyncio.sleep(first_backoff_seconds * 2 ** (attempt - 1))   # 0.5s, 1s, ...
+            await asyncio.sleep(first_backoff_seconds * 2 ** (attempt - 1))  # 0.5s, 1s, ...
 
     return DeliveryResult(attempts=max_attempts, error=last_error)

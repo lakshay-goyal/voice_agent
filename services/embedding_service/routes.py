@@ -25,7 +25,12 @@ from services.embedding_service.metrics import (
     EMBEDDING_SERVICE_TEXTS_TOTAL,
 )
 from services.embedding_service.model import EmbeddingModel
-from services.embedding_service.schemas import EmbeddingItem, EmbeddingRequest, EmbeddingResponse, EmbeddingUsage
+from services.embedding_service.schemas import (
+    EmbeddingItem,
+    EmbeddingRequest,
+    EmbeddingResponse,
+    EmbeddingUsage,
+)
 from shared.config import Settings
 from shared.telemetry import get_logger, get_tracer
 
@@ -117,7 +122,9 @@ async def create_embeddings(body: EmbeddingRequest, request: Request) -> Embeddi
     model = get_model_from_app(request)
     if model is None:
         EMBEDDING_SERVICE_REQUESTS_TOTAL.labels(outcome="error").inc()
-        raise EmbeddingApiError(503, "The embedding model is still loading", "server_error", "model_not_ready")
+        raise EmbeddingApiError(
+            503, "The embedding model is still loading", "server_error", "model_not_ready"
+        )
     check_request_matches_model(body, model)
 
     texts = body.texts()
@@ -154,12 +161,16 @@ def check_request_matches_model(body: EmbeddingRequest, model: EmbeddingModel) -
     if body.model != model.name:
         EMBEDDING_SERVICE_REQUESTS_TOTAL.labels(outcome="invalid").inc()
         raise EmbeddingApiError(
-            404, f"The model '{body.model}' does not exist here (served: '{model.name}')",
-            "invalid_request_error", "model_not_found",
+            404,
+            f"The model '{body.model}' does not exist here (served: '{model.name}')",
+            "invalid_request_error",
+            "model_not_found",
         )
     if body.dimensions is not None and body.dimensions != model.dimensions:
         EMBEDDING_SERVICE_REQUESTS_TOTAL.labels(outcome="invalid").inc()
         raise EmbeddingApiError(
-            400, f"This model only returns {model.dimensions} dimensions",
-            "invalid_request_error", "unsupported_dimensions",
+            400,
+            f"This model only returns {model.dimensions} dimensions",
+            "invalid_request_error",
+            "unsupported_dimensions",
         )
