@@ -125,6 +125,10 @@ TDD order: pure normalizer first, then repository/service, then the webhook entr
 - **TP19** (R5, R6, E4, E5) two `transcript` webhooks without `timestamp` and with different `transcript` text for the same call → two `inbox_events` rows; a third identical to the first → still two · `tests/test_webhook_inbox_keys.py`
 - **TP20** (R1, E1) a `status-update` `ringing` with `call.type: "webCall"` for a new call on a throwaway tenant line → the new `calls` row has `direction = 'inbound'` and exactly one `call.received` outbox row for it · `tests/test_webhook_inbox_keys.py`
 
+- **TP21** (R3, R5) non-string statuses 1, True, [] use hash keys; content distinguishes messages and timestamp changes do not · `tests/test_webhook_normalizer.py`
+- **TP22** (R2) non-string call types [], {} map inbound and warn without crashing · `tests/test_webhook_normalizer.py`
+- **TP23** (R7) two same-tenant calls allow NULL transfer tool ids, while a second open transfer on one call is rejected · `tests/test_transfer_service.py`
+
 ## Out of scope
 - `services/voice_simulator/webhook_client.py:5` docstring ("de-dupes by call id + type + timestamp") — not owned in wave 1; T17 owns simulator docs/scenarios.
 - `services/api_service/transfers/service.py:74` docstring wording — not owned by T03; still true per tenant.
