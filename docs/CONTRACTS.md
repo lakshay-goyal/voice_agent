@@ -283,3 +283,10 @@ with the call row lock (`calls.post_processed_at` set = already done, skipped). 
 | - | Result | `call.post_processed` (payload above) |
 
 Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
+### assistant-request order (001 T01) — supersedes the assistant-request row of "Vapi webhook format"
+
+Tenant resolved (read-only) → config loaded once (cache; DB when no cache; built-in fallback) → one transaction: inbox + calls row
+(new row: `agent_config_id` = id of that config, NULL for the fallback) + `call.received` → `{"assistant": ...}` built from the
+call row's stored value: an id → that config; NULL or an id this tenant cannot read → the tenant's default chain (as the tool
+authorizer reads it). Existing rows keep their stored value. Unknown line → 403, no config read or writes.
