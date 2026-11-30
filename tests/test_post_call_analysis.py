@@ -149,3 +149,32 @@ def test_factory_creates_keyword_analyzer():
 def test_factory_rejects_unknown_analyzer():
     with pytest.raises(ValueError):
         create_call_analyzer(Settings(call_analyzer_provider="magic"))
+
+
+def test_tp15_factory_selects_llm_with_keyword_fallback():
+    from services.post_call_processor.analysis.llm_analyzer import LlmCallAnalyzer
+    from shared.llm.fake_client import FakeLlmClient
+
+    analyzer = create_call_analyzer(Settings(call_analyzer_provider=" LLM ", llm_provider="fake"))
+    assert isinstance(analyzer, LlmCallAnalyzer)
+    assert isinstance(analyzer.llm_client, FakeLlmClient)
+    assert isinstance(analyzer.fallback, KeywordCallAnalyzer)
+    assert isinstance(create_call_analyzer(Settings(call_analyzer_provider="keyword")), KeywordCallAnalyzer)
+    with pytest.raises(ValueError, match=r"\('keyword', 'llm'\)"):
+        create_call_analyzer(Settings(call_analyzer_provider="gpt"))
+    with pytest.raises(ValueError):
+        create_call_analyzer(Settings(call_analyzer_provider="llm", llm_provider="anthropic", llm_api_key=""))
+
+
+def test_tp16_fact_resolution_is_shared_without_changing_keyword_rules():
+    from services.post_call_processor.analysis.keyword_analyzer import resolution_from_facts
+
+    for call_facts, expected in (
+        (facts(outcome="failed"), ("failed", False)),
+        (facts(outcome="transferred"), ("transferred", False)),
+        (facts(callback_booked=True), ("callback_scheduled", False)),
+        (facts(ticket_created=True), ("unresolved", False)),
+        (facts(tool_names=("transfer_to_human",)), ("unresolved", True)),
+        (facts(), None),
+    ):
+        assert resolution_from_facts(call_facts) == expected

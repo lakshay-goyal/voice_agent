@@ -100,8 +100,8 @@ def sounds_unresolved(spoken_text: str) -> bool:
     return any(phrase in spoken_text for phrase in UNRESOLVED_PHRASES)
 
 
-def decide_resolution(facts: CallFacts, spoken_text: str) -> tuple[str, bool]:
-    """Return (resolution_status, needs_callback) - see the table in the module docstring."""
+def resolution_from_facts(facts: CallFacts) -> tuple[str, bool] | None:
+    """Keep recorded outcomes and follow-up actions authoritative for every analyzer."""
     if facts.outcome == OUTCOME_FAILED:
         return RESOLUTION_FAILED, False
     if facts.outcome == OUTCOME_TRANSFERRED:
@@ -111,7 +111,17 @@ def decide_resolution(facts: CallFacts, spoken_text: str) -> tuple[str, bool]:
     if facts.ticket_created:
         return RESOLUTION_UNRESOLVED, False
     # A transfer tool on a call that was NOT transferred = the customer wanted a human and did not get one.
-    if TRANSFER_TOOL_NAME in facts.tool_names or sounds_unresolved(spoken_text):
+    if TRANSFER_TOOL_NAME in facts.tool_names:
+        return RESOLUTION_UNRESOLVED, True
+    return None
+
+
+def decide_resolution(facts: CallFacts, spoken_text: str) -> tuple[str, bool]:
+    """Use recorded facts first, then the existing unresolved-phrase heuristic."""
+    factual_resolution = resolution_from_facts(facts)
+    if factual_resolution is not None:
+        return factual_resolution
+    if sounds_unresolved(spoken_text):
         return RESOLUTION_UNRESOLVED, True
     return RESOLUTION_RESOLVED, False
 
