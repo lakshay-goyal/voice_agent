@@ -8,8 +8,7 @@ every minute over HTTP (see routes.py). Each returns how many rows it repaired.
                          found     -> link the call, job 'dialed'
                          not found -> redial (counts as a failed attempt)
 2. recover_stuck_jobs  jobs stuck in 'claimed' (dispatcher died before dialing)
-                       -> back to 'pending' + call_job.failed(will_retry) so the
-                          task queue enqueues them again
+                       -> counted reset to pending, then fail permanently at the cap
 3. reconcile_calls     poll silent calls without locks; active -> new timeout, ended -> call.ended
                        unknown/unavailable -> timeout failure + call.failed
                        ended without a report -> marker + call.report.missing for lifecycle
@@ -36,7 +35,7 @@ from services.call_dispatcher.voice_providers.status_poll import (
     poll_call_status,
 )
 from services.call_dispatcher.job_events import DialFailureRecorder, DispatchEvents, iso_or_none
-from services.call_dispatcher.metrics import REPAIRS
+from services.call_dispatcher.metrics import CALL_JOBS_FAILED, REPAIRS
 from services.call_dispatcher.repository import DispatchRepository
 from services.call_dispatcher.voice_providers.base import VoiceProvider
 
@@ -47,6 +46,8 @@ DIALING_UNCERTAIN_AFTER_SECONDS = 60  # a dial request times out after 10s, so 6
 IN_PROGRESS_TIMEOUT_MINUTES = 60  # a real conversation may be long; only give up after an hour
 MISSED_WEBHOOK_REASON = "missed_webhook_timeout"
 REPORT_TIMEOUT_REASON = "report_timeout"
+STUCK_JOB_RESET_ERROR = "stuck in claimed (dispatcher stopped before dialing)"
+ACTION_RESET_STUCK_JOB, ACTION_GIVE_UP_STUCK_JOB = "reset", "give_up"
 ROWS_PER_RUN = 100
 PROVIDER_POLLS_PER_RUN = 25
 PROVIDER_POLL_BUDGET_SECONDS = 20.0
@@ -58,6 +59,16 @@ ACTION_FAIL, ACTION_TOUCH, ACTION_SKIP, ACTION_EMIT_ENDED, ACTION_MARK_REPORT_MI
     "emit_ended",
     "mark_report_missing",
 )
+
+
+def decide_stuck_job_action(recovery_resets: int, max_resets: int) -> str:
+    """Allow at most max_resets lifetime resets, then fail on the next detection."""
+    return ACTION_GIVE_UP_STUCK_JOB if recovery_resets >= max_resets else ACTION_RESET_STUCK_JOB
+
+
+def stuck_job_give_up_error(recovery_resets: int) -> str:
+    """Describe the lifetime recovery count when abandoning a job."""
+    return f"gave up: stuck in claimed after {recovery_resets} recovery resets"
 
 
 def decide_silent_call_action(poll_kind: str | None) -> str:
@@ -173,30 +184,79 @@ class DispatchReconciler:
     # 2. Jobs stuck in 'claimed'
     # ------------------------------------------------------------------
     async def recover_stuck_jobs(self) -> int:
+        """Reset or give up on abandoned claims atomically, counting only committed repairs."""
         with tracer.start_as_current_span("dispatcher.recover_stuck_jobs"):
+            reset_count = gave_up_count = 0
             async with self.database.transaction() as connection:
-                reset_jobs = await self.repository.reset_stuck_claimed_jobs(
+                jobs = await self.repository.lock_stuck_claimed_jobs(
                     connection, self.settings.stuck_job_minutes, ROWS_PER_RUN
                 )
-                for job in reset_jobs:
-                    # call_job.failed with will_retry=true -> the task queue enqueues the job again.
+                for job in jobs:
+                    action = decide_stuck_job_action(
+                        job["recovery_resets"], self.settings.max_stuck_job_resets
+                    )
+                    if action == ACTION_GIVE_UP_STUCK_JOB:
+                        await self._give_up_stuck_job(connection, job)
+                        gave_up_count += 1
+                        continue
+                    reset = await self.repository.reset_claimed_job(connection, job["tenant_id"], job["id"])
+                    if reset is None:
+                        continue
                     event = self.events.new_event(
                         EventType.CALL_JOB_FAILED,
-                        job["tenant_id"],
+                        reset["tenant_id"],
                         None,
-                        str(job["id"]),
+                        str(reset["id"]),
                         {
-                            "call_job_id": str(job["id"]),
-                            "error": "stuck in claimed (dispatcher stopped before dialing)",
-                            "attempt": job["attempts"],
+                            "call_job_id": str(reset["id"]),
+                            "error": STUCK_JOB_RESET_ERROR,
+                            "attempt": reset["attempts"],
                             "will_retry": True,
-                            "next_attempt_at": job["scheduled_at"].astimezone(timezone.utc).isoformat(),
+                            "next_attempt_at": reset["scheduled_at"].astimezone(timezone.utc).isoformat(),
+                            "resets": reset["recovery_resets"],
                         },
                     )
                     await save_event_to_outbox(connection, event)
-                    REPAIRS.labels(job="recover_stuck_jobs", action="reset").inc()
-                    logger.warning("reset stuck call job", extra={"call_job_id": str(job["id"])})
-            return len(reset_jobs)
+                    reset_count += 1
+            # A failed write or commit rolls back the whole run, including all counts.
+            REPAIRS.labels(job="recover_stuck_jobs", action="reset").inc(reset_count)
+            REPAIRS.labels(job="recover_stuck_jobs", action="gave_up").inc(gave_up_count)
+            CALL_JOBS_FAILED.labels(will_retry="false").inc(gave_up_count)
+            return reset_count + gave_up_count
+
+    async def _give_up_stuck_job(self, connection, job: dict) -> None:
+        """Reuse job give-up SQL and emit call failure only when an undialed call changes."""
+        tenant_id = job["tenant_id"]
+        call_id = str(job["call_id"]) if job["call_id"] else None
+        correlation_id = call_id or str(job["id"])
+        error = stuck_job_give_up_error(job["recovery_resets"])
+        await self.repository.mark_job_failed(connection, tenant_id, job["id"], None, None, error)
+        event = self.events.new_event(
+            EventType.CALL_JOB_FAILED,
+            tenant_id,
+            call_id,
+            correlation_id,
+            {
+                "call_job_id": str(job["id"]),
+                "error": error,
+                "attempt": job["attempts"],
+                "will_retry": False,
+                "next_attempt_at": None,
+                "resets": job["recovery_resets"],
+            },
+        )
+        await save_event_to_outbox(connection, event)
+        if call_id is not None and await self.repository.fail_undialed_call(
+            connection, tenant_id, job["call_id"]
+        ):
+            event = self.events.new_event(
+                EventType.CALL_FAILED,
+                tenant_id,
+                call_id,
+                correlation_id,
+                {"reason": error, "call_job_id": str(job["id"]), "provider_call_id": None},
+            )
+            await save_event_to_outbox(connection, event)
 
     # ------------------------------------------------------------------
     # 3. Calls that never got their webhooks
