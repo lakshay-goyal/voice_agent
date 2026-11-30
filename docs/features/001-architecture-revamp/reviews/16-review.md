@@ -40,4 +40,6 @@ Lead confirmation and readiness sign-off pending.
 - Migration runner: pass,022 applied. Development requirements: pass via uv pip (venv lacks pip). Smoke: pass,5 tests.
 - Docker dispatcher rebuild/health and simulator demo: not run in the worktree, required after merge from main. Real Vapi not run. Local/static/unit checks do not establish every production behavior; spec Q4/Q7 remain documented exclusions.
 
+Post-merge confirmation: merge a0257a7aaf22d4edd7029f7896eddc2d54db06e7; additive .env.example/CONTRACTS conflicts kept both sides. Merged lint/format532/structure/repo/frozen/whitespace pass;69 owned tests/no skips. Main dispatcher rebuild/migrate completed; all health-checked services healthy; configured cap3 and migration022 confirmed in container; recent dispatcher errors0. Simulator demo exit0, every check passed. Real Vapi not run; local checks do not prove every production behavior.
+
 Ready: yes
