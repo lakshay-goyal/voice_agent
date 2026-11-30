@@ -139,3 +139,5 @@ Append-only. `decision · why · source`. `OPEN:` lines carry a default that sta
 
 - T05 TP33 uses a disposable, UUID-named schema with two minimal tables for the two-connection SKIP LOCKED test; only that isolated fixture is committed, then dropped in finally. All live-table tests keep the rollback/savepoint contract; no live calls or outbox fixtures are committed · two connections cannot see an uncommitted fixture · edge-case review R3/R5.
 - T05 TP05, TP08, TP26, TP27 are intentional baseline regression rows, as specified; they may pass before implementation.
+
+- T01 TDD: TP13 unknown-tenant rejection already passes; TP17/TP18/TP21 are declared regression guards and pass on BASE. These four rows remain unchanged because their behavior must be preserved; TP01-TP12/TP14-TP16/TP19-TP20/TP22-TP24 fail on missing selection or incorrect stored/returned data. Race fake uses ON CONFLICT DO NOTHING so old ordering fails assertions instead of fixture uniqueness errors. · observed BASE red run · T01
