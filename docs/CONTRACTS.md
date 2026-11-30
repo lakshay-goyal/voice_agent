@@ -283,3 +283,21 @@ with the call row lock (`calls.post_processed_at` set = already done, skipped). 
 | - | Result | `call.post_processed` (payload above) |
 
 Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
+## Start-up secret guard (001-architecture-revamp T02)
+
+`APP_ENV` fills `Settings.app_env` (default `local`). Only `local` and `test`,
+after trimming whitespace and lower-casing, allow `change-me` placeholders.
+Every other value, including an empty value or a typo, enforces the guard.
+
+`shared.security.secret_guard.find_insecure_secrets(settings)` scans every
+string field for `change-me` case-insensitively and returns field names once,
+in Settings declaration order. Empty strings are allowed.
+`ensure_secure_settings(settings)` raises `InsecureSettingsError` (a
+`RuntimeError`) when enforcement finds placeholders; its message names the
+environment and affected fields, never their values.
+
+Workers call the guard immediately after logging setup and before tracing,
+metrics, database, event bus or worker construction. API lifespan calls it
+before constructing or connecting the database. Neither caller catches the
+error, so insecure startup fails. `.env.example` sets `APP_ENV=local`.
