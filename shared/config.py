@@ -172,6 +172,13 @@ class Settings(BaseSettings):
     # "local" / "test" allow placeholders; all other environments refuse them.
     app_env: str = "local"
 
+    # --- LLM for post-call analysis (T07): deterministic fake needs no account ---
+    llm_provider: str = "fake"
+    llm_model: str = "claude-haiku-5-5"
+    llm_api_key: str = ""
+    llm_base_url: str = "https://api.anthropic.com"
+    llm_timeout_seconds: float = 15.0
+
 
 @lru_cache
 def get_settings() -> Settings:
