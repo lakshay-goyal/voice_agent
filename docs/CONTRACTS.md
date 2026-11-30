@@ -583,3 +583,19 @@ only the CRM request and leave committed conclusions/notifications intact. False
 from CRM completes without a sync marker. CRM uses current DB customer/phone/store
 and payload conclusions. Every read/update is tenant-scoped. Duplicate event IDs
 skip preparation; new event IDs are absorbed by step-specific done markers.
+
+## Late report enrichment in post-call (001 T15)
+
+| Consumer | Consumes and emits |
+| --- | --- |
+| post-call-processor (001 T15 addition) | also `call.report.enriched` (emits `post_call.artifacts_requested` while an artifact kind is missing; registers the provider summary in place of a generated one; never notifications, callbacks, CRM, `call.post_processed` or billing) |
+
+The handler locks the tenant's call joined to the specified report in one short
+consumer transaction. After analysis has finished, a non-blank provider summary
+replaces a different generated summary (both compared after stripping). Before
+analysis finishes the summary is left unchanged. Only summary and updated_at
+may change; billing, intent and resolution stay as concluded. The CRM entry,
+the sent customer summary and an already archived `transcript.json` keep the
+generated text. Artifact eligibility comes from stored transcript/messages and
+recording URL and existing artifact rows, not payload presence flags. Duplicate
+event IDs have no effect; new IDs request only still-missing artifact kinds.

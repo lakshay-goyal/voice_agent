@@ -218,3 +218,39 @@ async def call_artifact_exists(
         kind,
     )
     return found_id is not None
+
+
+async def lock_late_report(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str, call_report_id
+) -> asyncpg.Record | None:
+    """Lock only the call, requiring its report and tenant to match the event."""
+    return await connection.fetchrow(
+        """SELECT calls.post_processed_at, calls.summary AS call_summary,
+                  COALESCE(calls.transcript, call_reports.transcript) AS transcript,
+                  COALESCE(calls.recording_url, call_reports.recording_url) AS recording_url,
+                  call_reports.summary AS report_summary
+           FROM calls
+           JOIN call_reports ON call_reports.tenant_id = calls.tenant_id AND call_reports.call_id = calls.id
+           WHERE calls.tenant_id = $1 AND calls.id = $2 AND call_reports.id = $3
+           FOR UPDATE OF calls""",
+        tenant_id,
+        call_id,
+        call_report_id,
+    )
+
+
+async def replace_call_summary(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str, summary: str
+) -> bool:
+    """Register a distinct provider summary only after analysis has finished."""
+    return (
+        await connection.fetchval(
+            """UPDATE calls SET summary = $3, updated_at = now()
+               WHERE tenant_id = $1 AND id = $2 AND post_processed_at IS NOT NULL
+                 AND summary IS DISTINCT FROM $3 RETURNING id""",
+            tenant_id,
+            call_id,
+            summary,
+        )
+        is not None
+    )
