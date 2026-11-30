@@ -13,7 +13,16 @@ from uuid import UUID
 import asyncpg
 
 # The fields that make up one "version" of an assistant (what we snapshot).
-VERSIONED_FIELDS = ["name", "system_prompt", "first_message", "voice_id", "llm_model", "enabled_tools"]
+VERSIONED_FIELDS = [
+    "name",
+    "system_prompt",
+    "first_message",
+    "voice_id",
+    "llm_model",
+    "enabled_tools",
+    "llm_provider",
+    "voice_provider",
+]
 
 
 async def insert_agent_config(
@@ -23,8 +32,8 @@ async def insert_agent_config(
     return await connection.fetchrow(
         """
         INSERT INTO agent_configs (tenant_id, name, system_prompt, first_message, voice_id,
-                                   llm_model, enabled_tools, is_default, version)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, false, 1)
+                                   llm_model, enabled_tools, is_default, version, llm_provider, voice_provider)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, false, 1, $8, $9)
         RETURNING *
         """,
         tenant_id,
@@ -34,6 +43,8 @@ async def insert_agent_config(
         values["voice_id"],
         values["llm_model"],
         values["enabled_tools"],
+        values["llm_provider"],
+        values["voice_provider"],
     )
 
 
@@ -44,7 +55,8 @@ async def update_agent_config_content(
         """
         UPDATE agent_configs
         SET name = $3, system_prompt = $4, first_message = $5, voice_id = $6,
-            llm_model = $7, enabled_tools = $8, version = $9, updated_at = now()
+            llm_model = $7, enabled_tools = $8, version = $9, updated_at = now(),
+            llm_provider = $10, voice_provider = $11
         WHERE tenant_id = $1 AND id = $2
         RETURNING *
         """,
@@ -57,6 +69,8 @@ async def update_agent_config_content(
         values["llm_model"],
         values["enabled_tools"],
         new_version,
+        values["llm_provider"],
+        values["voice_provider"],
     )
 
 
@@ -67,8 +81,9 @@ async def insert_version_snapshot(
     return await connection.fetchrow(
         """
         INSERT INTO agent_config_versions (tenant_id, agent_config_id, version, name, system_prompt,
-                                           first_message, voice_id, llm_model, enabled_tools, changed_fields)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                           first_message, voice_id, llm_model, enabled_tools, changed_fields,
+                                           llm_provider, voice_provider)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         RETURNING *
         """,
         config_row["tenant_id"],
@@ -81,6 +96,8 @@ async def insert_version_snapshot(
         config_row["llm_model"],
         config_row["enabled_tools"],
         changed_fields,
+        config_row["llm_provider"],
+        config_row["voice_provider"],
     )
 
 

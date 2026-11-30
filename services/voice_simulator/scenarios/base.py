@@ -106,24 +106,10 @@ class CallScenario(ABC):
 
 
 def find_first_article(tool_result) -> dict | None:
-    """
-    The knowledge tool's exact result shape belongs to the api service,
-    so we look in the usual places instead of depending on one shape.
-    """
-    if isinstance(tool_result, list):
-        candidates = tool_result
-    elif isinstance(tool_result, dict):
-        candidates = []
-        for key in ("articles", "results", "items", "matches"):
-            if isinstance(tool_result.get(key), list):
-                candidates = tool_result[key]
-                break
-        if not candidates and "title" in tool_result:
-            candidates = [tool_result]
-    else:
-        candidates = []
-
-    for candidate in candidates:
-        if isinstance(candidate, dict):
-            return candidate
-    return None
+    """Read the fixed {"articles": [...]} result produced by search_knowledge_base."""
+    if not isinstance(tool_result, dict):
+        return None
+    candidates = tool_result.get("articles")
+    if not isinstance(candidates, list):
+        return None
+    return next((candidate for candidate in candidates if isinstance(candidate, dict)), None)

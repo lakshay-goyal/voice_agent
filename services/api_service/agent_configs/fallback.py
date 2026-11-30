@@ -4,7 +4,7 @@ Built-in agent config used when nobody created a default config yet.
 Without it an inbound call would have no assistant and the caller would hear silence.
 """
 
-from shared.voice.assistant_builder import ALL_TOOL_NAMES
+from shared.voice.assistant_builder import ALL_TOOL_NAMES, DEFAULT_LLM_PROVIDER, DEFAULT_VOICE_PROVIDER
 
 FALLBACK_AGENT_CONFIG = {
     "id": None,
@@ -16,6 +16,8 @@ FALLBACK_AGENT_CONFIG = {
     ),
     "first_message": "Hello! Thanks for calling. How can I help you today?",
     "voice_id": "jennifer",
+    "llm_provider": DEFAULT_LLM_PROVIDER,
+    "voice_provider": DEFAULT_VOICE_PROVIDER,
     "llm_model": "gpt-4o-mini",
     "enabled_tools": list(ALL_TOOL_NAMES),
     "is_default": True,
