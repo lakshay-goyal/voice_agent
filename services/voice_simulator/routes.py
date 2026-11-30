@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from services.voice_simulator.call_registry import CallRegistry, describe_call
+from services.voice_simulator.call_registry import CallRegistry, describe_call, describe_call_status
 from services.voice_simulator.call_runner import start_call_in_background
 from services.voice_simulator.call_session import (
     INBOUND_CALL_TYPE,
@@ -94,6 +94,15 @@ async def list_calls(request: Request, dial_idempotency_key: str = Query(min_len
     """Dial reconciliation: "did you place a call for this key?" (empty list = no)."""
     calls = _registry(request).list_by_dial_key(dial_idempotency_key)
     return {"calls": [describe_call(call_session) for call_session in calls]}
+
+
+@router.get("/calls/{provider_call_id}")
+async def get_call_status(provider_call_id: str, request: Request) -> dict:
+    """Return the registered call's current provider-shaped status."""
+    call_session = _registry(request).get(provider_call_id)
+    if call_session is None:
+        raise HTTPException(status_code=404, detail="Call not found")
+    return describe_call_status(call_session)
 
 
 @router.post("/simulate/inbound")
