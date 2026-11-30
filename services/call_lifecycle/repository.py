@@ -199,3 +199,58 @@ async def mark_call_job_completed(connection: asyncpg.Connection, tenant_id: str
         tenant_id,
         call_job_id,
     )
+
+
+async def has_call_report(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> bool:
+    """A saved report wins over a timeout even before its event reaches lifecycle."""
+    return await connection.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM call_reports WHERE tenant_id = $1 AND call_id = $2)",
+        tenant_id,
+        call_id,
+    )
+
+
+async def set_duration_if_missing(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str, duration_seconds: int
+) -> None:
+    """Preserve an existing duration when deriving the missing report's value."""
+    await connection.execute(
+        """UPDATE calls SET duration_seconds = COALESCE(duration_seconds, $3), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2""",
+        tenant_id,
+        call_id,
+        duration_seconds,
+    )
+
+
+async def enrich_call_from_late_report(
+    connection: asyncpg.Connection,
+    tenant_id: str,
+    call_id: str,
+    started_at: datetime | None,
+    ended_at: datetime | None,
+    ended_reason: str | None,
+    summary: str | None,
+    transcript: str | None,
+    recording_url: str | None,
+) -> None:
+    """Fill empty material only; status and the billed duration are immutable here."""
+    await connection.execute(
+        """UPDATE calls
+           SET started_at = COALESCE(started_at, $3),
+               ended_at = COALESCE(ended_at, $4),
+               ended_reason = COALESCE(NULLIF(ended_reason, ''), $5),
+               summary = COALESCE(NULLIF(summary, ''), $6),
+               transcript = COALESCE(NULLIF(transcript, ''), $7),
+               recording_url = COALESCE(NULLIF(recording_url, ''), $8),
+               updated_at = now()
+           WHERE tenant_id = $1 AND id = $2""",
+        tenant_id,
+        call_id,
+        started_at,
+        ended_at,
+        ended_reason,
+        summary,
+        transcript,
+        recording_url,
+    )

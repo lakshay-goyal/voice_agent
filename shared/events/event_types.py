@@ -65,6 +65,10 @@ class EventType:
     # --- operations ---
     ALERT_RAISED = "alert.raised"  # scheduler / dispatcher / relay -> notification
 
+    # --- report timeouts (001-architecture-revamp T05) ---
+    CALL_REPORT_MISSING = "call.report.missing"
+    CALL_REPORT_ENRICHED = "call.report.enriched"
+
 
 # Every commerce event type, handy for consumers that want "commerce.*".
 COMMERCE_EVENT_TYPES = {

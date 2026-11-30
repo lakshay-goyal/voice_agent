@@ -1,4 +1,4 @@
-"""SQL for finding and failing calls whose provider webhooks never arrived."""
+"""SQL for silent-call failures and missing-report markers."""
 
 import asyncpg
 
@@ -14,16 +14,15 @@ async def fail_calls_missing_webhooks(
     Calls that stopped getting webhooks -> 'failed'.
 
     - queued / ringing for longer than `waiting_minutes`
-    - in_progress for longer than `in_progress_minutes` (real conversations can be long)
-    - ended (hung up) for longer than `waiting_minutes` without its end-of-call report:
-      the report normally follows within seconds, and only the report finalizes a call
+    - in_progress / forwarding for longer than `in_progress_minutes`
+    Ended calls are marked separately; only lifecycle decides their outcome.
     Calls of jobs that are still being (re)dialed and never reached the
     provider are skipped: no webhook can ever come for them yet.
 
     Calls whose end-of-call report is already saved (call_reports) are skipped too:
     the API stored it, only the call-lifecycle worker has not finalized it yet
     (e.g. it is down or behind). Failing such a call would throw the good report
-    away - the lifecycle ignores a report for a 'failed' call.
+    away - a late report preserves the first outcome and billed duration.
 
     The same "lifecycle may be behind" rule applies to the live statuses: the API
     does not write in_progress / ended itself, the lifecycle does when it reads
@@ -56,12 +55,9 @@ async def fail_calls_missing_webhooks(
                      AND started_marker.id IS NULL AND ended_marker.id IS NULL
                      AND calls.updated_at < now() - make_interval(mins => $1))
                     -- live (call.started may still wait for the lifecycle), no hang-up sent
-                 OR (calls.status IN ('queued', 'ringing', 'in_progress')
+                 OR (calls.status IN ('queued', 'ringing', 'in_progress', 'forwarding')
                      AND ended_marker.id IS NULL
                      AND calls.updated_at < now() - make_interval(mins => $2))
-                    -- hung up, but the end-of-call report never came
-                 OR (calls.status = 'ended'
-                     AND calls.updated_at < now() - make_interval(mins => $1))
                   )
               AND (calls.provider_call_id IS NOT NULL
                    OR COALESCE(call_jobs.status, 'none') NOT IN ('pending', 'claimed', 'dialing'))
@@ -77,6 +73,30 @@ async def fail_calls_missing_webhooks(
         waiting_minutes,
         in_progress_minutes,
         reason,
+        limit,
+    )
+    return [dict(row) for row in rows]
+
+
+async def mark_reports_missing(connection: asyncpg.Connection, grace_minutes: int, limit: int) -> list[dict]:
+    """Claim hung-up calls without reports once, preserving their hang-up clock and status."""
+    rows = await connection.fetch(
+        """
+        UPDATE calls
+        SET report_missing_at = now()
+        WHERE id IN (
+            SELECT calls.id FROM calls
+            WHERE calls.status = 'ended' AND calls.report_missing_at IS NULL
+              AND calls.updated_at < now() - make_interval(mins => $1)
+              AND NOT EXISTS (
+                  SELECT 1 FROM call_reports
+                  WHERE call_reports.tenant_id = calls.tenant_id AND call_reports.call_id = calls.id
+              )
+            LIMIT $2 FOR UPDATE OF calls SKIP LOCKED
+        )
+        RETURNING id, tenant_id, call_job_id, started_at, ended_at, ended_reason
+        """,
+        grace_minutes,
         limit,
     )
     return [dict(row) for row in rows]
