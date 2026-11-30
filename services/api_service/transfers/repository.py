@@ -94,7 +94,8 @@ async def insert_transfer(
 ) -> asyncpg.Record | None:
     """
     Returns None when a unique rule stopped the insert: the same tool call was
-    already saved, or the call already has an open transfer (a parallel request won).
+    already saved for this tenant, or the call already has an open transfer
+    (a parallel request won).
     """
     return await connection.fetchrow(
         """

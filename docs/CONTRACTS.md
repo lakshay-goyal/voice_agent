@@ -67,6 +67,7 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 013_redials.sql | workflow-engine | `call_jobs.redial_of_job_id`, `call_jobs.redial_number` (no-answer redial chain) |
 | 014_users.sql | api auth | `users` (email per tenant, scrypt `password_hash`, role owner/admin/viewer) |
 | 015_post_call_processing.sql | api ingress / post-call-processor | `call_reports` (one end-of-call report per call, UNIQUE (tenant_id, call_id)); `calls.intent`, `calls.resolution_status`, `calls.post_processed_at`; index `(tenant_id, intent)` |
+| 016_tenant_scoped_tool_call_ids.sql | 001 T03 | `tool_invocations` / `call_transfers`: `UNIQUE (tenant_id, provider_tool_call_id)` replaces global UNIQUE; only tool_invocations changes its conflict target |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -283,3 +284,23 @@ with the call row lock (`calls.post_processed_at` set = already done, skipped). 
 | - | Result | `call.post_processed` (payload above) |
 
 Settings: `CALL_ANALYZER_PROVIDER` (`keyword`), `POST_CALL_CALLBACK_DELAY_SECONDS` (3600; compose 60), `CRM_PROVIDER` (`mock_http` \| `memory` \| `disabled`), `CRM_BASE_URL` (compose `http://commerce-mock:8130`).
+
+### Vapi webhook keys and call direction (001 T03)
+
+This block supersedes the call-type list and Dedupe key in "Vapi webhook format".
+`inboundPhoneCall` and `webCall` map to inbound; `outboundPhoneCall` maps to outbound.
+Missing or unknown types map to inbound and log a warning with raw type and provider call id,
+without customer details. Existing calls retain their stored direction.
+
+Dedupe keys contain no raw timestamp:
+
+- `status-update` with a non-empty string status: `{call.id}:status-update:{status}`.
+- `assistant-request` / `end-of-call-report`: `{call.id}:{type}`.
+- Others (including `transfer-destination-request` and invalid/missing statuses):
+  `{call.id}:{type}:sha256:<32 hex of canonical JSON of message without timestamp>`.
+  Canonical JSON uses sorted keys, compact separators, and `default=str`.
+
+Tool keys and call-event markers are unchanged. `provider_tool_call_id` is unique per tenant
+in both `tool_invocations` and `call_transfers`. The tool insert targets
+`(tenant_id, provider_tool_call_id)`; transfers keep target-less `ON CONFLICT DO NOTHING`
+to also protect one open transfer per call. Migration 016 and the API change ship together.
