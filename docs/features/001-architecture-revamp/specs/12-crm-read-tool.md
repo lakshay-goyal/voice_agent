@@ -156,6 +156,12 @@ Postgres rows (TP15-TP22) skip when Postgres is unreachable and commit nothing. 
 - **TP24** (R14, E15) tool built with no provider and `Settings(crm_provider="bogus")`, known customer and store → raises `CrmLookupUnavailableError` with `str(error) == CRM_UNAVAILABLE_MESSAGE` (does not contain `bogus`), and the tool's WARNING has `error_type == "ValueError"` · `tests/test_lookup_crm_contact.py`
 - **TP25** (R8) a local OpenTelemetry `TracerProvider` + `SimpleSpanProcessor(InMemorySpanExporter())` tracer put on `services.api_service.tools.lookup_crm_contact.tracer` via `monkeypatch.setattr` (no global change), as in specs/06 TP24: a found run and a not-found run for Alice produce `tool.lookup_crm_contact` spans with `tenant_id`, `crm.found` True / False, and no attribute value containing `5550000001`, `alice@example.com` or `Alice Johnson` · `tests/test_lookup_crm_contact.py`
 
+- **TP26** (R8) CRM outage chained from PII-bearing error, local span exporter → fixed caller error; no phone/e-mail/name in span attributes, events or status · `tests/test_lookup_crm_contact.py`
+- **TP27** (R13, E14) preexisting requested invocation, duplicate id and outage CRM → still-processing answer, one requested row, no new outbox events · `tests/test_lookup_crm_contact.py`
+- **TP28** (R13) failed CRM invocation, provider recovers, duplicate id → original fixed error and one row · `tests/test_lookup_crm_contact.py`
+- **TP29** (R3, E13) same tool reads before and after record_call_outcome → second read sees new last_outcome · `tests/test_lookup_crm_contact.py`
+- **TP30** (R5) trusted phone None, empty or whitespace and outage CRM → not found without exception · `tests/test_lookup_crm_contact.py`
+
 ## Out of scope
 - Enabling the tool in the stored demo agent configs or `scripts/seed_data.py`, and the simulator `crm_lookup` scenario, demo and integration checks — T17 (Q1).
 - `CRM_BASE_URL` for the `api` container in `docker-compose.yml` — T17 (Q2).
