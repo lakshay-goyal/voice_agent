@@ -13,6 +13,7 @@ call with this key?" instead of blindly dialing again.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 
 @dataclass
@@ -49,9 +50,56 @@ class VoiceProvider(ABC):
     name: str = "unknown"
 
     @abstractmethod
+    async def get_call_status(self, provider_call_id: str) -> "ProviderCallStatus | None":
+        """Poll one call outside a transaction; None means the provider answered 404."""
+
+    @abstractmethod
     async def start_outbound_call(self, request: OutboundCallRequest) -> str:
         """Ask the provider to dial. Returns the provider's own call id."""
 
     @abstractmethod
     async def find_call_by_idempotency_key(self, dial_idempotency_key: str) -> ProviderCall | None:
         """Return the call the provider placed with this key, or None if it never placed one."""
+
+
+@dataclass(frozen=True)
+class ProviderCallStatus:
+    """The provider's view of one call for timeout reconciliation."""
+
+    provider_call_id: str
+    status: str
+    ended_reason: str | None
+    started_at: datetime | None
+    ended_at: datetime | None
+
+
+class VoiceProviderUnavailableError(Exception):
+    """The provider could not answer a status request reliably."""
+
+
+def parse_provider_timestamp(value: object) -> datetime | None:
+    """Parse ISO provider times, interpreting naive values as UTC."""
+    if not isinstance(value, str):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
+
+
+def provider_call_status_from_body(body: object) -> ProviderCallStatus:
+    """Validate the status boundary so malformed success replies become unavailable."""
+    if not isinstance(body, dict) or not isinstance(body.get("id"), str):
+        raise VoiceProviderUnavailableError("Invalid provider status body")
+    status = body.get("status", "unknown")
+    if not isinstance(status, str):
+        raise VoiceProviderUnavailableError("Invalid provider status")
+    reason = body.get("endedReason")
+    return ProviderCallStatus(
+        body["id"],
+        status,
+        reason if isinstance(reason, str) else None,
+        parse_provider_timestamp(body.get("startedAt")),
+        parse_provider_timestamp(body.get("endedAt")),
+    )

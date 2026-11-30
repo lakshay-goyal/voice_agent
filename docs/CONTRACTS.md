@@ -500,3 +500,45 @@ NOTIFICATION_SERVICE_URL defaults http://notification:8080 (outside Compose,
 set the notification worker's reachable URL). notifications.status flow:
 pending → sending → sent | failed | unknown. Migration 019 adds the nullable
 sending_started_at, the tenant/status/clock index and the status CHECK.
+
+## Provider status poll (001-architecture-revamp T10)
+
+This amends the Voice interface, simulator API, reconcile_calls job, and call.ended
+producer rows above. `PROVIDER_STATUS_POLL_ENABLED=true` (Settings default true)
+enables the dispatcher's provider check before timeout actions. Disabled retains
+T05's bulk actions in one transaction, without provider I/O.
+
+`VoiceProvider.get_call_status(provider_call_id) -> ProviderCallStatus | None`:
+404 returns None; 200 requires a JSON object with a string id and a string status
+(or absent status = unknown). `ProviderCallStatus` is frozen, containing
+provider_call_id, status, ended_reason, started_at, ended_at. Timestamps are
+aware ISO datetimes (naive interpreted UTC); malformed timestamps become None.
+Non-string endedReason becomes None. Timeout, network, other HTTP statuses and
+malformed bodies raise `VoiceProviderUnavailableError`. Each request has a 5 s
+total deadline and HTTP phase timeout. Vapi uses GET /call/{id} with Bearer auth;
+simulator uses GET /calls/{id}. Simulator returns id/status/metadata, null
+endedReason/endedAt and session creation startedAt only for in-progress,
+forwarding or ended; unknown id returns 404 {detail: "Call not found"}.
+
+Reconciliation reads oldest silent and missing-report candidates without locks,
+polls sequentially outside transactions, alternating the lists, at most 25 polls
+and no new poll after 20 seconds (worst phase ~25 seconds). Deferred provider-id
+candidates receive no action; no-id candidates retain timeout actions. Every action
+runs in a short transaction and re-checks its tenant and call. Active statuses
+scheduled/queued/ringing/in-progress/forwarding touch only updated_at when the
+selected status still matches, restarting the timeout window. Ended silent calls
+lock live status with SKIP LOCKED and insert the same global vapi inbox key
+call-event:<call id>:call.ended as the API. Only a new marker saves call.ended,
+atomically, from call-dispatcher with call-id correlation and payload
+{provider_call_id, ended_reason, ended_at}; ended_at is provider time in UTC or
+poll time in UTC. Marker raw_payload adds source=provider_status_poll and
+status=ended. Dispatcher leaves status to lifecycle. Existing marker, moved or
+locked row saves no event and never falls through to failure.
+
+Unknown/unavailable/no-id silent calls use T05 failure; missing-report candidates
+use T05 marking unless active or deferred. T05 eligibility is shared between reads
+and rechecks. Return count = failed + marked + ended events. DB failures propagate;
+earlier per-call commits remain committed. Polls count on
+call_dispatcher_provider_status_polls_total{provider,result} with active, ended,
+unknown, unavailable, deferred; saved ends count on
+call_dispatcher_repairs_total{job="reconcile_calls",action="provider_ended"}.
