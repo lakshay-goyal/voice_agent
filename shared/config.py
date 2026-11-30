@@ -183,7 +183,6 @@ class Settings(BaseSettings):
     notification_sending_timeout_minutes: int = 10
     notification_service_url: str = "http://notification:8080"
 
-
     # --- provider status poll (001-architecture-revamp T10) ---
     # Ask the voice provider before timing out a silent call or missing report.
     provider_status_poll_enabled: bool = True
