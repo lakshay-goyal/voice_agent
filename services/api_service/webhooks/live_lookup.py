@@ -7,7 +7,8 @@ Live API lookups - Vapi is waiting for data RIGHT NOW (diagram: "Assistant selec
 LIVE note: "Load assistant config quickly" - the tenant's default config comes from the
 in-memory cache (services/api_service/agent_configs/cache.py), not from the database
 on every call. If no config exists we still answer with a built-in fallback, so a
-caller never hears silence.
+caller never hears silence. Assistant selection runs before inbox + call registration;
+the answer follows the stored config id, including when an insert loses a race.
 """
 
 from uuid import UUID
@@ -31,7 +32,7 @@ class LiveLookupHandler:
     """Builds the synchronous answers for assistant-request and transfer-destination-request."""
 
     def __init__(self, settings: Settings, agent_config_cache=None):
-        # agent_config_cache: AgentConfigCache with get_default_config(tenant_id) (may be None in tests).
+        # Optional cache offers get_default_config(tenant_id) and get_config(tenant_id, agent_config_id).
         self.settings = settings
         self.agent_config_cache = agent_config_cache
 
@@ -54,6 +55,27 @@ class LiveLookupHandler:
             "Tenant has no default agent config, using the fallback", extra={"tenant_id": str(tenant_id)}
         )
         return dict(FALLBACK_AGENT_CONFIG)
+
+    async def load_config_by_id(self, connection, tenant_id: UUID, agent_config_id: UUID) -> dict | None:
+        """Read only a config accessible to the trusted tenant, through cache or DB."""
+        if self.agent_config_cache is not None:
+            config = await self.agent_config_cache.get_config(tenant_id, agent_config_id)
+        else:
+            config = await agent_configs_repository.get_agent_config(connection, tenant_id, agent_config_id)
+        return dict(config) if config is not None else None
+
+    async def load_config_for_call(self, connection, tenant_id: UUID, call: dict | None) -> dict:
+        """Keep the stored selection; NULL or an unreadable id uses the tenant default chain."""
+        agent_config_id = call.get("agent_config_id") if call is not None else None
+        if agent_config_id is not None:
+            config = await self.load_config_by_id(connection, tenant_id, agent_config_id)
+            if config is not None:
+                return config
+            logger.warning(
+                "Stored agent config is unavailable for tenant, using the default chain",
+                extra={"tenant_id": str(tenant_id), "agent_config_id": str(agent_config_id)},
+            )
+        return await self.load_default_config(connection, tenant_id)
 
     async def find_customer_name(
         self, connection, tenant_id: UUID, call: dict, call_info: ProviderCallInfo
