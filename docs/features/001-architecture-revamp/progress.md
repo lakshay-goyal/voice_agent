@@ -134,3 +134,34 @@ Independent deep review: 0 blockers / 0 majors / 0 minors; fixer skipped (no con
 
 ## 2026-11-30 · merge 02
 merge 02 · beeb0bd6899ccae5f7b74cfcf9cd7e266fa4ffb3 · BASE integrate/001-architecture-revamp · source 55a9fcd · docs 80d6ef4 · 14/14 green · findings 0 open · Ready: yes. Shared atomic merge lock acquired after explicit spec04 handoff and held through source/docs commits, no-ff merge, checks, runtime probes and this final log commit; next handoff only spec01. Conflicts in .env.example/shared/config.py/docs/CONTRACTS.md kept both sides. Merged quick lint/format(481 files)/structure/owned14tests/frozen/added-line/whitespace checks pass, zero skips. All13 guarded services rebuilt and healthy; worker/API production-placeholder probes refuse before DB (exit1/3, field names only); demo every check passed. Full pre-merge verification passed twice: 721 tests/no skips, 73.57% coverage. Worktree clean; peer edits preserved; never pushed.
+
+## 2026-11-30 · worktree 01
+worktree 01 · .claude/worktrees/001-architecture-revamp-01 · feat/001-architecture-revamp-01 · base integrate/001-architecture-revamp @ 56d758c
+Shared requirements-dev installed by T02 with uv. Smoke test pending. Edge-case-finder added TP22-TP24 (uncached stored id, fallback race, uncached foreign id). All wave-1 agents agreed to atomic main .git/architecture-revamp-merge.lock held through BASE merge, verification and progress commit.
+
+## 2026-11-30 · tdd 01
+Smoke tests/test_shared.py: 5 passed. Owned red run: 20 failed, 4 passed, no skips (63.00 s). TP13/17/18/21 existing guards recorded in decisions.md. Tests-only guard OK; two test files snapshotted. TP01-TP24 mapped in tests/01-manifest.md.
+
+## 2026-11-30 · execute 01
+- Rows: 24/24 green; 0 red, disputes or stalls. Owned suite: 24 passed, no skips (28.30 s).
+- `python -m ruff check services shared scripts tests` → pass.
+- `python scripts/check_repository_structure.py` → pass.
+- `guard-paths.sh frozen` and `repo-checks.sh <WT> 56d758c` → OK.
+- `python -m pytest tests -q -rs --ignore=tests/integration -p no:cacheprovider` → pass: 720 passed, no skips, one upstream anyio deprecation warning (127.77 s).
+- `python scripts/verify_repository.py --coverage` → pass: lint, format (466 files), Mypy (eight configured modules), structure, compileall, 731 tests; no skips; one upstream anyio warning; 74.74% coverage (165.66 s test run).
+- Host filesystem workaround: initial verifier interrupted at Mypy cache rename, second at compileall bytecode rename (only T01-confirmed child PIDs terminated). Final unchanged verifier passed with MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1, PYTEST_ADDOPTS='-p no:cacheprovider', COVERAGE_FILE=/tmp/spec01.coverage after direct generation of 466 ignored standard bytecode caches from current source. No source or tests changed for the workaround.
+- Not run yet: Docker api rebuild / health and demo_call.py (spec explicitly schedules these from main after merge). No production reliability claim follows from static checks or unit tests.
+
+## 2026-11-30 · review 01
+Deep code-reviewer read all six changed files and all 24 TP rows: 0 blockers, 0 majors, 0 minors, 0 open. Fixer skipped (nothing confirmed). Parent repeated full verifier: all checks pass, 731 passed/no skips, 74.74% coverage (154.97 s), one upstream anyio warning. Repo-checks/frozen/diff-check pass. reviews/01-review.md ends Ready: yes. Queue: spec03 owns the shared merge lock; no BASE commits/merges by T01 while it is held. Docker api rebuild/health and demo remain post-merge checks.
+
+## 2026-11-30 · merge 01
+- Source commit: a3825ab on feat/001-architecture-revamp-01; merged --no-ff into integrate/001-architecture-revamp after reviews/01-review.md ended Ready: yes.
+- Merge SHA: 1d57efb876ec528883d1f77175de126b6b2ce631.
+- Serialized ownership: explicit handoff from T02, then atomic .git/architecture-revamp-merge.lock owned by T01 throughout merge, merged checks, runtime checks and this documentation commit. Next explicit handoff: T08 (then T06, T07). No concurrent BASE commits/merges by T01 outside its lock.
+- Conflict: docs/CONTRACTS.md only; retained the complete BASE side and appended T01's named assistant-request block. No remaining conflict markers or unmerged paths.
+- Merged quick verification: Ruff all source/tests → pass; repository structure → pass; owned tests → 24 passed/no skips (2.02 s); added-line repo checks/frozen hashes/diff check → pass.
+- `docker compose up -d --build api` → pass; API and embedding dependency healthy. `docker compose ps` shows all configured health checks healthy; every listed service running.
+- `python scripts/demo_call.py` → pass: every call finalized/failed and every check passed (including tools, transfer, tenant isolation, recordings, redials and billing). API logs for this run: no ERROR or Traceback matches.
+- Premerge full verification passed twice: 731 passed/no skips, 74.74% coverage; separate unit suite 720 passed/no skips. No checks skipped or remaining unrun for T01. Static checks/unit tests and this local simulator run do not establish every production behavior.
+- Own feature docs/review/test manifest/snapshot committed on BASE after merge; peer working-tree edits preserved. Never pushed.

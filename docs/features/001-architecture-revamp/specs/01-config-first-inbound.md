@@ -127,6 +127,10 @@ TDD order: pure logic first, then the handler with Postgres. One row = one test.
 - **TP20** (R12) requests on both throwaway tenants' lines with each tenant's own cached default → each new row's `agent_config_id` belongs to a config with the row's `tenant_id` · `tests/test_webhook_assistant_request.py`
 - **TP21** (R1, R2) *regression guard* a new inbound row from a cached config gets exactly one `call.received` outbox row (count by `call_id`) · `tests/test_webhook_assistant_request.py`
 
+- **TP22** (R3, R9) no cache, existing call with nondefault B and DB default A → answer B, stored id unchanged · `tests/test_webhook_assistant_request.py`
+- **TP23** (R5) cached fallback preloaded, interleaved winner stores B → answer B, one call row, no loser-created `call.received` · `tests/test_webhook_assistant_request.py`
+- **TP24** (R9, R11, R12) no cache, foreign stored config id → tenant default, stored id unchanged, one warning · `tests/test_webhook_assistant_request.py`
+
 ## Out of scope
 - The authorizer's own reading of NULL (`tools/repository.py:104-127`) — file owned by T03 in wave 1; see Q1.
 - Dedupe key format for `assistant-request` — T03 (`normalizer.py`).
