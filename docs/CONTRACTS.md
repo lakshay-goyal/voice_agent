@@ -454,3 +454,42 @@ automatic HTTPX telemetry may still include the phone query (known T17 follow-up
 - `LlmClient.complete_json(system, user, schema, max_tokens) -> dict` (async): raises `LlmUnavailableError` for HTTP/transport failures, `LlmResponseError` for unusable replies, `ValueError` for invalid requests. Supported schema keywords: type, properties, required, additionalProperties (false), enum, items, description.
 - Settings: `LLM_PROVIDER=fake`, `LLM_MODEL=claude-haiku-5-5`, `LLM_API_KEY=`, `LLM_BASE_URL=https://api.anthropic.com`, `LLM_TIMEOUT_SECONDS=15`. Anthropic needs a nonblank key. This client is separate from Vapi's per-assistant LLM selection. No caller is wired by T07.
 - Anthropic: POST `/v1/messages`, version `2026-10-21`, `output_config.format` JSON schema, effort low, 3 attempts with a per-attempt deadline. Authentication and spend-cap errors fail fast; response errors never retry. Logs, errors and spans exclude prompt/reply content and keys.
+
+## Post-call processing after the event split (001-architecture-revamp T11)
+
+This block replaces the earlier ONE-transaction workflow and A10 CRM updater row.
+All external I/O runs in `prepare`, outside the consumer transaction and call lock.
+Only database changes and their outbox events run in `handle_prepared`.
+The shared CRM updater row is replaced by T06's `shared.crm.CrmProvider`.
+
+| Migration | Owner | Change |
+|---|---|---|
+| 020_post_call_progress.sql | post-call-processor (001 T11) | calls.crm_synced_at (CRM handler done marker) |
+
+| Domain event | Producer → consumer | Payload |
+|---|---|---|
+| post_call.artifacts_requested | post-call-processor → post-call-processor | `{recording_url: str or null, has_transcript: bool}` |
+| post_call.analysis_requested | post-call-processor → post-call-processor | `{outcome, ended_reason: str or null, provider_summary: str or null}` |
+| post_call.crm_update_requested | post-call-processor → post-call-processor | `{customer_id: str, intent, resolution_status, summary}` |
+| call.post_processed (replaces earlier row) | post-call-processor → telemetry | `{intent, resolution_status, summary, crm_update_requested: bool, notification_requested: bool, callback_call_job_id: str or null}` |
+
+Follow-ups copy tenant/call/correlation IDs and set causation to the triggering event.
+`crm_update_requested` means queued; CRM completion is tracked by `crm_synced_at`.
+
+| Who consumes what | Reactions |
+|---|---|
+| post-call-processor (001 T11, replaces the row above) | call.finalized (emits post_call.artifacts_requested, post_call.analysis_requested), post_call.artifacts_requested (artifact.stored), post_call.analysis_requested (call.post_processed, notification.requested, call_job.scheduled, post_call.crm_update_requested), post_call.crm_update_requested (none), call.transfer_requested (unchanged) |
+
+| Event | `prepare` (no transaction) | `handle_prepared` (one short transaction) | Done marker |
+|---|---|---|---|
+| call.finalized | — | lock call; skip if post_processed_at; emit artifacts (if needed) + analysis requests | processed_events |
+| post_call.artifacts_requested | read current call; upload transcript / download + upload recording when no row yet | insert rows; artifact.stored for new rows | call_artifacts UNIQUE (call_id, kind) |
+| post_call.analysis_requested | read facts; skip if processed; CallAnalyzer.analyze | lock call; skip if processed; callback, conclusions, notifications, CRM request, call.post_processed | calls.post_processed_at |
+| post_call.crm_update_requested | read phone, store, crm_synced_at; CrmProvider.record_call_outcome | crm_synced_at = now() only when True | calls.crm_synced_at + Idempotency-Key: crm:<call_id> |
+
+Artifact download/storage failures remain logged and counted, without retries; the
+other artifact still runs. Analyzer errors retry only analysis. CRM outages retry
+only the CRM request and leave committed conclusions/notifications intact. False
+from CRM completes without a sync marker. CRM uses current DB customer/phone/store
+and payload conclusions. Every read/update is tenant-scoped. Duplicate event IDs
+skip preparation; new event IDs are absorbed by step-specific done markers.

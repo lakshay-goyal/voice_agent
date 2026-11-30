@@ -1,6 +1,15 @@
 # Post call processor
 
-Archive and analyze completed calls, update CRM, and plan notifications or callbacks.
+`call.finalized` locks the call and queues independent artifact and analysis events.
+`post_call.artifacts_requested` uploads outside a transaction, then records new references.
+`post_call.analysis_requested` analyzes outside a transaction, then commits conclusions,
+callbacks, notifications and a CRM request under a short call lock.
+`post_call.crm_update_requested` writes through `shared.crm` outside a transaction,
+then marks `crm_synced_at` only on success. CRM outages retry this event alone.
+Live `call.transfer_requested` heads-up behavior is unchanged.
+
+Duplicate event IDs skip preparation; step-specific done markers absorb new-ID replays.
+Storage/download failures are logged and counted without blocking the other artifact.
 
 Read the [codebase guide](../../docs/CODEBASE_GUIDE.md) and
 [service contracts](../../docs/CONTRACTS.md) before changing behavior.
@@ -17,11 +26,14 @@ Read the [codebase guide](../../docs/CODEBASE_GUIDE.md) and
 | [metrics.py](metrics.py) | Prometheus metrics of the post-call processor (scraped on METRICS_PORT 9112). |
 | [notification_templates.py](notification_templates.py) | Text of the notifications that the post-call processor asks to send. |
 | [notifications.py](notifications.py) | Which notifications to ask for after a call (after-call step A11). |
-| [processor.py](processor.py) | PostCallProcessor - runs the post-call workflow for ONE finalized call. |
+| [processor.py](processor.py) | PostCallProcessor - analysis preparation and transactional conclusions. |
 | [repository.py](repository.py) | All SQL used by the post-call processor. |
 | [analysis/](analysis/) | Focused analysis implementations and contracts |
 | [artifacts/](artifacts/) | Focused artifacts implementations and contracts |
-| [crm/](crm/) | Focused crm implementations and contracts |
+| [finalized.py](finalized.py) | Database-only fan-out to archive and analysis events. |
+| [follow_ups.py](follow_ups.py) | Follow-up payload builders. |
+| [artifacts/archive_step.py](artifacts/archive_step.py) | Upload preparation and transactional artifact registration. |
+| [crm_update.py](crm_update.py) | Shared CRM provider write and sync completion marker. |
 
 ## Run and verify
 

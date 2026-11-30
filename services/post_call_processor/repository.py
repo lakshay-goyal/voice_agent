@@ -1,31 +1,15 @@
-"""
-All SQL used by the post-call processor.
+"""Tenant-scoped post-call queries.
 
-Every function takes the `connection` from handle_event, so all reads and
-writes happen inside the consumer's one idempotent transaction.
-
-Multi-tenancy: every query filters by (or writes) `tenant_id`, which comes
-from the event envelope (the call lifecycle filled it from our own calls row).
+Prepare uses read_finished_call, read_crm_target and list/existence functions on
+the database pool without locks. Handlers lock the call and write conclusions,
+CRM progress and artifact references on the consumer transaction connection.
 """
 
 import asyncpg
 
 
-async def lock_finished_call(
-    connection: asyncpg.Connection, tenant_id: str, call_id: str
-) -> asyncpg.Record | None:
-    """
-    The call with its customer, its end-of-call report and the job that dialed it. LOCKS the call row.
+_FINISHED_CALL_SELECT = """
 
-    WHY lock: two copies of the same work (e.g. a replayed event from the dead letter)
-    must not post-process one call at the same time; the second waits and then
-    sees `post_processed_at` already set.
-
-    Transcript / summary / recording come from the calls row first and from
-    `call_reports` (migration 015) when the calls row has none.
-    """
-    return await connection.fetchrow(
-        """
         SELECT calls.id, calls.tenant_id, calls.customer_id, calls.agent_config_id, calls.call_job_id,
                calls.direction, calls.status, calls.customer_phone, calls.duration_seconds,
                COALESCE(calls.ended_reason, call_reports.ended_reason)   AS ended_reason,
@@ -45,10 +29,54 @@ async def lock_finished_call(
         LEFT JOIN call_reports ON call_reports.call_id = calls.id AND call_reports.tenant_id = calls.tenant_id
         LEFT JOIN call_jobs    ON call_jobs.id = calls.call_job_id AND call_jobs.tenant_id = calls.tenant_id
         WHERE calls.tenant_id = $1 AND calls.id = $2
-        FOR UPDATE OF calls
-        """,
+"""
+
+
+async def read_finished_call(connection_or_database, tenant_id: str, call_id: str) -> asyncpg.Record | None:
+    """Read facts without a row lock so prepare can perform I/O safely."""
+    return await connection_or_database.fetchrow(_FINISHED_CALL_SELECT, tenant_id, call_id)
+
+
+async def lock_finished_call(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str
+) -> asyncpg.Record | None:
+    """Serialize conclusions for a call and recheck its done marker under the lock."""
+    return await connection.fetchrow(_FINISHED_CALL_SELECT + " FOR UPDATE OF calls", tenant_id, call_id)
+
+
+async def call_has_messages(connection_or_database, tenant_id: str, call_id: str) -> bool:
+    """Include messages-only conversations in the archive fan-out."""
+    return await connection_or_database.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM call_messages WHERE tenant_id = $1 AND call_id = $2)",
         tenant_id,
         call_id,
+    )
+
+
+async def read_crm_target(connection_or_database, tenant_id: str, call_id: str) -> asyncpg.Record | None:
+    """Resolve trusted current contact and sync state before any CRM I/O."""
+    return await connection_or_database.fetchrow(
+        """SELECT calls.id, calls.customer_id,
+                  COALESCE(calls.customer_phone, customers.phone_number) AS customer_phone,
+                  calls.crm_synced_at
+           FROM calls LEFT JOIN customers ON customers.id = calls.customer_id
+                                         AND customers.tenant_id = calls.tenant_id
+           WHERE calls.tenant_id = $1 AND calls.id = $2""",
+        tenant_id,
+        call_id,
+    )
+
+
+async def mark_crm_synced(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> bool:
+    """Set the CRM done marker once, preserving its original timestamp on replay."""
+    return (
+        await connection.fetchval(
+            """UPDATE calls SET crm_synced_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND crm_synced_at IS NULL RETURNING id""",
+            tenant_id,
+            call_id,
+        )
+        is not None
     )
 
 
