@@ -335,6 +335,14 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP29** (R10, R12, E4) Postgres: acme `ringing` call 11 min old, provider `None`, `on_poll` moves it to `ended` → not failed, no `call.failed`; a second acme call with provider `None` and no staging → `failed`, `ended_reason` `missed_webhook_timeout`, one `call.failed` `{reason, call_job_id, provider_call_id}` · `tests/test_dispatch_reconciliation.py`
 - **TP30** (R7, R11, R12) Postgres: acme `ended` calls 11 min old without report: P (provider `in-progress`) → `report_missing_at` NULL, no event; Q (provider `ended`) → marked, one `call.report.missing` with T05's payload; R (provider `None`, `on_poll` inserts a `call_reports` row) → not marked, no event · `tests/test_dispatch_reconciliation.py`
 
+- **TP31** (R8, R9) Real row lock on a live call: marker insert on another connection returns False promptly, saves no marker; after unlock succeeds · `tests/test_call_repository.py`
+- **TP32** (R8, R19) Outbox failure after ended marker insertion rolls back marker and event; retry emits once · `tests/test_dispatch_reconciliation.py`
+- **TP33** (R7, R12) Active result followed by status change during poll leaves status/update time and events untouched · `tests/test_dispatch_reconciliation.py`
+- **TP34** (R13, R14) Positive monotonic budget reaches exactly 20 s after first poll: later provider ids deferred, no-id candidates still acted on · `tests/test_dispatch_reconciliation.py`
+- **TP35** (R13) Silent and report candidate SELECTs with limit 2 return oldest eligible rows first without writes · `tests/test_call_repository.py`
+- **TP36** (R8) Missing provider end time yields a UTC poll-time event and matching marker timestamp · `tests/test_dispatch_reconciliation.py`
+- **TP37** (R1, R3) Simulator transport stalls 6 s: total deadline raises unavailable in about 5 s · `tests/test_simulator_voice_provider.py`
+
 ## Out of scope
 - Emitting `call.started` from the poll when the provider knows `startedAt` but our row never got `call.started` — Q3.
 - Using the provider poll in `reconcile_dials` (already uses `find_call_by_idempotency_key`).
