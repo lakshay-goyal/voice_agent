@@ -133,6 +133,10 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP10** (R6) `shared.worker_runner.get_settings` monkeypatched to return `Settings(_env_file=None, app_env="production", database_url="postgresql://x:y@127.0.0.1:1/none", telemetry_enabled=False, metrics_port=<free port>)` with default secrets; `asyncio.run(_main(factory))` raises `InsecureSettingsError` (not a connection error, so the guard ran before the database); afterwards `<free port>` can still be bound (the metrics server never started), and the factory's own list of built workers is empty · `tests/test_worker_runner.py`
 - **TP11** (R7) `services.api_service.main.get_settings` monkeypatched to the same insecure production settings; entering `with TestClient(create_app()):` raises `InsecureSettingsError` (not a database connection error) · `tests/test_api_service_main.py`
 
+- **TP12** (R2, R4) With six strong secrets and optional `vapi_api_key="prefix-Change-Me-middle-change-me-tail"`, `smtp_password="smtp-CHANGE-ME-private"`, scanning returns exactly `["vapi_api_key", "smtp_password"]` once each in declaration order; production refusal contains neither value · `tests/test_secret_guard.py`
+- **TP13** (R6) Insecure production settings with tracing enabled and `setup_tracing` replaced by a function raising `AssertionError`: worker startup still raises `InsecureSettingsError`, proving refusal precedes tracing · `tests/test_worker_runner.py`
+- **TP14** (R2, R5) Build secure production settings, then export `APP_ENV=local` and `JWT_SECRET=change-me-after-construction`: scanning the supplied object remains empty and the guard returns `None` · `tests/test_secret_guard.py`
+
 ## Out of scope
 - Rotating or generating real secrets, secret managers — operations, not this feature.
 - Local twin services that start with plain uvicorn (`commerce_mock`, `sms_gateway_mock`, `embedding_service`,
