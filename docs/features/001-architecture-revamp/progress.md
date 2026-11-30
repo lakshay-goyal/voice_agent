@@ -210,3 +210,7 @@ Docker build, compose health and demo → not run: no service runtime/caller cha
 
 ## 2026-11-30 · review 06 · source committed
 Source/tests/contracts committed on feat/001-architecture-revamp-06 at a878dd7. Worktree clean. BASE remains owned by the active queued spec; no BASE commit or merge by T06 before explicit spec08 handoff. Final queue 05 → 04 → 02 → 01 → 08 → 06 → 07.
+
+## 2026-11-30 · merge 06
+06 · 29/29 rows green · findings 0 open · Ready: yes · merge 7ec9efc19bd227ec0694008e3606c32127916a2c
+Source a878dd75b0f69ecde689c819c64a9b74fa0f7c7f on feat/001-architecture-revamp-06; feature-docs commit 72e152b; merged --no-ff into BASE integrate/001-architecture-revamp. Only conflict: docs/CONTRACTS.md, resolved by preserving every BASE line and appending the complete T06 block. Merged quick verify: Ruff pass, structure pass, 70 owned tests passed/no skips (1.53 s); repo-checks/frozen-test/whitespace guards pass. Post-fix worktree full verifier passed 777 tests/no skips, 74.00% overall coverage. Docker/compose/demo not run for T06: provider-only addition with no runtime caller change, explicitly excluded by spec Verification. Shared lock acquired atomically after explicit 08 handoff and held through docs commit, merge, verification and this SHA-log commit; next handoff07. No pushes.
