@@ -41,3 +41,15 @@ See the [test navigation index](../../tests/README.md) for additional directly r
 Keep SQL in repositories, business decisions in services/handlers, and HTTP
 translation in routes. Reuse `shared/` contracts and factories; preserve the
 tenant, idempotency, and transaction rules in the contracts.
+
+## Abandoned claims
+
+`recover_stuck_jobs` counts lifetime resets in `call_jobs.recovery_resets`.
+`MAX_STUCK_JOB_RESETS` defaults to 3: three old claims may return to pending;
+the next detection fails the job permanently. A zero or negative cap fails it
+on the first detection. Recovery emits `call_job.failed` with the count and
+`will_retry=false` on give-up, so the task queue stops scheduling it. A linked
+queued/ringing call is failed too; live and terminal calls stay unchanged.
+The whole batch and its outbox events commit together; metrics count committed
+repairs only. Recovery assumes the claiming dispatcher stopped; a dispatcher
+that is merely slow can still race recovery (tracked for spec 17).

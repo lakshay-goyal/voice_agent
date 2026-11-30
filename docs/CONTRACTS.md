@@ -72,6 +72,7 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 018_agent_config_providers.sql | 001 T08 | `agent_configs.llm_provider` (default openai), `voice_provider` (default vapi); nullable copies on `agent_config_versions` |
 | 019_notification_delivery_state.sql | notification (001 T09) | notifications.sending_started_at, status CHECK (pending/sending/sent/failed/unknown), index (tenant_id, status, sending_started_at) |
 | 021_crm_tool_permission.sql | tool gateway (001-architecture-revamp T12) | seed tenant_tool_permissions (demo tenants, 'lookup_crm_contact', true), ON CONFLICT DO NOTHING; every other tenant stays fail-closed |
+| 022_call_job_recovery_resets.sql | dispatcher (001 T16) | call_jobs.recovery_resets INT NOT NULL DEFAULT 0 (+ CHECK >= 0) |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -620,3 +621,27 @@ the sent customer summary and an already archived `transcript.json` keep the
 generated text. Artifact eligibility comes from stored transcript/messages and
 recording URL and existing artifact rows, not payload presence flags. Duplicate
 event IDs have no effect; new IDs request only still-missing artifact kinds.
+
+
+## Stuck-job reset cap (001-architecture-revamp T16)
+
+`recover_stuck_jobs` locks at most 100 old claimed jobs, oldest first, with
+`FOR UPDATE SKIP LOCKED`. It resets a job to pending at most `MAX_STUCK_JOB_RESETS`
+times (default 3), incrementing its lifetime `recovery_resets` counter. Zero or
+negative caps give up on the first detection. Migration 022 adds the nonnegative,
+non-null counter with default 0.
+
+Recovery-produced `call_job.failed` adds `resets: int`. Resets carry the new count,
+`will_retry: true` and `next_attempt_at`; give-up leaves the count unchanged,
+fails the job through the existing dispatcher give-up SQL and carries
+`will_retry: false`, `next_attempt_at: null`, and error
+`gave up: stuck in claimed after <n> recovery resets`. Task-queue creates no task
+for give-up. Dial-failure events keep their existing shape.
+
+On give-up, a linked queued/ringing call becomes failed with ended_reason=error;
+only an actually changed call emits `call.failed` (producer call-dispatcher
+`recover_stuck_jobs`, consumer call-lifecycle), payload
+`{reason: <give-up error>, call_job_id, provider_call_id: null}`. Live or terminal
+calls remain unchanged. Writes and outbox events share one transaction; exceptions
+roll back the entire run. Metrics increment only after commit. Return value counts
+resets plus give-ups.
