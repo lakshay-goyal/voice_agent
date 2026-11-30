@@ -109,3 +109,25 @@ worktree 05 · .claude/worktrees/001-architecture-revamp-05 · feat/001-architec
 
 ## 2026-11-30 · merge 04
 merge 04 · ed9923e3f066f3147b77fb9b25be97f28aec64f2 · BASE integrate/001-architecture-revamp · source a806622a74ee40922c980bee5ce761d52bc51767 · 25/25 green · 0 findings open · Ready: yes · shared lock acquired after 05, handoff to 02 after log commit · contract conflict kept T03/T05/T04 · merged quick Ruff/structure pass, 29 tests pass/no skips · 10 consumer services rebuilt and healthy · demo all checks passed · no push.
+
+## 2026-11-30 · worktree 02
+worktree 02 · .claude/worktrees/001-architecture-revamp-02 · feat/001-architecture-revamp-02 · base integrate/001-architecture-revamp @ 56d758c
+Development requirements installed with `uv pip install --python .venv/bin/python -r requirements-dev.txt` (venv has no pip). Smoke test pending.
+
+## 2026-11-30 · tdd 02
+Smoke: `pytest tests/test_shared.py -q` → 5 passed. Edge-case review added TP12-TP14; spec check OK. Owned tests → 14 failed for missing app_env, secret_guard module or APP_ENV example line (expected red); test-only guard and 3-file snapshot OK.
+
+## 2026-11-30 · execute 02 · owned rows green
+14/14 owned rows green; pure guard tests 11 passed; complete owned suite 14 passed (one existing Starlette/AnyIO deprecation warning). Ruff lint and architecture checker passed. Full verifier, unit suite and added-line checks pending. Frozen guard initially used a relative snapshot path (tool resolves from worktree); corrected to absolute snapshot path → OK; tests unchanged.
+
+## 2026-11-30 · execute 02 · verifier infrastructure retry
+Initial full verifier passed lint, formatting, Mypy (8 configured modules), and structure, but was interrupted during prolonged Desktop cache I/O. Initial unit-only run was interrupted during collection. Restarted the same checks with `MYPY_CACHE_DIR=/tmp/voice-agent-spec02-mypy-cache` and `PYTHONDONTWRITEBYTECODE=1`; source and tests unchanged.
+
+## 2026-11-30 · execute 02 · broader checks
+`pytest tests -q --ignore=tests/integration -rs` → 710 passed, zero skips, one existing Starlette/AnyIO warning (exit 0). Final verifier uses `MYPY_CACHE_DIR=/dev/null PYTHONDONTWRITEBYTECODE=1` after temporary cache retry also stalled; lint/format/Mypy(8 modules)/structure passed; explicit compileall still progressing slowly in cache writes. Independent review may inspect final diff, but Ready remains gated on final verification.
+
+## 2026-11-30 · execute 02 · complete
+14/14 green, 0 red, 0 disputed, 0 stalled. Full `scripts/verify_repository.py --coverage` → pass: Ruff lint and format (468 files), Mypy (8 configured modules), structure, compileall, 721 tests passed / zero skipped, 73.57% coverage (60% floor). Owned suite 14 passed; unit suite 710 passed. Frozen guard, added-line checks and diff whitespace pass. One pre-existing Starlette/AnyIO deprecation warning. After cache-I/O interruptions, populated 468 ignored bytecode caches from unchanged source and reran unchanged verifier with Mypy cache disabled, no Python/pytest cache writes, coverage file under /tmp. Docker rebuild and demo deferred to main checkout after merge; never run from worktree.
+
+## 2026-11-30 · review 02 · Ready yes
+Independent deep review: 0 blockers / 0 majors / 0 minors; fixer skipped (no confirmed findings). Review confirmation full verifier passed: 721 tests, zero skips, 73.57% coverage. Owned reviewer rerun 14 passed; all frozen/added-line/whitespace guards pass. `reviews/02-review.md` ends Ready: yes. Queued behind spec03 shared merge lock; no BASE commit or merge while occupied.
