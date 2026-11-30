@@ -61,3 +61,19 @@ Wave 1: T01-T08 · Wave 2: T09-T13 · Wave 3: T14-T17. Deep: T01, T02, T03, T04,
 
 ## 2026-11-30 · spec · all 17 specs written, check-spec OK, spec-reviewer findings fixed
 Wave 1: 01-08 · Wave 2: 09-13 · Wave 3: 14-17. Contracts.md amended from writer reports (016, 019, 022, dead-letter masking, guard envs, CRM read routes, LLM base URL). Next: commit `docs/features/` on BASE, then `/feature-worktree 001-architecture-revamp NN` for every wave-1 spec.
+
+## 2026-11-30 · worktree 03
+worktree 03 · .claude/worktrees/001-architecture-revamp-03 · feat/001-architecture-revamp-03 · base integrate/001-architecture-revamp @ 56d758c
+
+## 2026-11-30 · tdd 03
+Smoke: 5 passed. uv pip installed requirements-dev.txt (venv has no pip). Spec check and tests-only guard OK. 23 TP rows: 18 red / 5 existing regression guards; 33 parametrized cases: 28 failed / 5 passed, no skips; failure reasons are direction, timestamp identity, missing migration and old SQL conflict target. Tests frozen in tests/03-tests.sha.
+
+## 2026-11-30 · execute 03 · owned tests
+23/23 TP rows green; 42 owned + tenant-resolver cases passed, no skips. repo-checks and frozen-test guard OK. Ruff lint/format pass; full verifier and all-unit suite running.
+- T07 execute · 28/28 green (82 passed); ruff check, structure, frozen test guard, added-code repo checks pass. Full verify and standalone unit suite running. API shape checked against official Anthropic structured-output and effort docs (https://platform.claude.com/docs/en/build-with-claude/structured-outputs, https://platform.claude.com/docs/en/build-with-claude/effort); no live API call.
+
+## 2026-11-30 · execute 03 · full verification
+23/23 TP rows green; 0 red/disputed/stalled. Owned + resolver: 42 passed, no skips. All-unit suite: 729 passed, no skips. Unchanged scripts/verify_repository.py --coverage: PASS (740 passed, no skips, 75.46% coverage); Ruff lint/format PASS, Mypy PASS on its 8 configured modules, structure PASS, compileall PASS. Repo-checks and frozen-test guard OK. One existing Starlette/AnyIO deprecation warning. Initial verifier attempts interrupted during slow atomic cache renames; temporary Mypy cache also stalled. Final run used MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1, PYTEST_ADDOPTS='-p no:cacheprovider', after prewarming 469 ignored pyc files by direct writes (no rename). A separate initial unit run was interrupted by another agent's mistaken PID cancellation; successful retry above. No source/check changes for these workarounds.
+
+## 2026-11-30 · review 03
+Deep code-reviewer: 0 blockers / 0 majors / 0 minors; no fixer needed. Parent confirmed full verification, repo-checks and frozen tests. Ready: yes. Docker API rebuild/health and demo are deferred to the main checkout after merge (worktrees must not run Compose); live Vapi is not exercised. Passing tests and static checks do not prove every production behavior.

@@ -133,3 +133,5 @@ Append-only. `decision · why · source`. `OPEN:` lines carry a default that sta
 - T17 Q1 answered by feature lead: T17 may fix stale comments/docstrings/README text (no behaviour change) in files that no wave-3 task owns, including the `shared/config.py:146` analyzer comment (T17 Q3, T14 Q5); files owned by T14-T16 are left to those tasks · T17 merges last, so no parallel edit · workflow.md
 - T17 Q2 answered: T17 adds README §7 rows to `tests/test_readme.py` (created in wave 1 by T08) · no W3 owner · specs/17
 - BASE: integrate/001-architecture-revamp
+
+- T03 red baseline: TP02/TP05/TP15/TP16/TP23 already pass as regression guards; transfer rows run under the intended tenant-scoped DDL inside rollback. TP12-14/TP17 fail because old repository conflict target no longer matches that schema. Throwaway tenants replace demo-row dependencies for repeatability. Edge-case agent added TP21-23 for non-string inputs and NULL transfer ids.
