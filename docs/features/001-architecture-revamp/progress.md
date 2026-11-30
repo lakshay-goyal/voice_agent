@@ -186,3 +186,27 @@ Independent reviewer: 0 blockers, 0 majors, 0 minors. Confirmation full verifier
 
 ## 2026-11-30 · merge 08
 Merged feat/001-architecture-revamp-08 source 76ba8ba into BASE integrate/001-architecture-revamp with --no-ff: 5d8f0a92686b8228e0dd4c4e3d271c9bc8782b36. Exclusive lock held after explicit 01→08 handoff. CONTRACTS.md conflicts resolved by keeping every BASE line and the T08 additions (migration rows 016–018 ordered). Merged quick lint/structure/repo/frozen/diff checks pass; 72 owned/regression tests passed, no skips. docker compose up -d --build api call-dispatcher voice-simulator passed, migration 018 applied, all health-enabled services healthy. scripts/demo_call.py passed every check; rebuilt-service logs contain no ERROR/traceback. 26/26 green, 0 findings, Ready yes. Manual real-Vapi checklist not run. No pushes. Next handoff: 06 then 07.
+
+## 2026-11-30 · worktree 06
+worktree 06 · .claude/worktrees/001-architecture-revamp-06 · feat/001-architecture-revamp-06 · base integrate/001-architecture-revamp @ 56d758ce77bea62e790d3e5320c2c8c30b61651e
+Smoke: tests/test_shared.py → pass (5 passed). Requirements installed using uv pip (venv has no pip module). Edge-case-finder added TP25-29, traced to R4/R6/R11/R12.
+
+## 2026-11-30 · tdd 06
+29/29 rows red (64 parametrized cases): ModuleNotFoundError for the specified missing shared.crm package, not a test import typo. Test-only guard → OK; snapshot frozen. No new open questions.
+
+## 2026-11-30 · execute 06
+29 green / 0 red / 0 disputed / 0 stalled (64 owned test cases passed).
+- `uv pip install --python .venv/bin/python -r requirements-dev.txt` → pass (venv lacks pip module).
+- Owned pytest → pass: 64 passed, no skips.
+- Ruff check and format check → pass; structure → pass; Mypy → pass (configured eight files only); compileall → pass.
+- `pytest tests -q --ignore=tests/integration -rs` → pass: 760 passed, no skips.
+- `scripts/verify_repository.py --coverage` → pass: 771 passed, no skips, 73.99% overall measured coverage (60% required); shared/crm modules 100% statement coverage.
+- Test-only guard, snapshot, frozen-test guard, added-line repo checks, diff whitespace check → pass.
+Initial verifier attempts were interrupted only after diagnosing cache writes stalled in atomic rename. Final unchanged verifier passed with MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1, pytest cache disabled, COVERAGE_FILE=/tmp/spec06.coverage, and ignored bytecode prewarmed by compile + direct write. No source or verifier changes for this workaround.
+Docker build, compose health and demo → not run: no service runtime/caller changes in T06; explicitly out of scope in spec Verification. Passing static checks/unit tests does not establish production behavior. One existing Starlette/AnyIO deprecation warning.
+
+## 2026-11-30 · review 06
+29/29 rows green; F1 path-normalization major independently confirmed, red6 → green6 regression cases, fixed within CRM adapter. 0 blockers / 0 majors / 0 minors open. Post-fix full verifier → pass (777 tests, no skips, 74.00% coverage); 70 owned cases pass. Ruff/format/Mypy-eight-files/structure/compileall/repo-checks/frozen guard/whitespace all pass. Review: reviews/06-review.md ends Ready: yes. Docker/compose/demo not run: no runtime caller changes, per spec. Awaiting serialized BASE merge lock.
+
+## 2026-11-30 · review 06 · source committed
+Source/tests/contracts committed on feat/001-architecture-revamp-06 at a878dd7. Worktree clean. BASE remains owned by the active queued spec; no BASE commit or merge by T06 before explicit spec08 handoff. Final queue 05 → 04 → 02 → 01 → 08 → 06 → 07.
