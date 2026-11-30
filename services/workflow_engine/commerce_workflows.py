@@ -10,7 +10,7 @@ into call_jobs ourselves.
     commerce.refund_requested  -> call job "Refund request for order <id> - confirm details"
     commerce.order_shipped     -> notification.requested (SMS), no call
 
-The word "order" in the reason makes the call dispatcher pick the simulator's
+The word "order" in the reason makes the voice simulator pick its
 `order_status` scenario, so the demo call talks about the order.
 
 Idempotency: the call job key is "commerce:<event_id>". Even if the same

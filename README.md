@@ -28,17 +28,21 @@ Component-by-component traceability: **`docs/ARCHITECTURE_REVIEW.md`**. Contract
   task-queue (Cloud Tasks)  ──"dial job X" at the right time──► call-dispatcher ──create call──► voice provider
                                                                                  ▼
  LANE 02 - capture every event          PostgreSQL + pgvector (tenant_id on every row): inbox, OUTBOX, calls,
- ─────────────────────────────          tools, tickets, jobs, campaigns, audit, usage, invoices, payments, artifacts refs
+ ─────────────────────────────          call_reports, tools, tickets, jobs, campaigns, audit, usage, invoices, payments, artifact refs
                                                                                  │ outbox-relay (only publisher)
                                                                                  ▼
                                 Redis Streams "domain-events" (Pub/Sub twin) + DLQ stream/table + replay
  LANE 03 - subscribers (each its own idempotent transaction)
  ──────────────────────────────────────────────────────────
-  call-lifecycle   state, history, transfers, transcript artifact -> object storage, call.finalized + notification.requested
+  call-lifecycle   call.started/ended -> status; call.report.received -> conversation + finalize -> call.finalized
+  post-call-proc.  call.finalized -> transcript/recording -> object storage, summary, intent + resolution,
+                   CRM update, notification.requested, callback job (scheduling interface) -> call.post_processed
   usage-metering   rate unique billable units with tenant rate card -> usage.recorded
-  billing          ONLY usage.recorded -> invoices; scheduler closes period -> payment provider -> payment.*
+  billing          ONLY usage.recorded -> open-invoice line -> billing.usage.accrued; scheduler closes period
+                   -> payment provider -> payment.*
   notification     email / SMS summaries + alert.raised -> ops
-  workflow-engine  commerce.* -> call jobs (scheduling interface), campaign.created -> call jobs, payment.failed -> mail
+  workflow-engine  commerce.* -> call jobs (scheduling interface), campaign.created -> call jobs, payment.failed -> mail,
+                   call.finalized (no answer) -> redial job
   task-queue       call_job.scheduled/deferred/retry -> delayed command
   audit-writer     every event, PII masked, terminal (emits nothing)
   event-telemetry  every event -> Prometheus (operational telemetry, separate from audit)
@@ -57,7 +61,8 @@ Component-by-component traceability: **`docs/ARCHITECTURE_REVIEW.md`**. Contract
 | `scheduler` | Cloud Scheduler | 9 named cron jobs (recovery, dial/call reconciliation, stuck tools, DLQ alerts, retention, billing close, payment reconcile); timer or `POST /jobs/{name}/run` |
 | `task_queue` | Cloud Tasks | Redis sorted set of delayed "dial job X" commands, delivered to the dispatcher over HTTP with retries |
 | `call_dispatcher` | Call Dispatcher | Eligibility (consent, calling hours in customer timezone, daily quota, concurrency), atomic claim, idempotent dial, reconciliation |
-| `call_lifecycle` | Call Lifecycle Manager | Call state, conversation history, transfers, transcript artifacts, finalization |
+| `call_lifecycle` | Call Lifecycle Manager | Call state (the only writer of the status after `ringing`), conversation history, transfers, finalization |
+| `post_call_processor` | Post-call processing (after Call Lifecycle) | On `call.finalized`: stores transcript + recording, registers/generates the summary, intent + resolution status (`CallAnalyzer`), CRM update (`CrmUpdater`), summary/support notifications, one automatic callback for unresolved calls, emits `call.post_processed` |
 | `usage_metering` | Usage Metering | Voice + tool ledger, per-tenant rate card, never counts twice |
 | `billing` | Billing + Payment provider | Invoices per tenant per month from rated usage only; charges via `PaymentProvider` |
 | `notification_service` | Notification Module + Email/SMS provider | Email (SMTP -> Mailpit), SMS (Twilio adapter -> `sms-gateway-mock`), alerts |
@@ -70,7 +75,7 @@ Component-by-component traceability: **`docs/ARCHITECTURE_REVIEW.md`**. Contract
 | infra | Postgres+pgvector, Redis, SeaweedFS (S3), Jaeger, Prometheus, Alertmanager, Grafana | |
 
 Swappable systems (interface `base.py` + `factory.py` + local implementation): voice, commerce, payment,
-email, SMS, storage, task queue, event bus (Pub/Sub adapter optional), embeddings.
+email, SMS, storage, task queue, event bus (Pub/Sub adapter optional), embeddings, call analyzer, CRM updater.
 The running stack uses the REAL adapters against local twins: Stripe -> `stripe-mock`, Twilio -> `sms-gateway-mock`,
 SMTP -> Mailpit (inbox http://localhost:8025), OpenAI embeddings -> `embedding-service` (all-MiniLM-L6-v2),
 S3 -> SeaweedFS. `docker compose --profile emulators up -d` adds the Pub/Sub and GCS emulators used by
@@ -82,8 +87,10 @@ S3 -> SeaweedFS. `docker compose --profile emulators up -d` adds the Pub/Sub and
 shared/        config, database, events (envelope, outbox, bus, base consumer), scheduling (the
                application scheduling interface), task_queue, commerce, storage, embeddings,
                security (redaction, signatures, internal auth), telemetry, voice, tenancy, worker_runner
-services/<name>/   one folder per service, split by feature (repository.py = SQL, service/handler = logic)
-db/migrations/     001 (original) ... 014 - every change is a NEW file
+services/<name>/   one folder per service, split by feature (repository.py = SQL, service/handler = logic);
+                   e.g. call_lifecycle (state + finalization) -> post_call_processor (artifacts, summary,
+                   intent/resolution, CRM, notifications, callback)
+db/migrations/     001 (original) ... 015 - every change is a NEW file (015 = call_reports + post-call columns)
 infra/             prometheus (+alert rules), alertmanager, grafana, object-storage
 scripts/           seed data (2 tenants) + end-to-end demo
 tests/             unit tests + DB-backed tenant isolation test
@@ -94,7 +101,7 @@ docs/              CONTRACTS.md, ARCHITECTURE_REVIEW.md
 
 ```bash
 cp .env.example .env                    # once
-docker compose up -d --build            # 25 containers (+2 with --profile emulators); migrations run automatically
+docker compose up -d --build            # 27 containers (+2 with --profile emulators); migrations run automatically
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python scripts/demo_call.py   # 2 tenants, 10 calls, transfer, campaign, commerce call, invoice
 .venv/bin/python -m pytest tests -q     # tenant isolation test needs the stack running (else it skips)
@@ -115,7 +122,7 @@ Demo tenants: **acme** (`acme-dev-key`, line `+15550000001`, store `acme-store`)
 
 Useful:
 ```bash
-docker compose logs -f call-lifecycle notification
+docker compose logs -f call-lifecycle post-call-processor notification
 docker compose exec postgres psql -U voice voice_agent -c "select tenant_id, status, count(*) from calls group by 1,2"
 curl -X POST localhost:8130/simulate/order-delayed -H 'content-type: application/json' \
      -d '{"store_id":"acme-store","customer_phone":"+15550000001","order_id":"ORD-1001"}'
@@ -133,7 +140,7 @@ curl -X POST localhost:8130/simulate/order-delayed -H 'content-type: application
 
 - **Transactional outbox** - DB change + event in one transaction; only the relay publishes; poison rows quarantined to the DLQ and replayable.
 - **Multi-tenancy** - `tenant_id` on every table, event and query; tenant from API key hash, trusted phone-number/call mapping or provider-account mapping, never from caller data; isolation test.
-- **Idempotency everywhere** - inbox dedupe, `processed_events`, unique usage/billing source keys, tool side-effect keys, call-job idempotency keys, dial idempotency keys, payment idempotency keys.
+- **Idempotency everywhere** - inbox dedupe, `processed_events`, unique usage/billing source keys, tool side-effect keys, call-job idempotency keys, dial idempotency keys, payment idempotency keys, one `call_reports` row per call, `calls.post_processed_at` (post-call work runs once), callback key `callback:<call_id>`, CRM key `crm:<call_id>`.
 - **No duplicate dials** - job saved as `dialing` with an idempotency key before the provider call; `reconcile-dials` asks the provider before redialling.
 - **Eligibility** - do-not-call/consent, calling hours in the customer's timezone, daily quotas, concurrency limits.
 - **Live path** - synchronous tools, cached assistant config, tool authorization per tenant + agent config, `tool.requested` before and `tool.succeeded/failed` after; never waits for the bus.
@@ -145,9 +152,12 @@ curl -X POST localhost:8130/simulate/order-delayed -H 'content-type: application
 
 - Cloud adapters (Pub/Sub, GCS, Stripe, OpenAI-compatible embeddings) run against local emulators / mocks, not real
   accounts; switching needs only credentials + base URLs. Twilio has no official mock, so `sms-gateway-mock` is ours.
-- `reconcile-calls` fails silent calls by timeout only; it does not poll the provider for the call status.
+- `reconcile-calls` fails silent calls by timeout only; it does not poll the provider for the call status. A call that
+  hung up but never got its end-of-call report is finalized as `failed` (no voice usage billed), and a call stuck in
+  `forwarding` is not reconciled at all (see `docs/ARCHITECTURE_REVIEW.md`, section 8 "Remaining gaps").
 - Retention deletes artifact rows, not the stored objects.
 - No SSO/OIDC or password-reset flow; the dashboard is intentionally minimal.
-- Event ordering is per stream, not per call (non-blocking retries can reorder a retried event); consumers guard
-  against going backwards in status.
+- Event ordering is per stream, not per call (non-blocking retries can reorder a retried event). The call-lifecycle
+  worker owns the call status and only moves it forward (`services/call_lifecycle/call_status.py`), so a late or
+  duplicate `call.started` / `call.ended` changes nothing; the API emits each of them at most once per call.
 - Grafana 11 logs one upstream "xychart already registered" line at start-up (harmless).

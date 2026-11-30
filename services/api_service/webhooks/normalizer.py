@@ -84,3 +84,15 @@ def build_dedupe_key(message: dict) -> str:
     """Unique key for a non-tool webhook (see docs/CONTRACTS.md)."""
     call_id = (message.get("call") or {}).get("id")
     return f"{call_id}:{message.get('type')}:{message.get('status') or ''}:{message.get('timestamp')}"
+
+
+def build_call_event_key(call_id, event_type: str) -> str:
+    """
+    Inbox key that allows ONE call.started / call.ended per call (see call_envelope.py).
+
+    WHY not the webhook's own dedupe key: that one contains the timestamp, so the
+    same status sent twice with two timestamps would pass it. This key has no time.
+    The call-dispatcher's reconcile_calls query builds the same text in SQL
+    ('call-event:' || calls.id || ':' || event type) - keep both in sync.
+    """
+    return f"call-event:{call_id}:{event_type}"

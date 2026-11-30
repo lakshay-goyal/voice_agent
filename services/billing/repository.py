@@ -44,6 +44,9 @@ async def add_amount_to_open_invoice(
     The partial unique index (one OPEN invoice per tenant + period) makes this
     one atomic statement, and it locks the invoice row until our transaction
     commits, so the period closer cannot finalize it halfway through.
+
+    Returns the invoice AFTER the change (the new subtotal goes into the
+    billing.usage.accrued event).
     """
     return await connection.fetchrow(
         """
@@ -53,7 +56,7 @@ async def add_amount_to_open_invoice(
         DO UPDATE SET subtotal   = invoices.subtotal + EXCLUDED.subtotal,
                       line_count = invoices.line_count + 1,
                       updated_at = now()
-        RETURNING id, currency
+        RETURNING id, currency, subtotal, period_start, period_end
         """,
         tenant_id, period_start, period_end, currency, amount,
     )

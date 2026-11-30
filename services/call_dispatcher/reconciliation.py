@@ -11,6 +11,7 @@ every minute over HTTP (see routes.py). Each returns how many rows it repaired.
                        -> back to 'pending' + call_job.failed(will_retry) so the
                           task queue enqueues them again
 3. reconcile_calls     calls that never got their webhooks -> 'failed' + call.failed
+                       (also calls that hung up but never got their end-of-call report)
 
 Architecture note (RELIABILITY): "reconciliation of uncertain dial outcomes".
 """
@@ -151,7 +152,10 @@ class DispatchReconciler:
     # ------------------------------------------------------------------
     async def reconcile_calls(self) -> int:
         """
-        Calls stuck in queued / ringing / in_progress -> 'failed' + call.failed.
+        Calls stuck in queued / ringing / in_progress, or 'ended' without a report
+        -> 'failed' + call.failed (the call lifecycle then finalizes them as failed).
+        A call whose call.started / call.ended the lifecycle has not read yet is not
+        "silent": the query checks the API's inbox markers too (see the repository).
 
         (A provider status check per call could be added here; today the
         timeout alone decides, which is what the old recovery loop did too.)

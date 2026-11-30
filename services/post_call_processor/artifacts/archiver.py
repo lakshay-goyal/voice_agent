@@ -1,7 +1,8 @@
 """
-CallArtifactArchiver - puts the transcript (and recording) of an ended call into Cloud Storage.
+CallArtifactArchiver - puts the transcript (and recording) of a finished call into Cloud Storage.
 
-Diagram: Call Lifecycle Manager --"Artifact references"--> Cloud Storage.
+After-call step A7 ("store the transcript and recording references"), run by the
+post-call processor after call.finalized. Diagram: --"Artifact references"--> Cloud Storage.
 Application code uploads the bytes; the database keeps only a reference
 row in `call_artifacts` (key, size, content type).
 
@@ -21,10 +22,10 @@ Recordings:
 Storage / download outage:
     The transcript also lives in the database (calls.transcript + call_messages)
     and the recording URL stays in calls.recording_url, so a storage or download
-    failure must not block finalization (or billing). We log it, count it in a
+    failure must not block the rest of post-call processing. We log it, count it in a
     metric and carry on; the artifact is simply missing.
 
-Note: both steps run inside the call.ended transaction (like the transcript
+Note: both steps run inside the call.finalized transaction (like the transcript
 upload), so the recording download uses short timeouts.
 """
 
@@ -35,16 +36,16 @@ from shared.storage import StorageProvider, StoredObject, build_tenant_key
 from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.tracing import get_tracer
 
-from services.call_lifecycle import repository
-from services.call_lifecycle.artifacts.recording_downloader import RecordingDownloader, RecordingDownloadError
-from services.call_lifecycle.artifacts.transcript_document import (
+from services.post_call_processor import repository
+from services.post_call_processor.artifacts.recording_downloader import RecordingDownloader, RecordingDownloadError
+from services.post_call_processor.artifacts.transcript_document import (
     TRANSCRIPT_ARTIFACT_KIND,
     TRANSCRIPT_CONTENT_TYPE,
     TRANSCRIPT_FILE_NAME,
     build_transcript_document,
     encode_transcript_document,
 )
-from services.call_lifecycle.metrics import CALL_LIFECYCLE_ARTIFACTS, CALL_LIFECYCLE_RECORDING_DOWNLOADS
+from services.post_call_processor.metrics import POST_CALL_ARTIFACTS, POST_CALL_RECORDING_DOWNLOADS
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
@@ -94,14 +95,14 @@ class CallArtifactArchiver:
         document = build_transcript_document(call_id, tenant_id, transcript, summary, ended_reason, messages)
         data = encode_transcript_document(document)
 
-        with tracer.start_as_current_span("call_lifecycle.store_transcript_artifact") as span:
+        with tracer.start_as_current_span("post_call.store_transcript_artifact") as span:
             span.set_attribute("call.id", call_id)
             span.set_attribute("artifact.size_bytes", len(data))
             try:
                 stored_object = await self.storage.put_object(storage_key, data, TRANSCRIPT_CONTENT_TYPE)
             except Exception as error:  # noqa: BLE001 - any storage problem is handled the same way
                 span.record_exception(error)
-                CALL_LIFECYCLE_ARTIFACTS.labels(TRANSCRIPT_ARTIFACT_KIND, "storage_error").inc()
+                POST_CALL_ARTIFACTS.labels(TRANSCRIPT_ARTIFACT_KIND, "storage_error").inc()
                 logger.error(
                     "could not store transcript artifact, continuing without it",
                     extra={"tenant_id": tenant_id, "call_id": call_id, "error": type(error).__name__},
@@ -119,24 +120,24 @@ class CallArtifactArchiver:
         if not recording_url or self.recording_downloader is None:
             return  # e.g. a no-answer call has no recording
 
-        # A replayed call.ended must not download the file again.
+        # A replayed call.finalized must not download the file again.
         if await repository.call_artifact_exists(connection, tenant_id, call_id, RECORDING_ARTIFACT_KIND):
-            CALL_LIFECYCLE_ARTIFACTS.labels(RECORDING_ARTIFACT_KIND, "already_stored").inc()
+            POST_CALL_ARTIFACTS.labels(RECORDING_ARTIFACT_KIND, "already_stored").inc()
             return
 
-        with tracer.start_as_current_span("call_lifecycle.store_recording_artifact") as span:
+        with tracer.start_as_current_span("post_call.store_recording_artifact") as span:
             span.set_attribute("call.id", call_id)
             try:
                 recording = await self.recording_downloader.download(recording_url)
             except RecordingDownloadError as error:
                 span.record_exception(error)
-                CALL_LIFECYCLE_RECORDING_DOWNLOADS.labels(error.reason).inc()
+                POST_CALL_RECORDING_DOWNLOADS.labels(error.reason).inc()
                 logger.warning(
                     "could not download call recording, keeping only the provider URL",
                     extra={"tenant_id": tenant_id, "call_id": call_id, "reason": error.reason},
                 )
                 return
-            CALL_LIFECYCLE_RECORDING_DOWNLOADS.labels("downloaded").inc()
+            POST_CALL_RECORDING_DOWNLOADS.labels("downloaded").inc()
             span.set_attribute("artifact.size_bytes", len(recording.data))
 
             storage_key = recording_storage_key(tenant_id, call_id)
@@ -144,7 +145,7 @@ class CallArtifactArchiver:
                 stored_object = await self.storage.put_object(storage_key, recording.data, recording.content_type)
             except Exception as error:  # noqa: BLE001 - any storage problem is handled the same way
                 span.record_exception(error)
-                CALL_LIFECYCLE_ARTIFACTS.labels(RECORDING_ARTIFACT_KIND, "storage_error").inc()
+                POST_CALL_ARTIFACTS.labels(RECORDING_ARTIFACT_KIND, "storage_error").inc()
                 logger.warning(
                     "could not store call recording, keeping only the provider URL",
                     extra={"tenant_id": tenant_id, "call_id": call_id, "error": type(error).__name__},
@@ -169,7 +170,7 @@ class CallArtifactArchiver:
             stored_object.size_bytes,
         )
         if artifact_id is None:
-            CALL_LIFECYCLE_ARTIFACTS.labels(kind, "already_stored").inc()
+            POST_CALL_ARTIFACTS.labels(kind, "already_stored").inc()
             logger.info("call artifact already recorded", extra={"tenant_id": tenant_id, "call_id": call_id,
                                                                  "kind": kind})
             return
@@ -186,7 +187,7 @@ class CallArtifactArchiver:
             self.source_service,
         )
         await save_event_to_outbox(connection, stored_event)
-        CALL_LIFECYCLE_ARTIFACTS.labels(kind, "stored").inc()
+        POST_CALL_ARTIFACTS.labels(kind, "stored").inc()
         logger.info(
             "call artifact stored",
             extra={"tenant_id": tenant_id, "call_id": call_id, "artifact_id": artifact_id, "kind": kind,

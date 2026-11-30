@@ -39,7 +39,7 @@ from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.tracing import get_tracer
 
 from services.billing import repository
-from services.billing.invoice_totals import calculate_invoice_totals, needs_payment
+from services.billing.invoice_totals import InvoiceTotals, calculate_invoice_totals, needs_payment
 from services.billing.metrics import BILLING_INVOICED_AMOUNT, BILLING_INVOICES_FINALIZED, BILLING_PAYMENTS
 from services.billing.payments.base import (
     PAYMENT_STATUS_FAILED,
@@ -145,61 +145,78 @@ class InvoiceCloser:
 
             totals = calculate_invoice_totals(line_amounts)
             invoice_needs_payment = needs_payment(totals.total_amount)
-            if invoice_needs_payment:
-                new_status = INVOICE_STATUS_FINALIZED
-            else:
-                new_status = INVOICE_STATUS_PAID   # nothing to charge
-            await repository.finalize_invoice(connection, tenant_id, invoice_id, totals, new_status)
-
-            finalized_event = DomainEvent(
-                event_type=EventType.INVOICE_FINALIZED,
-                source_service=self.settings.service_name,
-                tenant_id=str(tenant_id),
-                correlation_id=str(invoice_id),
-                payload={
-                    "invoice_id": str(invoice_id),
-                    "period_start": invoice["period_start"].isoformat(),
-                    "period_end": invoice["period_end"].isoformat(),
-                    "total_amount": str(totals.total_amount),
-                    "currency": invoice["currency"],
-                    "line_count": totals.line_count,
-                },
+            finalized_event = await self._save_finalized_invoice(
+                connection, tenant_id, invoice_id, invoice, totals, invoice_needs_payment
             )
-            await save_event_to_outbox(connection, finalized_event)
-
-            BILLING_INVOICES_FINALIZED.labels(str(invoice_needs_payment).lower()).inc()
-            BILLING_INVOICED_AMOUNT.labels(invoice["currency"]).inc(float(totals.total_amount))
-            logger.info(
-                "invoice finalized",
-                extra={"tenant_id": str(tenant_id), "invoice_id": str(invoice_id),
-                       "total_amount": str(totals.total_amount), "line_count": totals.line_count},
-            )
-
             if not invoice_needs_payment:
                 return None, True
 
-            idempotency_key = payment_idempotency_key(invoice_id)
-            payment_id = await repository.insert_payment(
-                connection, tenant_id, invoice_id, totals.total_amount, invoice["currency"], idempotency_key
+            payment_to_charge = await self._create_payment_for_invoice(
+                connection, tenant_id, invoice_id, invoice, totals, finalized_event
             )
-            if payment_id is None:
-                # Cannot normally happen (an invoice is finalized once); the reconcile job owns it.
-                logger.warning("payment for invoice already exists", extra={"invoice_id": str(invoice_id)})
-                return None, True
+        return payment_to_charge, True
 
-            initiated_event = finalized_event.create_follow_up(
-                EventType.PAYMENT_INITIATED,
-                {
-                    "payment_id": str(payment_id),
-                    "invoice_id": str(invoice_id),
-                    "amount": str(totals.total_amount),
-                    "currency": invoice["currency"],
-                },
-                self.settings.service_name,
-            )
-            await save_event_to_outbox(connection, initiated_event)
+    async def _save_finalized_invoice(
+        self, connection, tenant_id, invoice_id, invoice, totals: InvoiceTotals, invoice_needs_payment: bool
+    ) -> DomainEvent:
+        """Invoice -> 'finalized' (or 'paid' when there is nothing to charge) + invoice.finalized in the outbox."""
+        if invoice_needs_payment:
+            new_status = INVOICE_STATUS_FINALIZED
+        else:
+            new_status = INVOICE_STATUS_PAID   # nothing to charge
+        await repository.finalize_invoice(connection, tenant_id, invoice_id, totals, new_status)
 
-        payment_to_charge = PaymentToCharge(
+        finalized_event = DomainEvent(
+            event_type=EventType.INVOICE_FINALIZED,
+            source_service=self.settings.service_name,
+            tenant_id=str(tenant_id),
+            correlation_id=str(invoice_id),
+            payload={
+                "invoice_id": str(invoice_id),
+                "period_start": invoice["period_start"].isoformat(),
+                "period_end": invoice["period_end"].isoformat(),
+                "total_amount": str(totals.total_amount),
+                "currency": invoice["currency"],
+                "line_count": totals.line_count,
+            },
+        )
+        await save_event_to_outbox(connection, finalized_event)
+
+        BILLING_INVOICES_FINALIZED.labels(str(invoice_needs_payment).lower()).inc()
+        BILLING_INVOICED_AMOUNT.labels(invoice["currency"]).inc(float(totals.total_amount))
+        logger.info(
+            "invoice finalized",
+            extra={"tenant_id": str(tenant_id), "invoice_id": str(invoice_id),
+                   "total_amount": str(totals.total_amount), "line_count": totals.line_count},
+        )
+        return finalized_event
+
+    async def _create_payment_for_invoice(
+        self, connection, tenant_id, invoice_id, invoice, totals: InvoiceTotals, finalized_event: DomainEvent
+    ) -> PaymentToCharge | None:
+        """INSERT the 'pending' payment + payment.initiated in the outbox. None if the payment already exists."""
+        idempotency_key = payment_idempotency_key(invoice_id)
+        payment_id = await repository.insert_payment(
+            connection, tenant_id, invoice_id, totals.total_amount, invoice["currency"], idempotency_key
+        )
+        if payment_id is None:
+            # Cannot normally happen (an invoice is finalized once); the reconcile job owns it.
+            logger.warning("payment for invoice already exists", extra={"invoice_id": str(invoice_id)})
+            return None
+
+        initiated_event = finalized_event.create_follow_up(
+            EventType.PAYMENT_INITIATED,
+            {
+                "payment_id": str(payment_id),
+                "invoice_id": str(invoice_id),
+                "amount": str(totals.total_amount),
+                "currency": invoice["currency"],
+            },
+            self.settings.service_name,
+        )
+        await save_event_to_outbox(connection, initiated_event)
+
+        return PaymentToCharge(
             payment_id=str(payment_id),
             tenant_id=str(tenant_id),
             invoice_id=str(invoice_id),
@@ -208,7 +225,6 @@ class InvoiceCloser:
             idempotency_key=idempotency_key,
             causation_id=initiated_event.event_id,
         )
-        return payment_to_charge, True
 
     # ------------------------------------------------------------------
     # Job 2: reconcile pending payments

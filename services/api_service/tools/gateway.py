@@ -143,18 +143,6 @@ class ToolGateway:
             await self._save_failed(call, invocation_id, request, execution.error_message, duration_ms)
             return error_response(request.provider_tool_call_id, execution.error_message)
 
-    async def already_recorded(self, provider_tool_call_id: str, tenant_id: UUID | str | None = None) -> bool:
-        """
-        True when we already saved a tool_invocations row for this tool call (of this tenant).
-        Without a tenant we answer False: run_tool_call() then detects the duplicate itself.
-        """
-        if tenant_id is None:
-            return False
-        row = await repository.get_tool_invocation_by_provider_id(
-            self.database, _to_uuid(tenant_id), provider_tool_call_id
-        )
-        return row is not None
-
     async def stored_response(self, provider_tool_call_id: str, tenant_id: UUID | str | None = None) -> dict:
         """Build the answer for a duplicate tool call from the tool_invocations table (same tenant only)."""
         row = None

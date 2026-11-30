@@ -15,3 +15,10 @@ COMMERCE_MOCK_WEBHOOKS_SENT = Counter(
     "Signed commerce webhooks sent to the API",
     ["webhook_type", "outcome"],
 )
+
+# CRM writes: call outcomes recorded by the post-call processor (created/updated/customer_not_found).
+COMMERCE_MOCK_CALL_OUTCOMES = Counter(
+    "commerce_mock_call_outcomes_total",
+    "Call outcomes written to the fake CRM",
+    ["outcome"],
+)

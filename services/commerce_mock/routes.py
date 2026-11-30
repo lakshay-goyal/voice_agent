@@ -8,6 +8,10 @@ Lookups (used live by the agent's tools through MockHttpCommerceProvider):
     GET  /stores/{store_id}/customers?phone=
     POST /stores/{store_id}/customers          (register an extra customer for a demo)
 
+CRM (written after a call by the post-call processor, idempotent per call id):
+    PUT  /stores/{store_id}/call-outcomes/{call_id}
+    GET  /stores/{store_id}/call-outcomes?phone=
+
 Webhook simulation (what a real store would do on its own):
     POST /simulate/order-delayed | refund-requested | order-shipped
 
@@ -19,7 +23,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from services.commerce_mock.metrics import COMMERCE_MOCK_LOOKUPS
+from services.commerce_mock.metrics import COMMERCE_MOCK_CALL_OUTCOMES, COMMERCE_MOCK_LOOKUPS
 from services.commerce_mock.store_data import StoreData
 from services.commerce_mock.webhook_sender import (
     CommerceWebhookSender,
@@ -44,6 +48,15 @@ class NewCustomerRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     email: str | None = None
     loyalty_tier: str = "standard"
+
+
+class CallOutcomeRequest(BaseModel):
+    """Body of PUT /stores/{store_id}/call-outcomes/{call_id}."""
+
+    customer_phone: str = Field(min_length=4, max_length=32)
+    intent: str = Field(min_length=1, max_length=64)
+    resolution_status: str = Field(min_length=1, max_length=64)
+    summary: str = Field(default="", max_length=4000)
 
 
 class SimulateWebhookRequest(BaseModel):
@@ -130,6 +143,28 @@ async def add_customer(store_id: str, body: NewCustomerRequest, request: Request
         "loyalty_tier": body.loyalty_tier,
     }
     return store_data.add_customer(store_id, customer)
+
+
+@router.put("/stores/{store_id}/call-outcomes/{call_id}")
+async def save_call_outcome(store_id: str, call_id: str, body: CallOutcomeRequest, request: Request) -> dict:
+    """CRM update: note the call's intent, resolution and summary on the customer (PUT = safe to repeat)."""
+    store_data = get_store_data(request)
+    require_store(store_data, store_id)
+    if store_data.find_customer_by_phone(store_id, body.customer_phone) is None:
+        COMMERCE_MOCK_CALL_OUTCOMES.labels("customer_not_found").inc()
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    call_outcome = {"call_id": call_id, **body.model_dump()}
+    created = store_data.save_call_outcome(store_id, call_id, call_outcome)
+    COMMERCE_MOCK_CALL_OUTCOMES.labels("created" if created else "updated").inc()
+    return {"call_id": call_id, "created": created}
+
+
+@router.get("/stores/{store_id}/call-outcomes")
+async def list_call_outcomes(store_id: str, phone: str, request: Request) -> dict:
+    store_data = get_store_data(request)
+    require_store(store_data, store_id)
+    return {"call_outcomes": store_data.list_call_outcomes(store_id, phone)}
 
 
 @router.post("/simulate/{action}")

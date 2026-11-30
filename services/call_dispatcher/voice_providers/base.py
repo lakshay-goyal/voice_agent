@@ -25,7 +25,6 @@ class OutboundCallRequest:
     customer_name: str
     assistant: dict                  # built by shared.voice.assistant_builder.build_assistant
     phone_number_id: str | None      # the TENANT's outbound line at the provider (caller id)
-    scenario: str = "happy"          # only used by the simulator
     extra_metadata: dict = field(default_factory=dict)   # e.g. {"order_id": "ORD-1234"}
 
     def metadata(self) -> dict:

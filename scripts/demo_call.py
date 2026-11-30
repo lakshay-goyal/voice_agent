@@ -208,7 +208,15 @@ def check_no_answer_redials(api: httpx.Client) -> bool:
 
 
 def check_recording_artifact(api: httpx.Client, calls: list[dict]) -> bool:
-    """At least one finalized acme call has a 'recording' artifact that downloads as audio."""
+    """
+    At least one finalized acme call has a 'recording' artifact that downloads as audio.
+    We wait a little: the post-call processor copies the recording AFTER call.finalized.
+    """
+    return wait_until(lambda: has_downloadable_recording(api, calls),
+                      "a finalized acme call has its recording in storage")
+
+
+def has_downloadable_recording(api: httpx.Client, calls: list[dict]) -> bool:
     for call in calls:
         if call.get("status") != "finalized":
             continue
@@ -219,9 +227,8 @@ def check_recording_artifact(api: httpx.Client, calls: list[dict]) -> bool:
         download = api.get(f"/artifacts/{recordings[0]['id']}/download")
         content_type = download.headers.get("content-type", "")
         if download.status_code == 200 and content_type.startswith("audio/") and download.content[:4] == b"RIFF":
-            print(f"  ok: call {call['id']} has its recording in storage ({len(download.content)} bytes, {content_type})")
+            print(f"  call {call['id']} recording: {len(download.content)} bytes, {content_type}")
             return True
-    print("  FAILED: no finalized acme call has a downloadable recording artifact")
     return False
 
 

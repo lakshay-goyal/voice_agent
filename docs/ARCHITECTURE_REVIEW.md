@@ -4,7 +4,7 @@ This review compares the **original code** (the one-hour first version, before t
 architecture diagram `Untitled-2026-09-14-2344.excalidraw.svg`. It then records where the **completed code** implements
 each part. The integration contract is `docs/CONTRACTS.md`.
 
-The document has six parts:
+The document has nine parts:
 
 1. **Traceability matrix.** Every label in the diagram: the original state, and the files that implement it now.
 2. **Code-quality findings** in the original code, with `file:line`, severity, failure scenario, fix and current status.
@@ -12,6 +12,9 @@ The document has six parts:
 4. **Intentional simplifications.** Local stand-ins for Google Cloud products and "Provider TBD" items.
 5. **Verification.** What was run and what it showed.
 6. **Known remaining limitations.**
+7. **Second round** (closing the remaining gaps).
+8. **Call workflow traceability** against the owner's call flow (live call, call end, after the call), with a sequence diagram and the remaining gaps.
+9. **Structure audit** (SOLID / factory / beginner-readability) of `services/` and `shared/`.
 
 ### How to read paths
 
@@ -60,7 +63,7 @@ that use a local stand-in say "implemented (simplified: …)"; section 4 explain
 | 14 | tool.succeeded / failed | ellipse | **implemented**: `gateway.py:166-184` | implemented: `api_service/tools/gateway.py`, `scheduler/jobs/sweep_stuck_tools.py` | — |
 | 15 | call.received / started | ellipse | **implemented**: `call_resolver.py:68-80`, `handlers.py:110-122` | implemented: `api_service/webhooks/call_resolver.py`, `call_envelope.py` | — |
 | 16 | call.ended / failed | ellipse | **implemented** | implemented: `api_service/webhooks/call_envelope.py`, `call_dispatcher/dispatcher.py`, `call_dispatcher/reconciliation.py` | — |
-| 17 | transfer / report | ellipse | **partial**: `call.transfer_requested` only | implemented: `api_service/transfers/service.py`, `webhooks/call_envelope.py` (`forwarding` → `call.transferred`), `call_lifecycle/consumer.py` | — |
+| 17 | transfer / report | ellipse | **partial**: `call.transfer_requested` only | implemented: `api_service/transfers/service.py`, `webhooks/call_envelope.py` (`forwarding` → `call.transferred`; end-of-call-report → `call_reports` row + `call.report.received`, `m015`), `call_lifecycle/consumer.py` | — |
 | 18 | commerce.* | ellipse | **missing** | implemented: `api_service/commerce_webhooks/` (`routes.py`, `normalizer.py`, `service.py`) | — |
 | 19 | payment.* / config.* | ellipse | **missing** | implemented: `billing/payments/settlement.py`, `api_service/payments/`, `api_service/agent_configs/service.py` | — |
 | 20 | Cloud Storage — Knowledge / call artifacts | box | **missing**: only `calls.recording_url` | implemented (simplified: SeaweedFS S3 instead of GCS): `shared/storage/` (`base.py`, `local_provider.py`, `minio_provider.py` = generic S3 client, `gcs_provider.py`, `factory.py`), compose `object-storage` (`chrislusf/seaweedfs:3.80`, `infra/object-storage/s3.json`), `m011` (`call_artifacts`) | Keys start with `tenants/<tenant_id>/` |
@@ -69,14 +72,14 @@ that use a local stand-in say "implemented (simplified: …)"; section 4 explain
 | 23 | Event Processing — Outbox relay / workflow handlers; Retries / reconciliation | box | **partial**: outbox relay only | implemented: `outbox_relay/` (`relay.py`, `quarantine.py`), `workflow_engine/` (`commerce_workflows.py`, `campaign_workflows.py`, `billing_workflows.py`), `call_dispatcher/reconciliation.py`, `m007` | — |
 | 24 | Cloud Pub/Sub — Domain events / subscriptions; Dead-letter routing | box | **implemented** (Redis Streams) | implemented (simplified: Redis Streams): `shared/events/event_bus.py`, `shared/events/base_consumer.py`; Pub/Sub adapter `shared/events/pubsub_event_bus.py` (not run) | — |
 | 25 | Audit Log Writer — All accepted domain events | box | **implemented**, no tenant/retention | implemented: `audit_writer/`, `scheduler/jobs/retention_cleanup.py` | `tests/test_audit_terminal.py` |
-| 26 | Call Lifecycle Manager — State / finalization | box | **implemented** | implemented: `call_lifecycle/` (`consumer.py`, `finalizer.py`, `artifacts/archiver.py`) | — |
+| 26 | Call Lifecycle Manager — State / finalization | box | **implemented** | implemented: `call_lifecycle/` (`consumer.py`, `finalizer.py`, `outcome.py`); everything after `call.finalized` (artifacts, summary, intent/resolution, CRM, notifications, callback) lives in `post_call_processor/` | Moved on branch `feat/workflow-alignment`, see section 8 |
 | 27 | Usage Metering — Voice + tool usage ledger | box | **implemented**, global rate card | implemented: `usage_metering/` (`consumer.py`, `rate_card.py`, `pricing.py`), `m008` (`rate_cards`, `usage_records.rate_card_id/currency/unit`) | — |
 | 28 | Billing — Rated usage / invoices | box | **missing** | implemented: `billing/` (`consumer.py`, `invoicing.py`, `periods.py`, `invoice_totals.py`, `routes.py`), `api_service/billing/`, `m008` (`invoices`, `billing_line_items`, `payments`) | — |
 | 29 | Notification Module — Summaries / alerts | box | **partial**: e-mail only, SMS printed | implemented: `notification_service/` (`consumer.py`, `channel_router.py`, `delivery.py`, `alerts/templates.py`), `m011` (`notifications.template`, `source_event_type`) | — |
 | 30 | Observability — Logs / traces / alerts | box | **partial**: no alerts, Alertmanager or Grafana | implemented: `infra/prometheus/alert_rules.yml`, `infra/alertmanager/alertmanager.yml`, `infra/grafana/` (provisioning + `dashboards/voice_agent_overview.json`), `event_telemetry/`, `api_service/alerts/` | No tables needed (no 010) |
 | 31 | Shared DB commit — Idempotent consumer transaction; State + outbox | box | **implemented**: `base_consumer.py:143-158`, `outbox.py` | implemented: `shared/events/base_consumer.py`, `shared/events/outbox.py` (`MissingTenantError`) | — |
 | 32 | call.finalized | ellipse | **implemented** | implemented: `call_lifecycle/finalizer.py` | — |
-| 33 | notification.requested | ellipse | **implemented** | implemented: `call_lifecycle/finalizer.py`, `workflow_engine/billing_workflows.py` | — |
+| 33 | notification.requested | ellipse | **implemented** | implemented: `post_call_processor/notifications.py`, `workflow_engine/billing_workflows.py`, `workflow_engine/commerce_workflows.py` | The lifecycle no longer emits it (see row 53) |
 | 34 | usage.recorded | ellipse | **implemented** (thin payload) | implemented: `usage_metering/consumer.py` (full rated payload) | — |
 | 35 | Payment provider — Provider TBD | ellipse | **missing** | implemented (simplified: fake, provider TBD): `billing/payments/` (`base.py`, `fake_provider.py`, `factory.py`, `settlement.py`, `status.py`), `api_service/payments/` | — |
 | 36 | Email / SMS provider — Provider TBD | ellipse | **partial**: SMS printed via the e-mail console sender | implemented (simplified: console/fake SMS, provider TBD): `notification_service/senders/`, `notification_service/sms/` (`base.py`, `console_sender.py`, `fake_sender.py`, `factory.py`) | — |
@@ -89,7 +92,7 @@ that use a local stand-in say "implemented (simplified: …)"; section 4 explain
 | 38 | "Vapi + Google Cloud \| Multi-tenant \| Live request path and durable domain events" | note | **partial**: not multi-tenant | implemented (simplified: local GCP stand-ins): `m002`, `shared/tenancy.py`, `tests/test_tenant_isolation.py` | — |
 | 39 | Lane 01 / Call initiation & live requests | note | **partial** | implemented: rows 1–12 | — |
 | 40 | Lane 02 / Capture every material call, tool & business event | note | **partial** | implemented: `shared/events/event_types.py` (call, tool, commerce, payment, config, campaign, invoice, artifact and alert events) | — |
-| 41 | Lane 03 / Event subscribers — independent consumer transactions | note | **partial** | implemented: 8 consumer groups (audit, event-telemetry, lifecycle, metering, billing, notification, workflow-engine, task-queue) | — |
+| 41 | Lane 03 / Event subscribers — independent consumer transactions | note | **partial** | implemented: 9 consumer groups (audit, event-telemetry, lifecycle, post-call-processor, metering, billing, notification, workflow-engine, task-queue) | — |
 | 42 | LEGEND (rectangle / ellipse / diamond / dashed = async / dotted = telemetry) | note | n/a | implemented: async = outbox → `EventBus`; telemetry = OTel + Prometheus | Notation only |
 
 ### 1c. Note rules
@@ -106,7 +109,7 @@ that use a local stand-in say "implemented (simplified: …)"; section 4 explain
 | 50 | Acknowledge async webhooks after durable commit | note | **implemented** | implemented: `webhooks/handlers.py`, `commerce_webhooks/service.py` (202 after commit), `payments/service.py` | — |
 | 51 | Outbox relay publishes | note | **implemented** | implemented: `outbox_relay/relay.py` | — |
 | 52 | Consumers deduplicate before commit/ack | note | **implemented** | implemented: `shared/events/base_consumer.py` (`processed_events`) | — |
-| 53 | Lifecycle emits call.finalized / notification.requested | note | **implemented** | implemented: `call_lifecycle/finalizer.py` | — |
+| 53 | Lifecycle emits call.finalized / notification.requested | note | **implemented** | implemented (moved): `call_lifecycle/finalizer.py` emits `call.finalized`; `notification.requested` is emitted one step later by `post_call_processor/notifications.py` (consumer of `call.finalized`) | Deliberate deviation from the diagram: the lifecycle only finalizes |
 | 54 | Metering rates unique billable units and emits usage.recorded | note | **implemented** | implemented: `usage_metering/consumer.py`, `usage_metering/repository.py` | — |
 | 55 | Billing consumes only rated usage | note | **missing** | implemented: `billing/consumer.py` (interested in `usage.recorded` only) | — |
 | 56 | Avoid counting calls twice | note | **partial** | implemented: unique `source_key` (metering) + line items unique per usage record (`m008`) | — |
@@ -137,7 +140,7 @@ that use a local stand-in say "implemented (simplified: …)"; section 4 explain
 | 81 | OPERATIONS: Rate card remains TBD | note | **partial** | implemented (simplified: demo prices): `usage_metering/rate_card.py`, `m008` `rate_cards` | — |
 | 82 | OPERATIONS: SLOs remain TBD | note | **missing** | implemented (simplified: draft thresholds): `infra/prometheus/alert_rules.yml` (10 rules) | — |
 | 83 | Provider webhooks (including commerce and payments) enter the Application API | note | **partial** | implemented: `webhooks/routes.py`, `commerce_webhooks/routes.py`, `payments/routes.py`, `alerts/routes.py` | — |
-| 84 | Artifact upload/download is performed by application code | note | **missing** | implemented: `call_lifecycle/artifacts/archiver.py`, `api_service/knowledge/service.py`, `api_service/artifacts/` | — |
+| 84 | Artifact upload/download is performed by application code | note | **missing** | implemented: `post_call_processor/artifacts/archiver.py` (+ `recording_downloader.py`), `api_service/knowledge/service.py`, `api_service/artifacts/` | — |
 | 85 | The database stores references | note | **partial** | implemented: `call_artifacts.storage_key` (`m011`), `knowledge_articles.storage_key` (`m004`) | — |
 
 ### 1d. Arrow labels
@@ -217,7 +220,7 @@ Line numbers refer to the **pre-change snapshot**. There are 30 findings: 3 crit
 | F16 | medium | Stream trimming (`maxlen=100_000`) can drop unread events | **fixed**: no MAXLEN on publish; scheduler `trim_event_stream` trims only entries every group read and acked (`shared/events/stream_trim.py`); `event_stream_health` gauges + `ConsumerLagHigh` / `ConsumerPendingStuck` alerts; Redis `noeviction` |
 | F17 | medium | No-answer outbound jobs marked completed | **fixed**: `services/workflow_engine/redial_workflows.py` redials no-answer/busy/voicemail outbound calls up to `max_no_answer_redials` with growing delay (migration 013, `tests/test_redial_policy.py`, demo check) |
 | F18 | medium | Stuck-job recovery: no cap, no event, wrong home | **partly fixed**: moved to `scheduler` → `call_dispatcher/reconciliation.py::recover_stuck_jobs`, which emits `call_job.failed`. **Open:** no attempt cap on the reset loop |
-| F19 | medium | Missed-webhook timeout is blunt and loses late reports | **partly fixed**: configurable `missed_webhook_minutes` + a separate in-progress timeout (`reconciliation.py::reconcile_calls`). **Open:** no provider status poll; a late `call.ended` for a timed-out call is still ignored (`call_lifecycle/consumer.py:113`) |
+| F19 | medium | Missed-webhook timeout is blunt and loses late reports | **partly fixed**: configurable `missed_webhook_minutes` + a separate in-progress timeout (`reconciliation.py::reconcile_calls`). **Open:** no provider status poll; a late `call.ended` for a timed-out call is still ignored (`call_lifecycle/consumer.py` `handle_call_ended`, by the forward-only status rule) |
 | F20 | medium | Agent config global, edited in place, not cached | **fixed**: `agent_configs/service.py` (versions + `config.*`), `agent_configs/cache.py`, `m003`; `tests/test_agent_config_cache.py` |
 | F21 | medium | Call-job API has no idempotency key | **fixed**: `call_jobs/schemas.py` `idempotency_key` → `shared/scheduling/call_scheduler.py` |
 | F22 | medium | No retention controls | **fixed**: `scheduler/jobs/retention_cleanup.py`. Stored objects are not deleted (section 6) |
@@ -227,7 +230,7 @@ Line numbers refer to the **pre-change snapshot**. There are 30 findings: 3 crit
 | F26 | medium | Global rate card; thin `usage.recorded` | **fixed**: `usage_metering/rate_card.py`, `m008` `rate_cards`; `tests/test_rate_card.py` |
 | F27 | low | Webhook handler and tools mix responsibilities | **fixed**: `webhooks/` split into `classifier.py`, `tenant_resolver.py`, `call_envelope.py`, `tool_envelope.py` and `live_lookup.py`; tools no longer run raw SQL |
 | F28 | low | Normalizer edge cases | **partly fixed**: the gateway import is gone (`webhooks/tool_envelope.py`). **Open:** non-inbound call types still map to `outbound` (`webhooks/normalizer.py:67`), and the dedupe key still embeds a raw timestamp (`:86`) |
-| F29 | low | Too clever / leaky code | **partly fixed**: `choose_scenario` moved to `call_dispatcher/scenarios.py` with tests, and redaction has tests (`tests/test_redaction.py`). **Open:** the tool list is still kept in both `tools/registry.py` and `assistant_builder.py::TOOL_DEFINITIONS` |
+| F29 | low | Too clever / leaky code | **partly fixed**: scenario choice now lives in ONE place, `voice_simulator/scenarios/factory.py::scenario_for_reason`, with tests (see S6), and redaction has tests (`tests/test_redaction.py`). **Open:** the tool list is still kept in both `tools/registry.py` and `assistant_builder.py::TOOL_DEFINITIONS` |
 | F30 | low | Knowledge search: unescaped wildcard, no tenant | **fixed**: `knowledge/repository.py` (tenant-filtered pgvector search), `m004` |
 
 ### 2b. Details (original code)
@@ -501,3 +504,277 @@ Final verification (fresh `docker compose --profile emulators down -v` + `up -d 
 healthchecked one healthy, migrations 001-014 applied; demo passed twice; pytest 432 passed (incl. emulator
 integration tests); Prometheus 16/16 targets up, 12 alert rules, none firing; one Jaeger trace spans 13 services;
 24 transcript + 18 recording artifacts; 4 Stripe payments succeeded; 0 dead letters; zero ERROR lines in logs.
+
+---
+
+## 8. Call workflow traceability (owner's 32-step flow)
+
+This section follows one **inbound** call through the owner's target flow and points at the code that does each
+step. Paths follow the rule at the top of this file (relative to `services/` unless they start with `shared/`,
+`db/`, `infra/` or `tests/`). Every `file:line` was read in the working tree of branch `feat/workflow-alignment`
+on 2026-11-27. Another agent was fixing code at the same time, so the function name is given next to each line
+number: if a line moved a little, search for the name.
+
+**Status values:** **matches** = the code does what the step says; **partial** = it is done, but differently or only
+in part (the note says how); **gap** = missing or wrong.
+
+**Outbound calls** take a different route for steps 1-7. The call-dispatcher loads the agent config and creates the
+`calls` row itself (`call_dispatcher/dispatcher.py:142` `check_and_prepare`, `:182` `start_dialing`), then builds the
+assistant and asks Vapi to dial (`:277` `dial`). No `call.received` is emitted for outbound calls (CONTRACTS: "inbound
+only"). From step 8 on, the two directions are the same.
+
+### 8a. Sequence diagram
+
+```
+ Customer      Vapi / voice-simulator          api (webhooks + Secure Tool Gateway)        Postgres (one tx each)
+    |  dials tenant line  |                                  |                                       |
+    |-------------------->|  assistant-request ------------->| resolve tenant (trusted mapping)      |
+    |                     |                                  | inbox row + calls row (queued) ------>| + call.received
+    |                     |<-- {assistant: prompt, model,    | load config (cache) + build_assistant |
+    |                     |     voice, tools, server URL} ---|                                       |
+    |                     |  status-update ringing --------->| inbox + status ringing -------------->|
+    |                     |  status-update in-progress ----->| inbox + once-per-call marker -------->| + call.started
+    |  talks  (STT -> LLM inside Vapi; no tool needed -> Vapi answers directly)                      |
+    |                     |  tool-calls -------------------->| inbox row per tool call ------------->|
+    |                     |                                  | tool_invocations 'requested' -------->| + tool.requested
+    |                     |                                  | authorize -> run tool (RAG / commerce) |
+    |                     |                                  | row 'succeeded' / 'failed' ---------->| + tool.succeeded / tool.failed
+    |<-- TTS answer ------|<-- {results: [...]} -------------|                                       |
+    |    (repeat per question)                               |                                       |
+    |  hangs up           |  status-update ended ----------->| inbox + once-per-call marker -------->| + call.ended
+    |                     |  end-of-call-report ------------>| inbox + call_reports row ------------>| + call.report.received
+                                                                                                     |
+          outbox-relay (only publisher) -> Redis Streams "domain-events" -> consumer groups ---------+
+          (each consumer: its own idempotent transaction = processed_events row + its writes + its outbox events)
+
+  call.started / call.ended / call.transferred --> call-lifecycle  (the only owner of the status: in_progress,
+                                                                    forwarding, ended; forward-only, duplicates ignored)
+  tool.succeeded ----------------------------> usage-metering      (source_key tool:<invocation_id>) --usage.recorded-->
+                                               billing             (open-invoice line)  --billing.usage.accrued-->
+  call.report.received ----------------------> call-lifecycle      (conversation + report on calls row, outcome,
+                                                                    status finalized | failed) --call.finalized-->
+  call.finalized ----------------------------> usage-metering      (source_key voice:<call_id>, talk time only)
+                                                 --usage.recorded--> billing --billing.usage.accrued-->
+  call.finalized ----------------------------> post-call-processor (transcript + recording -> storage --artifact.stored-->,
+                                                                    summary, intent + resolution, CRM update,
+                                                                    --notification.requested--> notification
+                                                                       --notification.sent | notification.failed-->,
+                                                                    callback? --call_job.scheduled--> task-queue
+                                                                       --HTTP at due time--> call-dispatcher,
+                                                                    --call.post_processed-->)
+  call.finalized (outbound, no answer) ------> workflow-engine     (redial job)
+  every event -------------------------------> audit-writer        (audit_log, PII masked, terminal)
+                                               event-telemetry     (Prometheus counters, terminal)
+  dashboard  <-- GET /api/calls, /api/calls/{id}, /api/usage, /api/invoices, /api/billing/accrued
+```
+
+### 8b. Call start (steps 1-11)
+
+| Step | Owner's step | What the code does | Where (`file:line` `name`) | Status |
+|---|---|---|---|---|
+| 1 | Customer calls the business | A real caller dials through Vapi/PSTN. Locally `POST /simulate/inbound` starts a fake inbound call | `voice_simulator/routes.py:93-94` `simulate_inbound_call` | matches (simulated locally) |
+| 2 | Customer dials the business phone number | The dialled tenant line travels in `message.call.phoneNumber` / `phoneNumberId`; the simulator fills it from its line table | `voice_simulator/call_session.py:59` `to_vapi_call`, `voice_simulator/phone_lines.py:18` `phone_number_id_for`; read by `api_service/webhooks/normalizer.py:38-57` `read_tenant_line` | matches |
+| 3 | Vapi receives the call and sends a request to our backend | Vapi sends `assistant-request` to `POST /webhooks/vapi` (shared secret checked). The handler classifies it ("Request type?") | `api_service/webhooks/routes.py:22-46` `receive_vapi_webhook`; `api_service/webhooks/handlers.py:61-84` `handle`; `api_service/webhooks/classifier.py:30-38`; simulator: `voice_simulator/call_runner.py:40-47` → `voice_simulator/webhook_client.py:94` `request_assistant` | matches |
+| 4 | Backend identifies the business | Tenant from TRUSTED data only: our `calls` row by provider id → `metadata.call_id` → `tenant_phone_numbers` by number → by phone-number id. Only `active` tenants. Unknown line → HTTP 403 | `api_service/webhooks/tenant_resolver.py:81-108` `resolve_tenant`; `api_service/webhooks/repository.py:32-54`; `api_service/webhooks/handlers.py:137-140` | matches |
+| 5 | Backend retrieves the business-specific agent configuration, prompt and tools | Default config from the in-memory TTL cache → database → built-in fallback; `build_assistant` turns it into the Vapi assistant (prompt + customer name, model, voice, tool definitions with server URL + secret) | `api_service/webhooks/live_lookup.py:42-54` `load_default_config`; `api_service/agent_configs/cache.py:50-58` `get_default_config`; `api_service/webhooks/handlers.py:147-154`; `shared/voice/assistant_builder.py:94-107` `build_tool_list`, `:110-140` `build_assistant` | partial: runs AFTER steps 6-7 (see gap G2) |
+| 6 | Backend registers the call in PostgreSQL | Inbox row, then `calls` row (status `queued`, tenant, tenant line, customer matched by `(tenant_id, phone)`, `agent_config_id`) in one transaction; a duplicate webhook re-uses the row | `api_service/webhooks/handlers.py:137-144` `_handle_assistant_request`; `api_service/webhooks/call_resolver.py:20-38` `get_or_create_call`, `:41-76` `_create_call`; `api_service/webhooks/repository.py:99-119` `insert_call`; `api_service/webhooks/inbox.py:21-39` `save_to_inbox` | matches |
+| 7 | Fires `call.received` | Outbox row in the same transaction as the new `calls` row (inbound only) | `api_service/webhooks/call_resolver.py:78-92` | matches |
+| 8 | Vapi connects the customer with the AI agent | We answer `{"assistant": ...}`; Vapi plays `firstMessage` and starts the conversation. Simulator: stores the assistant, sends `ringing` then `in-progress` | `api_service/webhooks/handlers.py:154`; simulator `voice_simulator/call_runner.py:47`, `voice_simulator/scenarios/happy_path.py:12-15` | matches (inside Vapi) |
+| 9 | Fires `call.started` | `status-update in-progress` → `call.started` (payload from the existing calls row + webhook time), same transaction as the inbox row. The API does NOT write the status. At most once per call: a marker inbox row `call-event:<call id>:call.started` | `api_service/webhooks/call_envelope.py:154` `_handle_status_update`, `:184` `_save_event_once`, `:113` `build_call_started_payload`; `api_service/webhooks/normalizer.py:89` `build_call_event_key` | matches |
+| 10 | Call Lifecycle Manager updates the call status | The lifecycle consumer locks the row and sets `in_progress` on `call.started` (+ `started_at`), only if that is a step forward; a duplicate or late event changes nothing | `call_lifecycle/consumer.py:100` `handle_call_started`, `:203` `_can_move_call`; `call_lifecycle/call_status.py:35` `can_move_to`; `call_lifecycle/repository.py:47` `mark_call_in_progress` | matches (G1 fixed) |
+| 11 | Audit Logger registers the events | Audit-writer consumes every event (empty `interested_event_types` = all) and stores one masked `audit_log` row per event; terminal (emits nothing) | `audit_writer/consumer.py:41-53` `AuditWriterConsumer`; `audit_writer/repository.py:9-34` `insert_audit_entry` | matches |
+
+### 8c. During the call (steps 12-28; steps 11-26 repeat per question)
+
+Steps 12-15 and 24 happen **inside Vapi** (speech-to-text, the LLM and text-to-speech). Our code only decides what
+Vapi gets: `shared/voice/assistant_builder.py:110-140` `build_assistant` builds the system prompt (tenant prompt +
+customer name + call reason), `model` (provider `openai`, `llm_model` from the config, the tool list), `voice`
+(`voice_id`), `server` (our `/webhooks/vapi` URL + secret) and `serverMessages`; `:15-89` `TOOL_DEFINITIONS` are the
+JSON schemas the LLM reads to decide when to call a tool; `:94-107` `build_tool_list` keeps only the config's
+`enabled_tools`. **The voice-simulator fakes Vapi without any STT or LLM:** each scenario is a fixed script. Lines
+are added as text (`voice_simulator/call_session.py:117-123` `assistant_says` / `user_says`), and the "LLM decision"
+to call a tool is hard-coded in the script (e.g. `voice_simulator/scenarios/happy_path.py:24-36` always calls
+`get_customer_profile` for inbound callers, then `search_knowledge_base`). The scenario is picked from the call
+reason (`voice_simulator/scenarios/factory.py:40-60` `choose_scenario_name`).
+
+| Step | Owner's step | What the code does | Where (`file:line` `name`) | Status |
+|---|---|---|---|---|
+| 12 | Customer starts talking | Vapi. Simulator: `user_says(...)` | `voice_simulator/call_session.py:121-123` | matches (inside Vapi) |
+| 13 | Vapi converts speech to text | Vapi STT; the simulator writes text directly | — (no code of ours) | matches (inside Vapi) |
+| 14 | LLM understands the query | Vapi runs the model we configured in `assistant.model` | `shared/voice/assistant_builder.py:130-135` | matches (inside Vapi) |
+| 15 | No tool needed → agent responds directly | Vapi answers without calling us. Simulator: `assistant_says(...)` | `voice_simulator/call_session.py:117-119` | matches (inside Vapi) |
+| 16 | Tool needed → Vapi sends a tool request to our backend | `tool-calls` webhook → TOOL_ENVELOPE → `ToolCallRequest` objects (arguments may be a dict or JSON text) | `api_service/webhooks/handlers.py:78-79`, `:113-129` `_handle_tool_envelope`; `api_service/webhooks/tool_envelope.py:32-46` `read_tool_calls`; simulator `voice_simulator/webhook_client.py:101` `call_tool` | matches |
+| 17 | Backend registers the tool invocation | One inbox row per tool call (dedupe key `<call>:tool:<toolCallId>`), then a `tool_invocations` row with status `requested`. A repeated tool call id stops here and gets the stored answer | `api_service/webhooks/handlers.py:121-123`; `api_service/tools/gateway.py:105-110` `run_tool_call`, `:215-233` `_save_requested` | matches |
+| 18 | Fires `tool.requested` | Outbox row in the same transaction as the `requested` row, BEFORE the tool runs | `api_service/tools/gateway.py:227-232` | matches |
+| 19 | Backend validates permissions and executes the tool | Authorize: tenant permission row (fail closed) AND tool enabled in the call's agent config; denied → `not_authorized`. Execute with an 8 s timeout; the tool gets the trusted `tenant_id` and `tool_invocation_id` (idempotency key for side effects) | `api_service/tools/gateway.py:113-125`, `:127-129`, `:175-202` `_execute`; `api_service/tools/authorization.py:46-64` `decide_tool_access`, `:92-100` `authorize` | matches |
+| 20 | Tool retrieves info from RAG, Shopify/commerce, CRM or another API | RAG: pgvector search on the tenant's chunks → full text → ILIKE. Commerce: `lookup_order` / `get_product_info` / `lookup_commerce_customer` through `CommerceProvider` (store id from `tenant_integrations`, never from arguments). "CRM" = the commerce customers API + our own `customers` table (`get_customer_profile`); there is no separate CRM read API | `api_service/tools/search_knowledge_base.py:55-85` `_search`; `api_service/tools/lookup_order.py:29-61`; `api_service/tools/commerce_tool_support.py:23-36` `CommerceTool`; `shared/commerce/factory.py:16` | partial: no separate CRM read (gap G7) |
+| 21 | Backend saves the tool result | `tool_invocations` → `succeeded` (result) or `failed` (error), only if the stuck-tool sweep has not closed it already | `api_service/tools/gateway.py:235-245` `_save_succeeded`, `:253-263` `_save_failed` | matches |
+| 22 | Fires `tool.succeeded` or `tool.failed` | Outbox row in the same transaction as step 21 | `api_service/tools/gateway.py:246-251`, `:264-269` | matches |
+| 23 | Backend returns the result to Vapi | `{"results": [{"toolCallId", "result": "<json string>"}]}` (or `error`) in the HTTP response; never waits for the bus | `api_service/tools/gateway.py:67-73`, `:139-144`; `api_service/webhooks/handlers.py:128-129` | matches |
+| 24 | Vapi responds to the customer | Vapi LLM + TTS with `assistant.voice`. Simulator turns the result into a sentence | `shared/voice/assistant_builder.py:136`; simulator `voice_simulator/scenarios/base.py:45-57` `search_knowledge`, `voice_simulator/scenarios/happy_path.py:35-36` | matches (inside Vapi) |
+| 25 | Audit Logger registers the tool execution | `tool.requested` / `tool.succeeded` / `tool.failed` reach the audit-writer like every event | `audit_writer/consumer.py:47-53` | matches |
+| 26 | Usage Metering records billable tool usage | `tool.succeeded` → rated `tool_call` row, `source_key = tool:<tool_invocation_id>` (UNIQUE). `tool.failed` is not billable (metric only) | `usage_metering/consumer.py:85-93` `handle_tool_succeeded`, `:95-101` `handle_tool_failed`; `usage_metering/repository.py:32-64` `insert_usage_record` | matches |
+| 27 | Fires `usage.recorded` | Only when the insert was new; same transaction; money as decimal strings | `usage_metering/consumer.py:108-142` `_record_usage` | matches |
+| 28 | Billing updates the business's accrued charges (`billing.usage.accrued`) | Adds `total_cost` to the tenant's OPEN invoice for the period (upsert) + one `billing_line_items` row (UNIQUE `source_key`) + `billing.usage.accrued` (amount + new invoice subtotal), one transaction | `billing/consumer.py:66-114` `handle_event`; `billing/repository.py:33-62` `add_amount_to_open_invoice`, `:65-94` `insert_line_item`; `billing/accrual.py:18-33` | matches |
+
+### 8d. Call end
+
+| Step | Owner's step | What the code does | Where (`file:line` `name`) | Status |
+|---|---|---|---|---|
+| E1 | Customer hangs up | Vapi. Simulator: `end_call` sends the hang-up, waits, then sends the report | `voice_simulator/scenarios/base.py:59-75` `end_call` | matches |
+| E2 | Vapi sends a call-ended webhook (`status-update` `ended`) | CALL_ENVELOPE path | `voice_simulator/scenarios/base.py:71`; `api_service/webhooks/handlers.py:172-192` `_handle_call_envelope`; `api_service/webhooks/call_envelope.py:168-169` | matches |
+| E3 | Backend registers the webhook (inbox) | Inbox row (UNIQUE `provider, provider_event_key`, secrets redacted); a duplicate stops here; `{"ok": true}` only after commit | `api_service/webhooks/handlers.py:180-184`; `api_service/webhooks/inbox.py:21-39`; dedupe key `api_service/webhooks/normalizer.py:83-86` `build_dedupe_key` | matches |
+| E4 | Fires `call.ended` | `call.ended` (hang-up facts: reason, time) in the same transaction as the inbox row; the API does NOT write the status. At most once per call (marker `call-event:<call id>:call.ended`) | `api_service/webhooks/call_envelope.py:179` `_handle_hang_up`, `:184` `_save_event_once` | matches |
+| E5 | Lifecycle sets status ENDED | The lifecycle locks the row and sets `ended` (+ `ended_at`, `ended_reason`) only if that is a step forward (never after `finalized` / `failed`) | `call_lifecycle/consumer.py:108` `handle_call_ended`, `:203` `_can_move_call`; `call_lifecycle/repository.py:79` `mark_call_ended` | matches (G1 fixed) |
+| E6 | Audit logs | `call.ended` → `audit_log` | `audit_writer/consumer.py:47-53` | matches |
+| E7 | Vapi sends the end-of-call report | `end-of-call-report` with reason, times, duration, summary, transcript, recording URL, messages | simulator `voice_simulator/scenarios/base.py:77-101` `send_end_of_call_report`; `api_service/webhooks/handlers.py:186-188` | matches |
+| E8 | Backend saves the report (`call_reports`) | Closes an open transfer first, then inserts `call_reports` (UNIQUE `(tenant_id, call_id)`); a second report emits nothing | `api_service/webhooks/call_envelope.py:183-212` `_handle_end_of_call_report`, `:85-103` `build_call_report_payload`; `api_service/webhooks/repository.py:182-207` `insert_call_report`; `db/migrations/015_post_call_processing.sql` | matches |
+| E9 | Fires `call.report.received` | Payload = the report + `call_report_id`; same transaction | `api_service/webhooks/call_envelope.py:214-217` | matches |
+| E10 | Lifecycle finalizes when the required information is available | On `call.report.received` (the report = the required information): lock the call, skip if already finalized, copy the report onto the `calls` row, store every line in `call_messages`, decide the outcome (`completed` / `failed` / `transferred`), set `finalized` / `failed`, complete the call job. A report without a prior `call.ended` also counts as the end | `call_lifecycle/consumer.py:117-151` `handle_call_report_received`; `call_lifecycle/outcome.py:35-54` `decide_call_outcome`, `:57-70` `should_finalize`; `call_lifecycle/finalizer.py:35-63` `finalize` | partial: no fallback when the report never comes (gaps G3, G4) |
+| E11 | Fires `call.finalized` | Follow-up event in the same transaction (customer, job, direction, outcome, duration, reason, summary, tool count) | `call_lifecycle/finalizer.py:65-80` | matches |
+
+### 8e. After the call
+
+| Step | Owner's step | What the code does | Where (`file:line` `name`) | Status |
+|---|---|---|---|---|
+| A1 | Usage Metering calculates final call consumption without double counting tool usage | `call.finalized` → ONE voice row `voice:<call_id>` priced per second; `tool_call_count` is ignored on purpose (tools were billed one by one in step 26); a replay hits the same `source_key` | `usage_metering/consumer.py:74-83` `handle_call_finalized` (rule in the docstring `:19-25`); `tests/test_usage_metering_no_double_count.py` | matches |
+| A2 | Registers usage in PostgreSQL | `usage_records` insert, `ON CONFLICT (source_key) DO NOTHING` | `usage_metering/repository.py:32-64` | matches |
+| A3 | Fires `usage.recorded` | Same as step 27 | `usage_metering/consumer.py:127-142` | matches |
+| A4 | Billing calculates charges | The PRICE is calculated by usage-metering with the tenant's rate card; billing never re-prices (diagram rule "Billing consumes only rated usage") and only adds `total_cost` | `usage_metering/pricing.py:74-94` `price_voice_call` / `price_tool_call`; `usage_metering/rate_card.py`; `billing/consumer.py:66-104` | matches (pricing lives in metering, by design) |
+| A5 | Updates the billing ledger for the next invoice | Open invoice subtotal + line item (as step 28); the scheduler's `close_billing_period` later finalizes the invoice and charges it | `billing/repository.py:33-94`; `billing/invoicing.py:98` `close_billing_period` | matches |
+| A6 | Fires `billing.usage.accrued` | Once per new line item | `billing/consumer.py:108-114`; `billing/accrual.py:18-33` | matches |
+| A7 | Post-call processor stores transcript and recording references | `call.finalized` → transcript JSON (only if something was said) and the recording (downloaded from allowed hosts, size-capped) into object storage; `call_artifacts` row (UNIQUE `(call_id, kind)`) + `artifact.stored`. Storage/download errors are logged and skipped | `post_call_processor/processor.py:136-149` `store_artifacts`; `post_call_processor/artifacts/archiver.py:82-112` `archive_transcript`, `:114-155` `archive_recording`, `:157-189` `_record_artifact` | matches |
+| A8 | Generates / registers the summary | Provider summary if present, else a short generated one from `call_messages` / transcript; written to `calls.summary` only when it is empty | `post_call_processor/analysis/summary.py:57-79` `build_summary`; `post_call_processor/processor.py:109-111`; `post_call_processor/repository.py:112-141` `save_post_call_conclusions` | partial: keyword rules, no LLM (gap G8) |
+| A9 | Identifies intent + resolution status | `CallAnalyzer` (keyword rules: tools used first, then customer words) → `calls.intent`, `calls.resolution_status`, `post_processed_at` | `post_call_processor/analysis/keyword_analyzer.py:80-109`, `:115-126`; `post_call_processor/analysis/factory.py:17`; `post_call_processor/processor.py:103-111` | partial: keyword rules, no LLM (gap G8) |
+| A10 | Updates the CRM if required | Only calls with a customer + phone and a tenant store; `CrmUpdater.record_call_outcome` keyed by call id; CRM down → raise → event retried / dead-lettered | `post_call_processor/processor.py:173-202` `update_crm`; `post_call_processor/crm/mock_http_updater.py:47`; `post_call_processor/crm/factory.py:21` | matches (CRM = commerce-mock call-outcomes API) |
+| A11 | Fires `notification.requested` if required | Plan (pure function): failed → support alert; transferred → support note + customer summary; else customer summary (e-mail, else SMS); one event per notification | `post_call_processor/processor.py:204-224` `request_follow_up_notifications`; `post_call_processor/notifications.py:40-65` `plan_notifications`, `:104-120` `request_notifications` | matches |
+| A12 | Notification Module sends | `notifications` row `pending` (UNIQUE source event) → channel router (SMTP / Twilio adapter) with retries for temporary errors | `notification_service/consumer.py:72-132`; `notification_service/delivery.py:52` `deliver_with_retries` | partial: the send runs inside the consumer's DB transaction (gap G6) |
+| A13 | Fires `notification.sent` / `notification.failed` | Status update + follow-up event, same transaction; a failure is stored, not retried | `notification_service/consumer.py:138-159` `_record_success`, `:161-185` `_record_failure` | matches |
+| A14 | Callback required → scheduled call via Cloud Tasks | Only `completed` calls that need a callback (not opted out, not already booked by the `schedule_callback` tool, not itself a callback): `schedule_call_job` (key `callback:<call_id>`) → `call_job.scheduled` → task-queue (Redis sorted set = Cloud Tasks twin) → at the due time `POST /tasks/dial-call-job` → dispatcher | `post_call_processor/processor.py:151-171` `book_callback_if_needed`; `post_call_processor/callbacks.py:50-68` `decide_callback`, `:109-132` `schedule_callback`; `shared/scheduling/call_scheduler.py:51`; `task_queue/consumer.py:43-60`; `task_queue/delivery.py:134` `deliver_one`; `call_dispatcher/routes.py:44`; `call_dispatcher/dispatcher.py:116-137` | matches (Cloud Tasks simplified) |
+| A15 | Observability records metrics and errors throughout | Every consumer: one trace span per event, `EVENTS_CONSUMED` / processing time / end-to-end age, dead letter on final failure; event-telemetry counts every event; a `metrics.py` per service; 12 Prometheus alert rules | `shared/events/base_consumer.py:231-269` `_handle_once`, `:271` `_dead_letter`; `event_telemetry/consumer.py:101-165`; `post_call_processor/metrics.py`; `infra/prometheus/alert_rules.yml` | matches |
+| A16 | Audit Logger registers all material events | Every event, including `call.finalized`, `usage.recorded`, `billing.usage.accrued`, `artifact.stored`, `notification.*`, `call.post_processed` | `audit_writer/consumer.py:41-53`; timeline `api_service/calls/routes.py:60` `get_call_timeline` | matches |
+| A17 | Business dashboard shows call history, summary, usage and charges | Calls table with summary, intent, resolution, tool count and cost (voice + tools from `usage_records`); call details; usage ledger; invoices; accrued charges of the open period | `api_service/dashboard/static/dashboard.html:97-114` (`TABLES`), `:195` `loadCallDetails`, `:220-222` `loadAccruedCharges`; `api_service/calls/repository.py:19-30` `CALL_OVERVIEW_SELECT`; `api_service/billing/routes.py:83-96` `accrued_charges` | matches |
+
+Not in the owner's flow but emitted: `call.post_processed` (`post_call_processor/processor.py:226-249` `emit_post_processed`), the
+summary of what the post-call processor concluded, and (during a transfer) a live human-handoff e-mail to support:
+the post-call processor also consumes `call.transfer_requested` (`post_call_processor/handoff.py`, wired in
+`post_call_processor/consumer.py`). This was being added by another agent while this section was written.
+
+### 8f. Remaining gaps
+
+- **G1 - Call status has two writers (steps 10, E5). FIXED (option b).** The call-lifecycle worker is now the
+  only writer of `in_progress`, `forwarding`, `ended` and `finalized` / `failed`-on-finalize. It locks the row and
+  moves only forward (`call_lifecycle/call_status.py` `can_move_to`, order `queued < ringing < in_progress <
+  forwarding < ended < finalized | failed`; `tests/test_call_status.py`). The API only records the webhook and emits
+  `call.started` / `call.ended`, at most once per call thanks to a marker inbox row `call-event:<call id>:<event>`
+  (`api_service/webhooks/call_envelope.py` `_save_event_once`; the webhook's own dedupe key contains the timestamp,
+  so it alone would let a repeated status through). `ringing` stays an API write: a raw provider fact with no event
+  in the owner's flow, only from `queued`, used by the silent-call timeout. The dispatcher still marks `failed` in
+  the same transaction as `call.failed` (it is the "already reported" marker for the next reconcile run).
+  `reconcile_calls` reads the API's markers, so a call whose `call.started` / `call.ended` the lifecycle has not
+  processed yet is not failed as silent (`call_dispatcher/repository.py` `fail_calls_missing_webhooks`).
+- **G2 - Inbound order is 4 → 6 → 7 → 5, and two config reads can disagree.** The call row and `call.received` are
+  committed (`api_service/webhooks/handlers.py:137-144`) before the config is loaded (`:147`). The row's
+  `agent_config_id` comes from the database (`api_service/webhooks/call_resolver.py:54-55`), but the assistant sent
+  to Vapi comes from the cache (`api_service/webhooks/live_lookup.py:42-54`). For up to `config_cache_seconds` after
+  a config is activated, Vapi can be offered tools that the tool authorizer then denies (it checks the call row's
+  config, `api_service/tools/authorization.py:80-90`), or the other way round. **Fix:** load the config once through
+  the cache before creating the call and pass its id into `get_or_create_call`.
+- **G3 - Hang-up without a report is finalized as `failed`.** `reconcile_calls` fails calls that stay `ended` longer
+  than `missed_webhook_minutes` (`call_dispatcher/repository.py:413-451` `fail_calls_missing_webhooks`), which leads to
+  `call.failed` → outcome `failed`. A real 10-minute conversation whose report was lost gets no voice usage (duration
+  is NULL), a "call failed" alert and resolution `failed`; a late report is then ignored
+  (`call_lifecycle/outcome.py:57-70` `should_finalize`). **Fix:** for `ended` calls, finalize from the `call.ended`
+  data (`ended_at - started_at`, outcome `completed`) instead of failing them, or accept a late report.
+- **G4 - Calls stuck in `forwarding` are never reconciled.** The reconcile query only looks at `queued`, `ringing`,
+  `in_progress` and `ended` (`call_dispatcher/repository.py:413-451`). If both the hang-up and the report of a
+  transferred call are lost, the call stays `forwarding` forever: no `call.finalized`, no voice usage, no post-call
+  work. **Fix:** treat `forwarding` like `in_progress` in that query.
+- **G5 - Steps 12-15 and 24 are never exercised locally.** The simulator scripts both sides of the conversation and
+  the tool choice (`voice_simulator/scenarios/*.py`), so the prompt, `TOOL_DEFINITIONS` descriptions and the LLM's
+  tool choice are only tested with real Vapi. `build_assistant` also hard-codes model provider `openai` and voice
+  provider `vapi` (`shared/voice/assistant_builder.py:130-136`); only the model name and voice id come from the
+  config. **Fix:** a short manual Vapi test checklist in the README; optionally add `llm_provider` /
+  `voice_provider` to the agent config.
+- **G6 - Notification sending happens inside the consumer's DB transaction** (`notification_service/consumer.py:97-132`).
+  A slow SMTP / SMS provider holds a pooled connection; a commit failure after a successful send can send twice.
+  This is open finding F24. **Fix:** commit the `pending` row first, send outside the transaction, then record the
+  result in a second short transaction.
+- **G7 - No separate CRM read during the call (step 20).** "CRM" means the commerce-mock customers API
+  (`lookup_commerce_customer`) plus our own `customers` table (`get_customer_profile`). That is enough for the
+  demo, but there is no `CrmProvider` for reads; the post-call CRM write uses its own `CrmUpdater`
+  (`post_call_processor/crm/base.py`). **Fix (when a real CRM is chosen):** one `CrmProvider` interface with read and
+  write methods, used by both the tool and the post-call processor.
+- **G8 - Summary, intent and resolution use keyword rules, not an LLM (A8, A9).** `KeywordCallAnalyzer` is behind
+  the `CallAnalyzer` interface, so an LLM analyzer is one new class plus one branch in
+  `post_call_processor/analysis/factory.py`. It is a simplification, not a missing step.
+- **G9 - The post-call processor does network I/O while it holds the call row lock.** Storage upload, recording
+  download and the CRM HTTP call all run inside the `call.finalized` transaction after `lock_finished_call`
+  (`post_call_processor/processor.py:83`, `:100`, `:113`). It is safe (every step is idempotent), but a slow CRM or
+  storage service keeps a DB connection and a row lock busy. **Fix:** acceptable at demo scale; later, move the
+  uploads and the CRM call into their own event handlers (`artifact.requested`, `crm.update_requested`).
+
+---
+
+## 9. Structure audit (SOLID / factory / beginner-readability)
+
+**Scope.** `services/` and `shared/` (about 24k lines of Python), concentrating on the files changed on
+`feat/workflow-alignment` and the 30 largest files. Long functions, deep nesting and SQL outside `repository.py` were
+found with a small `ast` script, then every finding was read by hand. Nitpicks (names, formatting, one-line helpers)
+are left out. The audit itself changed no code; a later behavior-preserving pass fixed S2, S3, S5 (partly), S6 and S8
+and deferred S4 (see **Status** in the table and "Fix pass" below).
+
+**Overall.** The structure is good for a teaching codebase. Almost every service follows the same layout
+(`main.py`, `consumer.py`, `repository.py` = SQL only, small pure-logic modules, `metrics.py`). Every external system
+the diagram names has an interface + factory + local twin (voice, commerce, payment, e-mail, SMS, storage, task queue,
+event bus, embeddings, call analyzer, CRM updater). No functions are huge, there is almost no metaprogramming, and
+comprehensions are simple. The findings below are the places where one part breaks the pattern the rest follows.
+
+**Priority:** **High** = it confuses the ownership of data or the workflow; **Medium** = a clear SOLID or consistency
+break that a first-year student would trip over; **Low** = worth fixing when the file is touched anyway.
+
+| # | Where (`file:line`, as found by the audit) | Issue | Simple fix / **Status** | Priority |
+|---|---|---|---|---|
+| S1 | `api_service/webhooks/repository.py:130-174` and `call_lifecycle/repository.py:38-97` | **Two writers for the same column** (`calls.status` → `in_progress` / `ended`). The API decides and the lifecycle repeats it as a no-op (gap G1). A reader cannot tell which service owns the call state | Choose one owner. **Fixed** the other way round (owner's workflow): the lifecycle owns every live status, the API's `mark_call_in_progress` / `mark_call_forwarding` / `mark_call_ended` are deleted; see G1 | High |
+| S2 | `event_telemetry/consumer.py:118-163` `record_event_metrics` | **Giant `if/elif` chain** (13 branches, 65 lines) on `event.event_type`, while `call_lifecycle/consumer.py:63-73`, `usage_metering/consumer.py:65-69` and `workflow_engine/dispatch_table.py:33-38` use a dispatch table. Adding an event means editing the middle of a long function | One small function per event type + a dict `{EventType.CALL_FAILED: count_call_failed, ...}`; `record_event_metrics` keeps the common counters and looks up the extra one. **Fixed:** 13 `count_*` functions + the `EXTRA_COUNTERS` table (`event_telemetry/consumer.py:156`); same metrics and labels; `tests/test_event_telemetry.py` checks every table entry | Medium |
+| S3 | `call_lifecycle/consumer.py`, `usage_metering/consumer.py`, `workflow_engine/dispatch_table.py`, `notification_service/consumer.py:77-80`, `event_telemetry/consumer.py:118` | **Three different dispatch styles** for the same job: dict built in `__init__`, module-level `WORKFLOW_HANDLERS`, and `if/elif` | Pick one (the module-level table in `workflow_engine/dispatch_table.py` is the easiest to read) and use it in every consumer with more than one event type. **Fixed:** one convention, the "dispatch table" (see "Fix pass" below); the `if/elif` in `event_telemetry` is gone. The single `if ALERT_RAISED / else` in `notification_service/consumer.py` and `post_call_processor/consumer.py` is a two-way choice, not a dispatch, and is left as is | Medium |
+| S4 | `call_dispatcher/repository.py:28` `DispatchRepository` (424 lines, 20 methods) | **The only repository that is a class**; every other `repository.py` is plain module functions. Half of its methods use `self.database`, half take a `connection`. It mixes jobs, calls, tenants, customers, quotas and reconciliation SQL | Make it module functions like the rest, split into `job_repository.py` (claim / dialing / retry / reconcile) and `call_repository.py` (calls rows, missing webhooks); always pass `connection`. **Deferred:** 20 methods and every dispatcher / reconciliation call site would change, and none of this SQL is exercised without Docker (the integration tests need Postgres). Too much churn for a readability gain without a database test run; do it together with the next integration-test pass | Medium |
+| S5 | `outbox_relay/relay.py:83-200` | **SQL mixed with relay logic** (7 statements, no `repository.py` in this service); the dead-letter INSERT at `:174` duplicates `shared/events/base_consumer.py:271-287` `_dead_letter` | Add `outbox_relay/repository.py` (`lock_unpublished_batch`, `mark_published`, `record_failed_attempt`, `quarantine`, `count_backlog`) and one shared `insert_dead_letter(connection, ...)` helper used by both. **Fixed (repository):** `outbox_relay/repository.py` holds all 8 statements word for word (also the cleanup `DELETE` from `cleanup.py`); `relay.py` and `cleanup.py` have no SQL left. **Not shared (on purpose):** the two dead-letter INSERTs are NOT the same: the consumer keeps the tenant only if it still exists (`(SELECT id FROM tenants WHERE id = $6)`) and writes outside a transaction, the relay copies the outbox row's `tenant_id` as is inside its transaction. Merging them would change one statement, so each stays in its own module (documented in `outbox_relay/repository.py::insert_dead_letter`) | Medium |
+| S6 | `call_dispatcher/scenarios.py:14-33` `choose_scenario` and `voice_simulator/scenarios/factory.py:40-60` `choose_scenario_name`; `call_dispatcher/voice_providers/base.py:28` | **The same rule in two places, with different results**: the dispatcher checks "transfer" before "ticket" and treats "delay" as order status, the simulator checks "ticket" first and ignores "delay". A simulator-only `scenario` field also leaks into the provider-neutral `OutboundCallRequest` (`dispatcher.py:301`) | Delete the dispatcher copy and the `scenario` field; the simulator already reads the call reason from the assistant / metadata and picks the script itself. **Fixed:** `call_dispatcher/scenarios.py` and `OutboundCallRequest.scenario` are gone; the dispatcher no longer sends `scenario` (the simulator API still accepts it as optional). ONE rule is left: `voice_simulator/scenarios/factory.py:53` `scenario_for_reason`, written in the dispatcher's order (transfer before ticket, "delay" = order status) with "no-answer" checked last, so outbound calls pick exactly the scenario the old pair picked. `find_order_id` moved to `call_dispatcher/call_reason.py`. Tests: `tests/test_choose_scenario.py` (incl. a round trip `build_assistant` -> `CallSession.call_reason`). Only difference: a reason with a line break is read up to the first line, as the simulator always did for its own fallback | Medium |
+| S7 | `post_call_processor/processor.py:81-131` `process` | **External I/O inside the consumer transaction with a row lock** (storage upload, recording download, CRM HTTP), see gap G9. Same pattern as open finding F24 in `notification_service/consumer.py:97-132` | Keep for now (all steps are idempotent); when it hurts, split into follow-up events so each external call has its own short transaction | Medium |
+| S8 | `workflow_engine/campaign_workflows.py:78-166` `handle_campaign_created` (89 lines); `billing/invoicing.py:133-211` `_finalize_invoice` (79); `workflow_engine/redial_workflows.py:114-190` `handle_call_finalized` (77); `api_service/transfers/service.py:51-117` `request_transfer` (67) | **Long functions** (> 60 lines) that each do several steps in a row | Extract the loop body / each step into a named helper: e.g. `schedule_campaign_customer(...)` for the per-customer loop, `create_payment_for_invoice(...)` for the second half of `_finalize_invoice`. **Fixed** (same statements, same order, same transaction boundaries; every helper takes the caller's `connection`): `campaign_workflows.py` `schedule_campaign_customer` / `_schedule_campaign_call` / `_mark_campaign_launched`; `invoicing.py` `_save_finalized_invoice` / `_create_payment_for_invoice` (both called inside the one `transaction()` block); `redial_workflows.py` `_customer_blocks_redial` / `_schedule_redial_job`; `transfers/service.py` `_find_existing_transfer` / `_find_race_winner` / `_save_transfer_requested_event`. Every one of the four is now under 50 lines | Medium |
+| S9 | `api_service/tools/gateway.py:146-156` `already_recorded` | **Dead code**: no caller anywhere (the duplicate check happens inside `run_tool_call` via `_save_requested` returning `None`). (`notification_templates.py::human_handoff_message` looked unused during the audit but is now used by the new `post_call_processor/handoff.py`.) | Delete `already_recorded`. **Fixed:** deleted | Low |
+| S10 | `call_lifecycle/consumer.py:54-55`, `:191-197` `handle_tool_result`; `:88-95` `handle_call_received`; `:167-171` `handle_transfer_requested` | **Subscriptions that do nothing but log**. `tool.succeeded` / `tool.failed` are the most frequent events, and the lifecycle reads, locks (`processed_events`) and commits each one for a debug log line | Remove `TOOL_SUCCEEDED` / `TOOL_FAILED` from `interested_event_types` (and from the CONTRACTS consumers table); keep `call.received` only if it starts doing something. **Fixed:** tool subscriptions + `handle_tool_result` removed, CONTRACTS updated (`call.received` / `call.transfer_requested` kept: they log + count) | Low |
+| S11 | `shared/events/event_types.py:33`, `:61` | **Stale comments**: `notification.requested` "call lifecycle / workflow / others" and `artifact.stored` "call lifecycle / API". Since this branch they come from the post-call processor | Update the comments to "post-call processor / workflow engine" and "post-call processor / API". **Fixed** (and the CONTRACTS producer of `notification.requested` is now "post-call-processor / workflow-engine": the notification service never emits it) | Low |
+| S12 | `post_call_processor/__init__.py:4-11`, `post_call_processor/processor.py:8-15`, `usage_metering/consumer.py:19-25`, `billing/consumer.py:12`, `billing/accrual.py:4` | **Conflicting step numbers in comments**: "step 22" = store transcript, "steps 16-18 (after the call)", "steps 19-21"... These numbers do not match the owner's flow (section 8) or each other | Use step NAMES ("after the call: store artifacts") or the ids from section 8 (A7, A8, ...). **Fixed:** every comment in `post_call_processor/`, `usage_metering/`, `billing/` and the CONTRACTS post-call table now uses the section-8 ids (steps 26-28 during the call, A1-A14 after it) | Low |
+| S13 | `api_service/dependencies.py:88-133` `require_tenant` | **SQL inside the auth dependency** (API-key lookup, tenant exists) instead of `api_service/tenants/repository.py` | Move the two queries to `tenants/repository.py` (`find_tenant_id_by_key_hash`, `tenant_exists`) | Low |
+| S14 | `billing/consumer.py:60-64` | **The consumer also builds the HTTP jobs API** (`InvoiceCloser` + `build_jobs_router`); `billing/invoicing.py:87` `InvoiceCloser` both closes periods and charges / reconciles payments (`:216`, `:247`) | Build the router in `billing/main.py`; split `InvoiceCloser` into `InvoiceCloser` (close + finalize) and `PaymentCharger` (charge + reconcile) | Low |
+| S15 | `shared/events/event_bus.py:69` `EventBus`, `:114` `RedisStreamEventBus`, `:256` `create_event_bus` | **Interface, implementation and factory in one file**, unlike every other swappable system (`base.py` + `<impl>.py` + `factory.py`); the Pub/Sub implementation already sits in its own file | Split into `shared/events/bus/base.py`, `redis_streams.py`, `pubsub.py`, `factory.py` (keep the old import path re-exporting them) | Low |
+| S16 | `shared/voice/assistant_builder.py:15-89`, `:130-136`; `api_service/tools/registry.py:20-31` | **Tool list kept in two places** (open F29), and the Vapi assistant shape (model provider `openai`, voice provider `vapi`) is hard-coded outside the `VoiceProvider` interface | Give each `Tool` class its own `description` + `parameters` and build `TOOL_DEFINITIONS` from the registry; move provider names into the agent config or the voice provider | Low |
+| S17 | `api_service/agent_configs/service.py:69-110` `update_config` | **Five levels of nesting** (`with` span → `try` → `async with` transaction → `if changed` → ...) | Move the body of the transaction into `_save_new_version(connection, ...)` and `_apply_activation(connection, ...)` | Low |
+| S18 | `voice_simulator/scenarios/base.py:104-125` `find_first_article` | **Defensive guessing**: tries four result shapes (`articles`, `results`, `items`, `matches`) although the tool's shape is fixed (`api_service/tools/search_knowledge_base.py:51-53`) | Read `result["articles"]` only | Low |
+
+**Fix pass: the dispatch-table convention (S2 / S3).** Every consumer that handles more than one event type picks
+its handler from a **dispatch table**: a plain `dict` from event type to one small handler, looked up once in
+`handle_event`; no consumer picks its handler with an `if/elif` chain any more. The table lives where its handlers live:
+
+- handlers that are **methods** (they need `self`: settings, a finalizer, a rate card) -> the dict is built in
+  `__init__` as `self.handlers` (`call_lifecycle/consumer.py`, `usage_metering/consumer.py`). This is the default.
+- handlers that are **plain functions** with no state -> the same dict at module level:
+  `workflow_engine/dispatch_table.py::WORKFLOW_HANDLERS` (its keys are also the subscription list) and
+  `event_telemetry/consumer.py::EXTRA_COUNTERS` (`record_event_metrics` stays a plain function so tests can call it).
+
+Both are the same idea; adding an event = one handler + one line in the table. `task_queue/commands.py:35-41`
+(three `if`s that map an event to a command) is a candidate for the same table when that file is next touched.
+
+**Leftover references to the moved modules** (`services/call_lifecycle/artifacts`, `services/call_lifecycle/notification_templates.py`):
+none in Python code, tests, compose or Prometheus config (`grep` over `services/`, `shared/`, `tests/`, `scripts/`,
+`docker-compose.yml`, `infra/`). The directory `services/call_lifecycle/artifacts/` no longer exists. Old `.pyc` files
+may still sit in `services/call_lifecycle/__pycache__/`; they are harmless and git-ignored. The only stale references
+were in this document (rows 26, 33, 53 and 84) and are fixed above, and in the two comments of S11.
+
+**Checked and fine:** every repository except S4 / S5 / S13 is SQL only; every external system has an interface +
+factory (the recording download in `post_call_processor/artifacts/recording_downloader.py` uses `httpx` directly,
+which is fine because it is a plain allow-listed HTTP GET, not a provider); the `lambda`s are one-line factories or
+sort keys; no `eval`, `exec`, `setattr` or dynamic imports outside the two lazy optional-dependency imports in the
+storage and event-bus factories.

@@ -7,8 +7,8 @@ import wave
 import httpx
 import pytest
 
-from services.call_lifecycle.artifacts.archiver import recording_storage_key
-from services.call_lifecycle.artifacts.recording_downloader import (
+from services.post_call_processor.artifacts.archiver import recording_storage_key
+from services.post_call_processor.artifacts.recording_downloader import (
     REASON_HTTP_STATUS,
     REASON_NOT_ALLOWED,
     REASON_NOT_AUDIO,

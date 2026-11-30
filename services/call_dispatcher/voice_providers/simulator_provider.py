@@ -4,6 +4,9 @@ Talks to our own fake Vapi (services/voice_simulator).
 Lets us test the whole system for free, without real phone calls.
 The simulator dedupes on `metadata.dial_idempotency_key`: the same key twice
 returns the SAME call, never a second one.
+
+No "scenario" is sent: the simulator picks its script from the call reason,
+which build_assistant() writes into the assistant's system prompt.
 """
 
 import httpx
@@ -27,7 +30,6 @@ class SimulatorVoiceProvider(VoiceProvider):
             "assistant": request.assistant,
             "metadata": request.metadata(),
             "phone_number_id": request.phone_number_id,
-            "scenario": request.scenario,
         }
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
             response = await client.post(f"{self.simulator_url}/calls", json=body)

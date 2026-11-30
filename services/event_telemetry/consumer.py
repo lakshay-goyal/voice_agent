@@ -52,6 +52,8 @@ KNOWN_BLOCKED_REASONS = {"do_not_call", "no_consent", "tenant_suspended"}
 KNOWN_CALL_OUTCOMES = {"completed", "failed", "transferred"}
 KNOWN_SEVERITIES = {"warning", "critical"}
 KNOWN_CHANNELS = {"email", "sms"}
+KNOWN_RESOLUTION_STATUSES = {"resolved", "unresolved", "transferred", "callback_scheduled", "failed"}
+KNOWN_USAGE_TYPES = {"voice_seconds", "tool_call"}
 
 
 def bounded_label(value: object, allowed_values: set[str]) -> str:
@@ -85,6 +87,89 @@ def event_type_label(event_type: str) -> str:
     return event_type
 
 
+# ----------------------------------------------------------------------
+# One small counter function per event type ("dispatch table" below).
+# Each gets the tenant label and the payload and bumps ONE derived counter.
+# ----------------------------------------------------------------------
+def count_call_failed(tenant: str, payload: dict) -> None:
+    metrics.CALLS_FAILED_OBSERVED.labels(tenant).inc()
+
+
+def count_call_finalized(tenant: str, payload: dict) -> None:
+    outcome = bounded_label(payload.get("outcome"), KNOWN_CALL_OUTCOMES)
+    metrics.CALLS_FINALIZED_OBSERVED.labels(tenant, outcome).inc()
+
+
+def count_call_report_received(tenant: str, payload: dict) -> None:
+    metrics.CALL_REPORTS_RECEIVED_OBSERVED.labels(tenant).inc()
+
+
+def count_call_post_processed(tenant: str, payload: dict) -> None:
+    resolution_status = bounded_label(payload.get("resolution_status"), KNOWN_RESOLUTION_STATUSES)
+    metrics.CALLS_POST_PROCESSED_OBSERVED.labels(tenant, resolution_status).inc()
+
+
+def count_billing_usage_accrued(tenant: str, payload: dict) -> None:
+    usage_type = bounded_label(payload.get("usage_type"), KNOWN_USAGE_TYPES)
+    metrics.BILLING_USAGE_ACCRUED_OBSERVED.labels(tenant, usage_type).inc()
+
+
+def count_tool_failed(tenant: str, payload: dict) -> None:
+    tool_name = bounded_label(payload.get("tool_name"), KNOWN_TOOL_NAMES)
+    metrics.TOOLS_FAILED_OBSERVED.labels(tool_name).inc()
+
+
+def count_payment_failed(tenant: str, payload: dict) -> None:
+    metrics.PAYMENTS_FAILED_OBSERVED.labels(tenant).inc()
+
+
+def count_payment_succeeded(tenant: str, payload: dict) -> None:
+    metrics.PAYMENTS_SUCCEEDED_OBSERVED.labels(tenant).inc()
+
+
+def count_invoice_finalized(tenant: str, payload: dict) -> None:
+    metrics.INVOICES_FINALIZED_OBSERVED.labels(tenant).inc()
+
+
+def count_alert_raised(tenant: str, payload: dict) -> None:
+    severity = bounded_label(payload.get("severity"), KNOWN_SEVERITIES)
+    metrics.ALERTS_RAISED_OBSERVED.labels(severity).inc()
+
+
+def count_call_job_deferred(tenant: str, payload: dict) -> None:
+    reason = bounded_label(payload.get("reason"), KNOWN_DEFERRED_REASONS)
+    metrics.CALL_JOBS_DEFERRED_OBSERVED.labels(reason).inc()
+
+
+def count_call_job_blocked(tenant: str, payload: dict) -> None:
+    reason = bounded_label(payload.get("reason"), KNOWN_BLOCKED_REASONS)
+    metrics.CALL_JOBS_BLOCKED_OBSERVED.labels(reason).inc()
+
+
+def count_notification_failed(tenant: str, payload: dict) -> None:
+    channel = bounded_label(payload.get("channel"), KNOWN_CHANNELS)
+    metrics.NOTIFICATIONS_FAILED_OBSERVED.labels(channel).inc()
+
+
+# Derived business signals (used by alert rules and the Grafana dashboard).
+# To count a new event: write one `count_x` function above and add one line here.
+EXTRA_COUNTERS = {
+    EventType.CALL_FAILED: count_call_failed,
+    EventType.CALL_FINALIZED: count_call_finalized,
+    EventType.CALL_REPORT_RECEIVED: count_call_report_received,
+    EventType.CALL_POST_PROCESSED: count_call_post_processed,
+    EventType.BILLING_USAGE_ACCRUED: count_billing_usage_accrued,
+    EventType.TOOL_FAILED: count_tool_failed,
+    EventType.PAYMENT_FAILED: count_payment_failed,
+    EventType.PAYMENT_SUCCEEDED: count_payment_succeeded,
+    EventType.INVOICE_FINALIZED: count_invoice_finalized,
+    EventType.ALERT_RAISED: count_alert_raised,
+    EventType.CALL_JOB_DEFERRED: count_call_job_deferred,
+    EventType.CALL_JOB_BLOCKED: count_call_job_blocked,
+    EventType.NOTIFICATION_FAILED: count_notification_failed,
+}
+
+
 class EventTelemetryConsumer(BaseEventConsumer):
     """Terminal consumer: event stream -> Prometheus counters. Emits no events, writes no business rows."""
 
@@ -112,41 +197,8 @@ def record_event_metrics(event: DomainEvent) -> None:
     metrics.DOMAIN_EVENT_AGE_SECONDS.labels(event_type).observe(max(age_seconds, 0))
     metrics.DOMAIN_EVENT_LAST_OBSERVED.set(time.time())
 
-    # Derived business signals (used by alert rules and the Grafana dashboard)
-    if event.event_type == EventType.CALL_FAILED:
-        metrics.CALLS_FAILED_OBSERVED.labels(tenant).inc()
-
-    elif event.event_type == EventType.CALL_FINALIZED:
-        outcome = bounded_label(payload.get("outcome"), KNOWN_CALL_OUTCOMES)
-        metrics.CALLS_FINALIZED_OBSERVED.labels(tenant, outcome).inc()
-
-    elif event.event_type == EventType.TOOL_FAILED:
-        tool_name = bounded_label(payload.get("tool_name"), KNOWN_TOOL_NAMES)
-        metrics.TOOLS_FAILED_OBSERVED.labels(tool_name).inc()
-
-    elif event.event_type == EventType.PAYMENT_FAILED:
-        metrics.PAYMENTS_FAILED_OBSERVED.labels(tenant).inc()
-
-    elif event.event_type == EventType.PAYMENT_SUCCEEDED:
-        metrics.PAYMENTS_SUCCEEDED_OBSERVED.labels(tenant).inc()
-
-    elif event.event_type == EventType.INVOICE_FINALIZED:
-        metrics.INVOICES_FINALIZED_OBSERVED.labels(tenant).inc()
-
-    elif event.event_type == EventType.ALERT_RAISED:
-        severity = bounded_label(payload.get("severity"), KNOWN_SEVERITIES)
-        metrics.ALERTS_RAISED_OBSERVED.labels(severity).inc()
-
-    elif event.event_type == EventType.CALL_JOB_DEFERRED:
-        reason = bounded_label(payload.get("reason"), KNOWN_DEFERRED_REASONS)
-        metrics.CALL_JOBS_DEFERRED_OBSERVED.labels(reason).inc()
-
-    elif event.event_type == EventType.CALL_JOB_BLOCKED:
-        reason = bounded_label(payload.get("reason"), KNOWN_BLOCKED_REASONS)
-        metrics.CALL_JOBS_BLOCKED_OBSERVED.labels(reason).inc()
-
-    elif event.event_type == EventType.NOTIFICATION_FAILED:
-        channel = bounded_label(payload.get("channel"), KNOWN_CHANNELS)
-        metrics.NOTIFICATIONS_FAILED_OBSERVED.labels(channel).inc()
+    count_extra = EXTRA_COUNTERS.get(event.event_type)
+    if count_extra is not None:
+        count_extra(tenant, payload)
 
     logger.debug("event observed", extra={"event_id": event.event_id, "event_type": event_type, "tenant_id": tenant})

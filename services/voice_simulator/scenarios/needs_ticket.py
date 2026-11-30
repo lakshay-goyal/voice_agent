@@ -44,7 +44,7 @@ class NeedsTicketScenario(CallScenario):
         call_session.user_says("Okay, thank you.")
         call_session.assistant_says("Our team will contact you soon. Goodbye!")
 
-        await self.send_end_of_call_report(
+        await self.end_call(
             call_session,
             webhook_client,
             ended_reason="assistant-ended-call",

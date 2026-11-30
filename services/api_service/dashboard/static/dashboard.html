@@ -13,6 +13,10 @@
     table { border-collapse: collapse; width: 100%; font-size: 13px; }
     th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eceff3; white-space: nowrap; }
     th { background: #f0f2f5; }
+    td.wide { white-space: normal; min-width: 260px; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: #eef3ff; }
+    h3 { font-size: 15px; margin: 12px 0 6px; }
     input[type=text], input[type=password], input[type=datetime-local], select { padding: 6px; border: 1px solid #c5cbd3; border-radius: 4px; }
     input[type=text], input[type=password] { width: 280px; max-width: 100%; }
     button { padding: 6px 12px; border: 0; border-radius: 4px; background: #2457c5; color: #fff; cursor: pointer; }
@@ -57,7 +61,26 @@
     <span id="campaign-status" class="muted"></span>
   </section>
 
-  <section><h2>Calls</h2><div id="calls" class="table-wrapper muted">Not loaded yet.</div></section>
+  <section>
+    <h2>Calls</h2>
+    <p class="muted">Click a call to see its conversation, tools, files and cost.</p>
+    <div id="calls" class="table-wrapper muted">Not loaded yet.</div>
+  </section>
+  <section>
+    <h2>Call details</h2>
+    <div id="call-detail-header" class="muted">Pick a call above.</div>
+    <h3>Conversation</h3><div id="call-messages" class="table-wrapper muted"></div>
+    <h3>Tools used</h3><div id="call-tools" class="table-wrapper muted"></div>
+    <h3>Usage and cost</h3><div id="call-usage" class="table-wrapper muted"></div>
+    <h3>Stored files</h3><div id="call-artifacts" class="table-wrapper muted"></div>
+  </section>
+  <section>
+    <h2>Accrued charges (this month)</h2>
+    <p id="accrued-total" class="muted">Not loaded yet.</p>
+    <h3>Usage this month</h3><div id="usage-this-period" class="table-wrapper muted"></div>
+    <h3>Open invoices</h3><div id="open-invoices" class="table-wrapper muted"></div>
+  </section>
+  <section><h2>Usage ledger</h2><div id="usage" class="table-wrapper muted">Not loaded yet.</div></section>
   <section><h2>Campaigns</h2><div id="campaigns" class="table-wrapper muted">Not loaded yet.</div></section>
   <section><h2>Call jobs</h2><div id="call-jobs" class="table-wrapper muted">Not loaded yet.</div></section>
   <section><h2>Invoices</h2><div id="invoices" class="table-wrapper muted">Not loaded yet.</div></section>
@@ -70,15 +93,22 @@
     let accessToken = "";
 
     // Which columns each table shows. Keeping it here makes the page easy to change.
+    // wideColumns may wrap onto several lines; onRowClick runs when a row is clicked.
     const TABLES = [
       { elementId: "calls", path: "/api/calls?limit=20",
-        columns: ["created_at", "direction", "status", "customer_phone", "ended_reason", "duration_seconds"] },
+        columns: ["started_at", "ended_at", "direction", "status", "customer_name", "customer_phone",
+                  "duration_seconds", "summary", "intent", "resolution_status", "tool_count",
+                  "usage_cost", "usage_currency"],
+        wideColumns: ["summary"],
+        onRowClick: function (call) { loadCallDetails(call.id); } },
       { elementId: "campaigns", path: "/api/campaigns?limit=20",
         columns: ["created_at", "name", "status", "audience_size", "scheduled_jobs", "start_at"] },
       { elementId: "call-jobs", path: "/api/call-jobs?limit=20",
         columns: ["scheduled_at", "status", "reason", "attempts", "campaign_id", "last_error"] },
+      { elementId: "usage", path: "/api/usage?limit=20",
+        columns: ["recorded_at", "usage_type", "quantity", "unit", "unit_cost", "total_cost", "currency", "call_id"] },
       { elementId: "invoices", path: "/api/invoices",
-        columns: ["period_start", "period_end", "status", "total_amount", "currency"] },
+        columns: ["period_start", "period_end", "status", "line_count", "subtotal", "total_amount", "currency"] },
       { elementId: "notifications", path: "/api/notifications?limit=20",
         columns: ["created_at", "channel", "status", "subject"] },
     ];
@@ -114,7 +144,10 @@
     }
 
     // Build the table with textContent (never innerHTML) so data can never inject HTML / scripts.
-    function renderTable(element, rows, columns) {
+    // options (optional): { wideColumns: [...], onRowClick: function (row) {...} }
+    function renderTable(element, rows, columns, options) {
+      options = options || {};
+      const wideColumns = options.wideColumns || [];
       if (rows.length === 0) {
         showMessage(element, "Nothing here yet.", "muted");
         return;
@@ -130,7 +163,15 @@
         const tableRow = table.insertRow();
         for (const column of columns) {
           const value = row[column];
-          tableRow.insertCell().textContent = (value === null || value === undefined) ? "" : String(value);
+          const cell = tableRow.insertCell();
+          cell.textContent = (value === null || value === undefined) ? "" : String(value);
+          if (wideColumns.includes(column)) {
+            cell.className = "wide";
+          }
+        }
+        if (options.onRowClick) {
+          tableRow.className = "clickable";
+          tableRow.addEventListener("click", function () { options.onRowClick(row); });
         }
       }
       element.textContent = "";
@@ -146,8 +187,53 @@
       } else if (!result.ok) {
         showMessage(element, "Could not load (HTTP " + result.status + ").", "error");
       } else {
-        renderTable(element, asList(result.data), tableInfo.columns);
+        renderTable(element, asList(result.data), tableInfo.columns, tableInfo);
       }
+    }
+
+    // One call: header line + four small tables (all from GET /api/calls/{id}).
+    async function loadCallDetails(callId) {
+      const header = document.getElementById("call-detail-header");
+      const result = await callApi("GET", "/api/calls/" + encodeURIComponent(callId));
+      if (!result.ok) {
+        header.textContent = "Could not load the call (HTTP " + result.status + ").";
+        header.className = "error";
+        return;
+      }
+      const call = result.data;
+      header.className = "";
+      header.textContent = "Call " + call.id + " | " + call.direction + " | " + call.status
+        + " | intent: " + (call.intent || "-") + " | resolution: " + (call.resolution_status || "-")
+        + " | cost: " + call.usage_cost + " " + (call.usage_currency || "")
+        + " | summary: " + (call.summary || "-");
+      renderTable(document.getElementById("call-messages"), call.messages,
+        ["position", "role", "content", "spoken_at"], { wideColumns: ["content"] });
+      renderTable(document.getElementById("call-tools"), call.tool_invocations,
+        ["started_at", "tool_name", "status", "error_message", "finished_at"]);
+      renderTable(document.getElementById("call-usage"), call.usage,
+        ["recorded_at", "usage_type", "quantity", "unit", "unit_cost", "total_cost", "currency"]);
+      renderTable(document.getElementById("call-artifacts"), call.artifacts,
+        ["created_at", "kind", "content_type", "size_bytes", "storage_key"]);
+    }
+
+    // Accrued charges = subtotal of the open invoice(s), plus this month's usage per type.
+    async function loadAccruedCharges() {
+      const totalElement = document.getElementById("accrued-total");
+      const result = await callApi("GET", "/api/billing/accrued");
+      if (!result.ok) {
+        totalElement.textContent = "Could not load (HTTP " + result.status + ").";
+        totalElement.className = "error";
+        return;
+      }
+      const data = result.data;
+      const parts = data.accrued.map(function (item) { return item.amount + " " + item.currency; });
+      totalElement.className = "";
+      totalElement.textContent = "Accrued so far: " + (parts.length ? parts.join(", ") : "0")
+        + " (period " + data.period_start + " to " + data.period_end + ")";
+      renderTable(document.getElementById("usage-this-period"), data.usage_this_period,
+        ["usage_type", "records", "total_quantity", "total_cost", "currency"]);
+      renderTable(document.getElementById("open-invoices"), data.open_invoices,
+        ["period_start", "period_end", "line_count", "subtotal", "currency"]);
     }
 
     async function loadCustomersIntoSelect() {
@@ -225,6 +311,7 @@
       for (const tableInfo of TABLES) {
         await loadTable(tableInfo);
       }
+      await loadAccruedCharges();
       status.textContent = "Connected as " + role + ". Last refresh: " + new Date().toLocaleTimeString()
         + (role === "viewer" ? " (read only: creating campaigns is not allowed)" : "");
     }

@@ -5,7 +5,7 @@
 #            "Cloud Tasks"), object-storage ("Cloud Storage", S3 API), jaeger, prometheus,
 #            alertmanager, grafana
 #  Services: api, outbox-relay, call-dispatcher, call-lifecycle,
-#            usage-metering, billing, notification, audit-writer,
+#            post-call-processor, usage-metering, billing, notification, audit-writer,
 #            event-telemetry, workflow-engine, task-queue, scheduler,
 #            commerce-mock, voice-simulator
 #
@@ -297,6 +297,16 @@ services:
       SERVICE_NAME: call-lifecycle
       METRICS_PORT: "9103"
     command: ["python", "-m", "services.call_lifecycle.main"]
+
+  post-call-processor:  # call.finalized -> artifacts, summary, intent/resolution, CRM, notifications, callback
+    <<: *python-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: post-call-processor
+      METRICS_PORT: "9112"
+      CRM_BASE_URL: http://commerce-mock:8130
+      POST_CALL_CALLBACK_DELAY_SECONDS: "60"   # short for the demo (default 1 hour)
+    command: ["python", "-m", "services.post_call_processor.main"]
 
   usage-metering:
     <<: *python-service

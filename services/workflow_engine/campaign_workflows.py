@@ -75,6 +75,93 @@ async def _choose_agent_config_id(
     return await repository.find_default_agent_config_id(connection, tenant_id)
 
 
+async def _schedule_campaign_call(
+    connection: asyncpg.Connection,
+    event: DomainEvent,
+    context: WorkflowContext,
+    campaign_id: UUID,
+    campaign: asyncpg.Record,
+    agent_config_id: UUID | None,
+    customer_id: UUID,
+) -> asyncpg.Record:
+    """Create the call job for one customer (idempotent per campaign + customer)."""
+    return await schedule_call_job(
+        connection,
+        CallJobRequest(
+            tenant_id=event.tenant_id,
+            customer_id=customer_id,
+            reason=campaign["reason"],
+            source_service=context.source_service,
+            agent_config_id=agent_config_id,
+            scheduled_at=campaign["start_at"],
+            campaign_id=campaign_id,
+            idempotency_key=build_campaign_idempotency_key(campaign_id, customer_id),
+            correlation_id=event.correlation_id,
+            causation_id=event.event_id,
+        ),
+    )
+
+
+async def schedule_campaign_customer(
+    connection: asyncpg.Connection,
+    event: DomainEvent,
+    context: WorkflowContext,
+    campaign_id: UUID,
+    campaign: asyncpg.Record,
+    agent_config_id: UUID | None,
+    customer_id: UUID,
+) -> str | None:
+    """Handle ONE audience customer. Returns the new call job id, or None if the customer was skipped."""
+    customer = await repository.find_customer(connection, event.tenant_id, customer_id)
+    decision = classify_campaign_customer(
+        customer_found_in_tenant=customer is not None,
+        do_not_call=bool(customer["do_not_call"]) if customer is not None else False,
+    )
+
+    if decision == DECISION_SKIP_UNKNOWN_CUSTOMER:
+        # No audience row: the id does not belong to this tenant.
+        WORKFLOW_CAMPAIGN_CUSTOMERS_SKIPPED.labels(reason="unknown_customer").inc()
+        return None
+
+    if decision == DECISION_SKIP_DO_NOT_CALL:
+        await repository.save_audience_member(
+            connection, event.tenant_id, campaign_id, customer_id, call_job_id=None, status="skipped"
+        )
+        WORKFLOW_CAMPAIGN_CUSTOMERS_SKIPPED.labels(reason="do_not_call").inc()
+        return None
+
+    job = await _schedule_campaign_call(
+        connection, event, context, campaign_id, campaign, agent_config_id, customer_id
+    )
+    await repository.save_audience_member(
+        connection, event.tenant_id, campaign_id, customer_id, call_job_id=job["id"], status="scheduled"
+    )
+    WORKFLOW_CALL_JOBS_SCHEDULED.labels(workflow="campaign").inc()
+    return str(job["id"])
+
+
+async def _mark_campaign_launched(
+    connection: asyncpg.Connection,
+    event: DomainEvent,
+    context: WorkflowContext,
+    campaign_id: UUID,
+    call_job_ids: list[str],
+    skipped_customer_ids: list[str],
+) -> None:
+    """campaign.status = 'launched' + `campaign.launched` in the outbox (same transaction)."""
+    await repository.mark_campaign_launched(connection, event.tenant_id, campaign_id)
+    launched_event = event.create_follow_up(
+        EventType.CAMPAIGN_LAUNCHED,
+        {
+            "campaign_id": str(campaign_id),
+            "call_job_ids": call_job_ids,
+            "skipped_customer_ids": skipped_customer_ids,
+        },
+        context.source_service,
+    )
+    await save_event_to_outbox(connection, launched_event)
+
+
 async def handle_campaign_created(event: DomainEvent, connection: asyncpg.Connection, context: WorkflowContext) -> str:
     campaign_id = parse_uuid_or_none(event.payload.get("campaign_id"))
     if campaign_id is None:
@@ -105,58 +192,15 @@ async def handle_campaign_created(event: DomainEvent, connection: asyncpg.Connec
         span.set_attribute("campaign.audience_size", len(customer_ids))
 
         for customer_id in customer_ids:
-            customer = await repository.find_customer(connection, event.tenant_id, customer_id)
-            decision = classify_campaign_customer(
-                customer_found_in_tenant=customer is not None,
-                do_not_call=bool(customer["do_not_call"]) if customer is not None else False,
+            call_job_id = await schedule_campaign_customer(
+                connection, event, context, campaign_id, campaign, agent_config_id, customer_id
             )
-
-            if decision == DECISION_SKIP_UNKNOWN_CUSTOMER:
-                # No audience row: the id does not belong to this tenant.
+            if call_job_id is None:
                 skipped_customer_ids.append(str(customer_id))
-                WORKFLOW_CAMPAIGN_CUSTOMERS_SKIPPED.labels(reason="unknown_customer").inc()
-                continue
+            else:
+                call_job_ids.append(call_job_id)
 
-            if decision == DECISION_SKIP_DO_NOT_CALL:
-                await repository.save_audience_member(
-                    connection, event.tenant_id, campaign_id, customer_id, call_job_id=None, status="skipped"
-                )
-                skipped_customer_ids.append(str(customer_id))
-                WORKFLOW_CAMPAIGN_CUSTOMERS_SKIPPED.labels(reason="do_not_call").inc()
-                continue
-
-            job = await schedule_call_job(
-                connection,
-                CallJobRequest(
-                    tenant_id=event.tenant_id,
-                    customer_id=customer_id,
-                    reason=campaign["reason"],
-                    source_service=context.source_service,
-                    agent_config_id=agent_config_id,
-                    scheduled_at=campaign["start_at"],
-                    campaign_id=campaign_id,
-                    idempotency_key=build_campaign_idempotency_key(campaign_id, customer_id),
-                    correlation_id=event.correlation_id,
-                    causation_id=event.event_id,
-                ),
-            )
-            await repository.save_audience_member(
-                connection, event.tenant_id, campaign_id, customer_id, call_job_id=job["id"], status="scheduled"
-            )
-            call_job_ids.append(str(job["id"]))
-            WORKFLOW_CALL_JOBS_SCHEDULED.labels(workflow="campaign").inc()
-
-        await repository.mark_campaign_launched(connection, event.tenant_id, campaign_id)
-        launched_event = event.create_follow_up(
-            EventType.CAMPAIGN_LAUNCHED,
-            {
-                "campaign_id": str(campaign_id),
-                "call_job_ids": call_job_ids,
-                "skipped_customer_ids": skipped_customer_ids,
-            },
-            context.source_service,
-        )
-        await save_event_to_outbox(connection, launched_event)
+        await _mark_campaign_launched(connection, event, context, campaign_id, call_job_ids, skipped_customer_ids)
 
     logger.info(
         "campaign launched",

@@ -13,8 +13,6 @@ from datetime import datetime
 
 import asyncpg
 
-FINISHED_CALL_STATUSES = ("finalized", "failed")
-
 
 async def get_call(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> asyncpg.Record | None:
     """Read one call (without locking)."""
@@ -23,41 +21,27 @@ async def get_call(connection: asyncpg.Connection, tenant_id: str, call_id: str)
     )
 
 
-async def lock_call_with_customer(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> asyncpg.Record | None:
+async def lock_call(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> asyncpg.Record | None:
     """
-    Read the call row together with its customer and LOCK the call row.
+    Read one call and LOCK its row until the transaction ends.
 
-    WHY lock: two workers could finalize the same call at once (e.g. call.ended
-    and call.failed). FOR UPDATE makes the second one wait and then see the
-    already-finalized status.
+    WHY lock: two workers could change the same call at once (e.g. call.report.received
+    and call.failed, or call.ended and a late call.started). FOR UPDATE makes the second
+    one wait and then see the status the first one wrote, so "check the status order,
+    then update" is safe.
     """
     return await connection.fetchrow(
-        """
-        SELECT calls.*,
-               customers.full_name    AS customer_name,
-               customers.email        AS customer_email,
-               customers.phone_number AS customer_phone_number
-        FROM calls
-        LEFT JOIN customers ON customers.id = calls.customer_id AND customers.tenant_id = calls.tenant_id
-        WHERE calls.tenant_id = $1 AND calls.id = $2
-        FOR UPDATE OF calls
-        """,
+        "SELECT * FROM calls WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
         tenant_id,
         call_id,
     )
 
 
-async def get_customer(connection: asyncpg.Connection, tenant_id: str, customer_id: str) -> asyncpg.Record | None:
-    return await connection.fetchrow(
-        "SELECT id, full_name, phone_number, email FROM customers WHERE tenant_id = $1 AND id = $2",
-        tenant_id,
-        customer_id,
-    )
-
-
-async def get_tenant_alert_email(connection: asyncpg.Connection, tenant_id: str) -> str | None:
-    """Where this tenant wants its operational alerts (None = use the platform support e-mail)."""
-    return await connection.fetchval("SELECT alert_email FROM tenants WHERE id = $1", tenant_id)
+# ----------------------------------------------------------------------
+# Live status changes. The caller has locked the row with lock_call() and
+# checked call_status.can_move_to() first, so these UPDATEs stay simple:
+# the "never move backwards" rule lives in ONE place (call_status.py).
+# ----------------------------------------------------------------------
 
 
 async def mark_call_in_progress(
@@ -71,7 +55,6 @@ async def mark_call_in_progress(
             started_at = COALESCE(started_at, $3, now()),
             updated_at = now()
         WHERE tenant_id = $1 AND id = $2
-          AND status NOT IN ('forwarding', 'ended', 'finalized', 'failed')
         """,
         tenant_id,
         call_id,
@@ -80,21 +63,44 @@ async def mark_call_in_progress(
 
 
 async def mark_call_forwarding(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> None:
-    """The caller is being handed to a human. Never moves a finished call backwards."""
+    """The caller is being handed to a human."""
     await connection.execute(
         """
         UPDATE calls
         SET status = 'forwarding',
             updated_at = now()
         WHERE tenant_id = $1 AND id = $2
-          AND status NOT IN ('ended', 'finalized', 'failed')
         """,
         tenant_id,
         call_id,
     )
 
 
-async def save_end_of_call_report(
+async def mark_call_ended(
+    connection: asyncpg.Connection,
+    tenant_id: str,
+    call_id: str,
+    ended_at: datetime | None,
+    ended_reason: str | None,
+) -> None:
+    """The customer hung up. Values already on the row (e.g. from the report) are kept."""
+    await connection.execute(
+        """
+        UPDATE calls
+        SET status = 'ended',
+            ended_at = COALESCE(ended_at, $3, now()),
+            ended_reason = COALESCE(ended_reason, $4),
+            updated_at = now()
+        WHERE tenant_id = $1 AND id = $2
+        """,
+        tenant_id,
+        call_id,
+        ended_at,
+        ended_reason,
+    )
+
+
+async def save_call_report(
     connection: asyncpg.Connection,
     tenant_id: str,
     call_id: str,
@@ -106,14 +112,18 @@ async def save_end_of_call_report(
     transcript: str | None,
     recording_url: str | None,
 ) -> None:
+    """
+    Copy the end-of-call report onto the call row (the dashboard reads it there).
+    The status is not touched here: the finalizer sets the final status right after.
+    The hang-up's ended_at / ended_reason are kept when the report has none.
+    """
     await connection.execute(
         """
         UPDATE calls
-        SET status = 'ended',
-            started_at = COALESCE(started_at, $3),
-            ended_at = $4,
+        SET started_at = COALESCE(started_at, $3),
+            ended_at = COALESCE($4, ended_at),
             duration_seconds = $5,
-            ended_reason = $6,
+            ended_reason = COALESCE($6, ended_reason),
             summary = $7,
             transcript = $8,
             recording_url = $9,
@@ -189,46 +199,3 @@ async def mark_call_job_completed(connection: asyncpg.Connection, tenant_id: str
         tenant_id,
         call_job_id,
     )
-
-
-async def insert_call_artifact(
-    connection: asyncpg.Connection,
-    tenant_id: str,
-    call_id: str,
-    kind: str,
-    storage_key: str,
-    content_type: str,
-    size_bytes: int,
-) -> str | None:
-    """
-    Remember where an artifact of this call is stored (the bytes are in Cloud Storage).
-
-    Returns the new row id, or None when this call already has an artifact of
-    this kind (UNIQUE (call_id, kind)) - then no second `artifact.stored` is emitted.
-    """
-    artifact_id = await connection.fetchval(
-        """
-        INSERT INTO call_artifacts (tenant_id, call_id, kind, storage_key, content_type, size_bytes)
-        VALUES ($1, $2, $3, $4, $5, $6)
-        ON CONFLICT (call_id, kind) DO NOTHING
-        RETURNING id
-        """,
-        tenant_id,
-        call_id,
-        kind,
-        storage_key,
-        content_type,
-        size_bytes,
-    )
-    return str(artifact_id) if artifact_id else None
-
-
-async def call_artifact_exists(connection: asyncpg.Connection, tenant_id: str, call_id: str, kind: str) -> bool:
-    """True when this call already has an artifact of this kind (lets a replay skip a re-download)."""
-    found_id = await connection.fetchval(
-        "SELECT id FROM call_artifacts WHERE tenant_id = $1 AND call_id = $2 AND kind = $3",
-        tenant_id,
-        call_id,
-        kind,
-    )
-    return found_id is not None

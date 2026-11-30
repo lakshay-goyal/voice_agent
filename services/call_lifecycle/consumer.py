@@ -4,13 +4,26 @@ CallLifecycleConsumer - keeps the `calls` table in sync with what happens on the
 
     call.received            -> check the call row exists (just log)
     call.started             -> status in_progress
-    call.transfer_requested  -> ask the tenant's support team to take over (notification)
+    call.transfer_requested  -> just counted + logged (the API already saved the transfer;
+                                the live heads-up to support is sent by the post-call processor)
     call.transferred         -> status forwarding (the caller is with a human now)
-    call.ended               -> save the report + conversation, store the transcript
-                                and a copy of the recording in Cloud Storage, then FINALIZE
-    call.failed              -> status failed, then emit call.finalized + alert support
-    tool.succeeded / failed  -> nothing to change (the tool count is read from
-                                `tool_invocations` at finalization); only logged
+    call.ended               -> status ended (the customer hung up; we wait for the report)
+    call.report.received     -> save the report + conversation, then FINALIZE
+    call.failed              -> FINALIZE with outcome failed
+
+This worker is the ONLY owner of the call status moves in_progress, forwarding,
+ended and finalized / failed (owner's workflow: "Call Lifecycle Manager updates the
+call status"). The API only records webhooks and emits the events. Events can come
+late or twice, so every move is checked with call_status.can_move_to() on the
+locked row: a status never moves backwards and a duplicate changes nothing.
+
+The call is finalized only when the required information - the end-of-call
+report - is there. A report without a call.ended before it also counts as the end.
+The tool count for call.finalized is read from `tool_invocations`, so tool events
+are not needed here.
+
+Everything after finalization (summary to the customer, alerts to support,
+archiving transcript and recording) is done by the post-call processor.
 
 Transfer details (destination, status, timestamps) are kept by the API in
 `call_transfers`; this worker only moves the call's own status.
@@ -24,16 +37,13 @@ import asyncpg
 from shared.config import Settings
 from shared.database.connection import Database
 from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType
-from shared.storage import StorageProvider, create_storage_provider
 from shared.telemetry.logging_setup import get_logger
 
-from services.call_lifecycle import notification_templates as templates
 from services.call_lifecycle import repository
-from services.call_lifecycle.artifacts.archiver import CallArtifactArchiver
-from services.call_lifecycle.artifacts.recording_downloader import RecordingDownloader
-from services.call_lifecycle.finalizer import CHANNEL_EMAIL, CallFinalizer, request_notification, resolve_support_email
+from services.call_lifecycle.call_status import STATUS_ENDED, STATUS_FORWARDING, STATUS_IN_PROGRESS, can_move_to
+from services.call_lifecycle.finalizer import CallFinalizer
 from services.call_lifecycle.metrics import CALL_LIFECYCLE_TRANSFERS
-from services.call_lifecycle.outcome import OUTCOME_FAILED, decide_call_outcome, parse_timestamp
+from services.call_lifecycle.outcome import OUTCOME_FAILED, decide_call_outcome, parse_timestamp, should_finalize
 
 logger = get_logger(__name__)
 
@@ -46,38 +56,24 @@ class CallLifecycleConsumer(BaseEventConsumer):
         EventType.CALL_RECEIVED,
         EventType.CALL_STARTED,
         EventType.CALL_ENDED,
+        EventType.CALL_REPORT_RECEIVED,
         EventType.CALL_FAILED,
         EventType.CALL_TRANSFER_REQUESTED,
         EventType.CALL_TRANSFERRED,
-        EventType.TOOL_SUCCEEDED,
-        EventType.TOOL_FAILED,
     }
 
-    def __init__(
-        self,
-        database: Database,
-        event_bus: EventBus,
-        settings: Settings,
-        storage: StorageProvider | None = None,
-    ):
+    def __init__(self, database: Database, event_bus: EventBus, settings: Settings):
         super().__init__(database, event_bus, settings)
         self.finalizer = CallFinalizer(settings)
-        # Storage can be passed in by tests; normally the factory picks it from settings.
-        self.archiver = CallArtifactArchiver(
-            storage or create_storage_provider(settings),
-            settings.service_name,
-            RecordingDownloader(settings),
-        )
         # One small handler method per event type (a "dispatch table").
         self.handlers = {
             EventType.CALL_RECEIVED: self.handle_call_received,
             EventType.CALL_STARTED: self.handle_call_started,
             EventType.CALL_ENDED: self.handle_call_ended,
+            EventType.CALL_REPORT_RECEIVED: self.handle_call_report_received,
             EventType.CALL_FAILED: self.handle_call_failed,
             EventType.CALL_TRANSFER_REQUESTED: self.handle_transfer_requested,
             EventType.CALL_TRANSFERRED: self.handle_call_transferred,
-            EventType.TOOL_SUCCEEDED: self.handle_tool_result,
-            EventType.TOOL_FAILED: self.handle_tool_result,
         }
 
     async def handle_event(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
@@ -103,27 +99,48 @@ class CallLifecycleConsumer(BaseEventConsumer):
         logger.info("inbound call received", extra={"tenant_id": event.tenant_id, "call_id": event.call_id})
 
     async def handle_call_started(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
+        """The customer picked up: the call is live (status in_progress)."""
+        if not await self._can_move_call(event, connection, STATUS_IN_PROGRESS):
+            return
         started_at = parse_timestamp(event.payload.get("started_at"))
         await repository.mark_call_in_progress(connection, event.tenant_id, event.call_id, started_at)
         logger.info("call started", extra={"tenant_id": event.tenant_id, "call_id": event.call_id})
 
     async def handle_call_ended(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
+        """
+        The customer hung up. Only the status changes; the call is finalized later,
+        when its end-of-call report arrives (call.report.received).
+        """
+        if not await self._can_move_call(event, connection, STATUS_ENDED):
+            return
+        await repository.mark_call_ended(
+            connection,
+            event.tenant_id,
+            event.call_id,
+            ended_at=parse_timestamp(event.payload.get("ended_at")),
+            ended_reason=event.payload.get("ended_reason"),
+        )
+        logger.info("call ended, waiting for the report", extra={"tenant_id": event.tenant_id,
+                                                                  "call_id": event.call_id})
+
+    async def handle_call_report_received(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
+        """The report is the information we need to finalize: save it, then finalize the call."""
         payload = event.payload
         tenant_id = event.tenant_id
 
-        call = await repository.lock_call_with_customer(connection, tenant_id, event.call_id)
+        call = await repository.lock_call(connection, tenant_id, event.call_id)
         if call is None:
             # Raising makes the base class retry, then dead-letter (so nothing is lost silently).
-            raise ValueError(f"call.ended for unknown call {event.call_id}")
-        if call["status"] in repository.FINISHED_CALL_STATUSES:
-            logger.info("call already finalized, ignoring call.ended", extra={"call_id": event.call_id})
+            raise ValueError(f"call.report.received for unknown call {event.call_id}")
+        if not should_finalize(call["status"], event.event_type):
+            logger.info("call already finalized, ignoring its report", extra={"call_id": event.call_id})
             return
 
         duration_seconds = _to_int_or_none(payload.get("duration_seconds"))
-        ended_reason = payload.get("ended_reason")
-        messages = payload.get("messages") or []
+        # The report's reason wins; the hang-up's reason (call.ended) is the fallback.
+        ended_reason = payload.get("ended_reason") or call["ended_reason"]
 
-        await repository.save_end_of_call_report(
+        await repository.save_call_report(
             connection,
             tenant_id,
             event.call_id,
@@ -133,29 +150,21 @@ class CallLifecycleConsumer(BaseEventConsumer):
             ended_reason=ended_reason,
             summary=payload.get("summary"),
             transcript=payload.get("transcript"),
-            # The provider's URL is always kept; archive_recording below also stores our own copy.
             recording_url=payload.get("recording_url"),
         )
-        await self._save_conversation(connection, tenant_id, event.call_id, messages)
-
-        await self.archiver.archive_transcript(
-            event,
-            connection,
-            transcript=payload.get("transcript"),
-            summary=payload.get("summary"),
-            ended_reason=ended_reason,
-            messages=messages,
-        )
-        await self.archiver.archive_recording(event, connection, payload.get("recording_url"))
+        await self._save_conversation(connection, tenant_id, event.call_id, payload.get("messages") or [])
 
         # Re-read so the finalizer sees the report we just saved.
-        updated_call = await repository.lock_call_with_customer(connection, tenant_id, event.call_id)
+        updated_call = await repository.lock_call(connection, tenant_id, event.call_id)
         outcome = decide_call_outcome(ended_reason, duration_seconds)
         await self.finalizer.finalize(event, connection, updated_call, outcome, ended_reason)
 
     async def handle_call_failed(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
-        """The call never connected (dial failed). The dispatcher decides about retrying the job."""
-        call = await repository.lock_call_with_customer(connection, event.tenant_id, event.call_id)
+        """
+        The call never connected, or its webhooks stopped coming. The dispatcher decides
+        about retrying the job, so the job is not marked completed here.
+        """
+        call = await repository.lock_call(connection, event.tenant_id, event.call_id)
         if call is None:
             logger.warning("call.failed for unknown call", extra={"tenant_id": event.tenant_id,
                                                                   "call_id": event.call_id})
@@ -165,38 +174,20 @@ class CallLifecycleConsumer(BaseEventConsumer):
         await self.finalizer.finalize(event, connection, call, OUTCOME_FAILED, reason, mark_job_completed=False)
 
     async def handle_transfer_requested(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
-        """The AI agent wants a human: tell the tenant's support team who is coming through."""
-        tenant_id = event.tenant_id
-        call = await repository.lock_call_with_customer(connection, tenant_id, event.call_id)
-        customer_name = call["customer_name"] if call else None
-        customer_phone = (call["customer_phone"] or call["customer_phone_number"]) if call else None
-
-        customer_id = event.payload.get("customer_id")
-        if customer_name is None and customer_id:
-            customer = await repository.get_customer(connection, tenant_id, customer_id)
-            if customer is not None:
-                customer_name = customer["full_name"]
-                customer_phone = customer_phone or customer["phone_number"]
-
-        message = templates.human_handoff_message(event.call_id, customer_name, customer_phone,
-                                                  event.payload.get("reason"))
-        support_email = await resolve_support_email(connection, tenant_id, self.settings)
-        await request_notification(
-            event, connection, self.settings, CHANNEL_EMAIL, support_email,
-            message, templates.TEMPLATE_HUMAN_HANDOFF,
-        )
+        """The AI agent asked for a human. The API already saved the transfer; we only count it."""
         CALL_LIFECYCLE_TRANSFERS.labels("requested").inc()
-        logger.info("human handoff requested", extra={"tenant_id": tenant_id, "call_id": event.call_id,
+        logger.info("human handoff requested", extra={"tenant_id": event.tenant_id, "call_id": event.call_id,
                                                       "transfer_id": event.payload.get("transfer_id")})
 
     async def handle_call_transferred(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """
         Vapi reported the transfer result. 'forwarded' -> the call is now with a human
-        (status 'forwarding' until call.ended finalizes it with outcome "transferred").
+        (status 'forwarding' until the report finalizes it with outcome "transferred").
         """
         transfer_status = event.payload.get("status")
         if transfer_status == TRANSFER_STATUS_FORWARDED:
-            await repository.mark_call_forwarding(connection, event.tenant_id, event.call_id)
+            if await self._can_move_call(event, connection, STATUS_FORWARDING):
+                await repository.mark_call_forwarding(connection, event.tenant_id, event.call_id)
             CALL_LIFECYCLE_TRANSFERS.labels("forwarded").inc()
         else:
             CALL_LIFECYCLE_TRANSFERS.labels("failed").inc()
@@ -207,17 +198,32 @@ class CallLifecycleConsumer(BaseEventConsumer):
                    "transfer_id": event.payload.get("transfer_id"), "transfer_status": transfer_status},
         )
 
-    async def handle_tool_result(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
-        """Nothing to store: the API already wrote `tool_invocations`. Logged for the call history."""
-        logger.debug(
-            "tool result seen",
-            extra={"tenant_id": event.tenant_id, "call_id": event.call_id, "event_type": event.event_type,
-                   "tool_name": event.payload.get("tool_name")},
-        )
-
     # ------------------------------------------------------------------
     # Small helpers
     # ------------------------------------------------------------------
+    async def _can_move_call(self, event: DomainEvent, connection: asyncpg.Connection, new_status: str) -> bool:
+        """
+        Lock the call row and check that `new_status` is a step FORWARD.
+
+        WHY: events may arrive twice or late (a retried event, a late webhook).
+        A duplicate or late event must change nothing, so we only answer True
+        when the status really moves forward (see call_status.py).
+        """
+        call = await repository.lock_call(connection, event.tenant_id, event.call_id)
+        if call is None:
+            logger.warning("status event for unknown call", extra={"tenant_id": event.tenant_id,
+                                                                   "call_id": event.call_id,
+                                                                   "event_type": event.event_type})
+            return False
+        if not can_move_to(call["status"], new_status):
+            logger.info(
+                "late or duplicate status event ignored",
+                extra={"tenant_id": event.tenant_id, "call_id": event.call_id, "event_type": event.event_type,
+                       "current_status": call["status"], "new_status": new_status},
+            )
+            return False
+        return True
+
     async def _save_conversation(
         self, connection: asyncpg.Connection, tenant_id: str, call_id: str, messages: list[dict]
     ) -> None:

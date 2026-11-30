@@ -3,7 +3,7 @@
 import pytest
 
 from services.api_service.webhooks import classifier
-from services.api_service.webhooks.call_envelope import build_call_ended_payload, transfer_status_for_ended_reason
+from services.api_service.webhooks.call_envelope import build_call_report_payload, transfer_status_for_ended_reason
 from services.api_service.webhooks.tool_envelope import build_error_results, parse_arguments, read_tool_calls
 
 
@@ -52,7 +52,7 @@ def test_error_results_answer_every_tool_call():
     }
 
 
-def test_call_ended_payload_reads_top_level_and_nested_fields():
+def test_call_report_payload_reads_top_level_and_nested_fields():
     message = {
         "type": "end-of-call-report",
         "call": {"id": "sim-1"},
@@ -65,7 +65,7 @@ def test_call_ended_payload_reads_top_level_and_nested_fields():
             {"role": "user", "message": ""},
         ],
     }
-    payload = build_call_ended_payload(message)
+    payload = build_call_report_payload(message)
     assert payload["provider_call_id"] == "sim-1"
     assert payload["duration_seconds"] == 42
     assert payload["summary"] == "short"

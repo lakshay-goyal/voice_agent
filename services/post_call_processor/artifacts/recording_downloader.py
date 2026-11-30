@@ -35,7 +35,7 @@ logger = get_logger(__name__)
 ALLOWED_URL_SCHEMES = {"http", "https"}
 DEFAULT_AUDIO_CONTENT_TYPE = "audio/wav"
 
-# Short timeouts: the download happens while the call.ended event is being handled.
+# Short timeouts: the download happens while the call.finalized event is being handled.
 CONNECT_TIMEOUT_SECONDS = 3.0
 TOTAL_TIMEOUT_SECONDS = 15.0
 
@@ -63,7 +63,7 @@ class DownloadedRecording:
 
 
 # ----------------------------------------------------------------------
-# Pure checks (no network) - unit tested in tests/test_call_lifecycle_recordings.py
+# Pure checks (no network) - unit tested in tests/test_post_call_recordings.py
 # ----------------------------------------------------------------------
 def parse_allowed_hosts(allowed_hosts_text: str) -> set[str]:
     """'voice-simulator, Localhost' -> {'voice-simulator', 'localhost'} (empty entries dropped)."""

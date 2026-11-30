@@ -64,14 +64,9 @@ async def request_transfer(
       - the same tool call twice           -> same row (provider_tool_call_id is UNIQUE)
       - tool call, then destination request -> same row (one open transfer per call)
     """
-    if provider_tool_call_id:
-        existing = await repository.find_transfer_by_tool_call(connection, tenant_id, provider_tool_call_id)
-        if existing is not None:
-            return TransferResult(dict(existing), is_new=False)
-
-    open_transfer = await repository.find_open_transfer(connection, tenant_id, call_id)
-    if open_transfer is not None:
-        return TransferResult(dict(open_transfer), is_new=False)
+    existing = await _find_existing_transfer(connection, tenant_id, call_id, provider_tool_call_id)
+    if existing is not None:
+        return TransferResult(dict(existing), is_new=False)
 
     destination = await repository.get_default_destination(connection, tenant_id)
     if destination is None:
@@ -89,13 +84,48 @@ async def request_transfer(
     )
     if transfer is None:
         # A parallel request won the race - use its row.
-        transfer = await repository.find_open_transfer(connection, tenant_id, call_id)
-        if transfer is None and provider_tool_call_id:
-            transfer = await repository.find_transfer_by_tool_call(connection, tenant_id, provider_tool_call_id)
-        if transfer is None:
-            raise RuntimeError("Transfer insert conflicted but no existing transfer was found")
-        return TransferResult(dict(transfer), is_new=False)
+        winner = await _find_race_winner(connection, tenant_id, call_id, provider_tool_call_id)
+        return TransferResult(dict(winner), is_new=False)
 
+    await _save_transfer_requested_event(
+        connection, tenant_id, call_id, customer_id, reason, source_service, transfer, destination
+    )
+    return TransferResult(dict(transfer), is_new=True)
+
+
+async def _find_existing_transfer(
+    connection: asyncpg.Connection, tenant_id: UUID, call_id: UUID, provider_tool_call_id: str | None
+) -> asyncpg.Record | None:
+    """The transfer of the same tool call, else the call's open transfer, else None."""
+    if provider_tool_call_id:
+        existing = await repository.find_transfer_by_tool_call(connection, tenant_id, provider_tool_call_id)
+        if existing is not None:
+            return existing
+    return await repository.find_open_transfer(connection, tenant_id, call_id)
+
+
+async def _find_race_winner(
+    connection: asyncpg.Connection, tenant_id: UUID, call_id: UUID, provider_tool_call_id: str | None
+) -> asyncpg.Record:
+    """Our INSERT conflicted: read the row the other request created."""
+    transfer = await repository.find_open_transfer(connection, tenant_id, call_id)
+    if transfer is None and provider_tool_call_id:
+        transfer = await repository.find_transfer_by_tool_call(connection, tenant_id, provider_tool_call_id)
+    if transfer is None:
+        raise RuntimeError("Transfer insert conflicted but no existing transfer was found")
+    return transfer
+
+
+async def _save_transfer_requested_event(
+    connection: asyncpg.Connection,
+    tenant_id: UUID,
+    call_id: UUID,
+    customer_id: UUID | None,
+    reason: str | None,
+    source_service: str,
+    transfer: asyncpg.Record,
+    destination: asyncpg.Record,
+) -> None:
     event = DomainEvent(
         event_type=EventType.CALL_TRANSFER_REQUESTED,
         source_service=source_service,
@@ -114,7 +144,6 @@ async def request_transfer(
     CALL_TRANSFERS_TOTAL.labels(outcome="requested").inc()
     logger.info("Transfer requested", extra={"tenant_id": str(tenant_id), "call_id": str(call_id),
                                              "transfer_id": str(transfer["id"])})
-    return TransferResult(dict(transfer), is_new=True)
 
 
 async def complete_transfer(

@@ -96,23 +96,16 @@ groups:
   - name: business-signals
     rules:
       - alert: HighCallFailureRate
-        # failed calls = dial / webhook failures (call.failed) + finished calls with outcome "failed".
+        # Every call ends with exactly one call.finalized - also a dial / webhook failure
+        # (call.failed is finalized with outcome "failed"), so call.finalized alone counts
+        # every call once. Adding calls_failed_observed_total would count those failures twice.
         # Needs at least 5 calls in 15 minutes so one missed call at night does not page anyone.
         expr: |
-          (
-            sum(increase(calls_failed_observed_total[15m]))
-            + sum(increase(calls_finalized_observed_total{outcome="failed"}[15m]))
-          )
+          sum(increase(calls_finalized_observed_total{outcome="failed"}[15m]))
           /
-          (
-            sum(increase(calls_failed_observed_total[15m]))
-            + sum(increase(calls_finalized_observed_total[15m]))
-          ) > 0.5
+          sum(increase(calls_finalized_observed_total[15m])) > 0.5
           and
-          (
-            sum(increase(calls_failed_observed_total[15m]))
-            + sum(increase(calls_finalized_observed_total[15m]))
-          ) >= 5
+          sum(increase(calls_finalized_observed_total[15m])) >= 5
         for: 5m
         labels:
           severity: critical

@@ -1,5 +1,5 @@
 """
-Text of the notifications that the call lifecycle asks to send.
+Text of the notifications that the post-call processor asks to send.
 
 Keeping the wording here (and not inside the consumer) means changing an
 e-mail text never touches business logic. Every function returns a
@@ -12,6 +12,7 @@ TEMPLATE_CALL_SUMMARY = "call_summary"
 TEMPLATE_CALL_SUMMARY_SMS = "call_summary_sms"
 TEMPLATE_CALL_FAILED_ALERT = "call_failed_alert"
 TEMPLATE_HUMAN_HANDOFF = "human_handoff"
+TEMPLATE_TRANSFERRED_CALL_NOTE = "transferred_call_note"
 
 
 @dataclass(frozen=True)
@@ -76,3 +77,17 @@ def human_handoff_message(
         "Please call the customer back as soon as possible.\n"
     )
     return NotificationMessage(subject=f"Human handoff requested for {customer_name or 'a customer'}", body=body)
+
+
+def transferred_call_note_message(
+    call_id: str | None, customer_name: str | None, customer_phone: str | None, summary: str | None
+) -> NotificationMessage:
+    """Note for the support team after the AI handed a call to a human: what was already discussed."""
+    body = (
+        "A call was transferred from the voice agent to your team.\n\n"
+        f"Call id: {call_id or 'unknown'}\n"
+        f"Customer: {customer_name or 'unknown'}\n"
+        f"Phone: {customer_phone or 'unknown'}\n\n"
+        f"What the voice agent already discussed:\n{summary or 'No summary available.'}\n"
+    )
+    return NotificationMessage(subject=f"Transferred call: {customer_name or 'a customer'}", body=body)

@@ -3,10 +3,15 @@ Pure helper functions for the call lifecycle (no database, easy to unit test).
 
 The most important one is `decide_call_outcome`, the business rule from
 docs/CONTRACTS.md that says whether a finished call counts as "completed",
-"failed" or "transferred" (handed over to a human).
+"failed" or "transferred" (handed over to a human). `should_finalize` is the
+guard that makes sure a call is finalized only once.
 """
 
 from datetime import datetime, timezone
+
+from shared.events import EventType
+
+from services.call_lifecycle.call_status import STATUS_FAILED, STATUS_FINALIZED
 
 OUTCOME_COMPLETED = "completed"
 OUTCOME_FAILED = "failed"
@@ -45,6 +50,22 @@ def decide_call_outcome(ended_reason: str | None, duration_seconds: int | float 
     if duration_seconds is not None and duration_seconds == 0:
         return OUTCOME_FAILED
     return OUTCOME_COMPLETED
+
+
+def should_finalize(call_status: str | None, event_type: str) -> bool:
+    """
+    May this event still finalize the call (emit call.finalized)?
+
+    'finalized' is the end, always. 'failed' is special: the dispatcher and the
+    reconciler mark the row 'failed' in the SAME transaction that emits call.failed,
+    so for call.failed a 'failed' row is still waiting to be finalized. For any
+    other event (the end-of-call report) a 'failed' call is already finished.
+    """
+    if call_status == STATUS_FINALIZED:
+        return False
+    if call_status == STATUS_FAILED:
+        return event_type == EventType.CALL_FAILED
+    return True
 
 
 def parse_timestamp(value) -> datetime | None:

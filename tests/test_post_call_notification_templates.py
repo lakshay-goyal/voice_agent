@@ -1,9 +1,10 @@
-"""Tests for the notification texts of the call lifecycle."""
+"""Tests for the notification texts of the post-call processor."""
 
-from services.call_lifecycle.notification_templates import (
+from services.post_call_processor.notification_templates import (
     call_failed_alert_message,
     call_summary_message,
     human_handoff_message,
+    transferred_call_note_message,
 )
 
 
@@ -32,3 +33,10 @@ def test_human_handoff_includes_customer_details():
     assert "Carol" in message.subject
     assert "+15550001111" in message.body
     assert "wants a manager" in message.body
+
+
+def test_transferred_call_note_carries_the_ai_summary():
+    message = transferred_call_note_message("call-3", "Dan", "+15550002222", "Asked about a refund.")
+    assert "Dan" in message.subject
+    assert "Asked about a refund." in message.body
+    assert "call-3" in message.body
