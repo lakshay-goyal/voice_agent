@@ -142,6 +142,10 @@ TDD order: pure logic (builder, simulator helper, schemas) first, then service w
 - **TP23** (R2) as acme: `POST /api/agent-configs` with `"llm_provider": "anthropic"` → 201, body `anthropic` / `vapi`; `GET /api/agent-configs/{id}` and `GET /api/agent-configs` show the same values; the fake store's `config.created` event has `changed_fields` containing `llm_provider` and `voice_provider` · `tests/test_agent_config_routes.py`
 - **TP24** (R12, E10) only `require_tenant` overridden with `TenantContext(acme, role="viewer")` (real `require_writer`): `POST` and `PUT /api/agent-configs/{acme_id}` with `"llm_provider": "anthropic"` → 403; the fake store's config, versions and events unchanged · `tests/test_agent_config_routes.py`
 
+- **TP25** (R3) updating both providers creates one complete version and event listing both fields · `tests/test_agent_config_service.py`
+- **TP26** (R3, R4) explicit null alongside a provider change preserves the null field and versions only the change · `tests/test_agent_config_service.py`
+- **TP27** (R11) articles with no dictionaries returns None; empty first dictionary returns {} rather than a later dictionary · `tests/test_voice_simulator_scenarios_base.py`
+
 ## Out of scope
 - Cross-field checks (e.g. `llm_model` valid for `llm_provider`, `voice_id` valid for `voice_provider`) — Q4.
 - Running steps 12-15 and 24 automatically — they are inside Vapi; G5 asks for a manual checklist.
