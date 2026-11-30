@@ -56,3 +56,13 @@ F1 fixed / 0 not fixed. No production change or new regression file required: th
 - One lead correction-test command ran from main and failed `file or directory not found`; corrected worktree invocation passed (1 passed), followed by full verification above.
 - Compose rebuild/health, scheduler HTTP trigger and demo: pending post-merge main checkout; real external SMTP/Twilio not run (local fakes/adapters only). Post-merge evidence will be appended before final handoff. Local checks do not establish every production behavior.
 Ready: yes
+
+## Post-merge verification
+- BASE integrate/001-architecture-revamp; source9bca4c794936dc46fd2adba26909357ac6d97263; merge9f045500f470c2d06fbbe454d96ce97f443d8452 (--no-ff). Merge clean; both T13/T09 contract additions retained. No unmerged paths.
+- Merged quick: Ruff lint and format(515 files), structure,74 owned/scheduler/base-consumer tests/no skips, added-line repo checks, frozen-test and whitespace guards all pass.
+- Main-only `docker compose up -d --build migrate notification scheduler`: pass; migration process exits successfully, notification and scheduler healthy. Only this Compose project touched.
+- Authenticated `POST /jobs/sweep_stuck_notifications/run`:200, status succeeded, downstream notification HTTP200, response {"repaired":0}. Initial probe's assertion expected `success` rather than the existing `succeeded` response value; corrected probe passed, no application change.
+- `scripts/demo_call.py`:pass, every call finalized/failed and every check passed (tenant isolation, tools, transfer, artifacts, campaigns/commerce, redials and billing). Recent notification/scheduler logs have zero ERROR/traceback lines.
+- No tests skipped. External production SMTP/Twilio/Vapi not run; local adapters/mocks and simulator only. Accepted SMTP thread cancellation ambiguity remains documented; local checks do not establish every production behavior.
+- Shared atomic merge lock held from explicit13→09 handoff through commits, merge, quick/runtime/demo verification and merge-SHA log commit. Next handoff09→10; no pushes.
+Ready: yes
