@@ -387,6 +387,12 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP36** (R10, R16, E19) CRM chain where the first `mark_crm_synced` raises `OSError` (the test wraps `repository.mark_crm_synced` with `monkeypatch`, raising once) → first `_handle_once` raises, `crm_synced_at` NULL, no `processed_events` row; second delivery → `success`, `records_by_store[store]` holds exactly one record for the call, `crm_synced_at` set · `tests/test_post_call_consumer.py`
 - **TP37** (R4, R6, E9) Analysis request handled before the artifacts request (both from this test's finalized run) → both `success`; two `call_artifacts` rows and one `call.post_processed` for the call · `tests/test_post_call_consumer.py`
 
+- **TP38** (R7) Prepare unresolved analysis then change consent or add a succeeded callback tool before handle; no callback, conclusions still saved · `tests/test_post_call_processor.py`
+- **TP39** (R4, R5) Transcript storage fails but recording succeeds → recording row/event/object only · `tests/test_post_call_consumer.py`
+- **TP40** (R13) Remove customer or both phones after analysis → CRM skipped_no_customer, no sync/provider write · `tests/test_post_call_consumer.py`
+- **TP41** (R1, R4) Messages-only call emits artifacts request and archives the message · `tests/test_post_call_consumer.py`
+- **TP42** (R4) Stale artifacts payload says nothing available; current database transcript/recording still archived · `tests/test_post_call_consumer.py`
+
 ## Out of scope
 - `LlmCallAnalyzer` and the `llm` factory branch — T14 (plugs into `create_call_analyzer`, no edit here).
 - Reacting to `call.report.enriched` — T15 (adds one handler entry in `consumer.py` and `late_report.py`).
