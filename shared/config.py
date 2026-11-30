@@ -179,6 +179,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.anthropic.com"
     llm_timeout_seconds: float = 15.0
 
+    # --- Two-phase notification delivery (T09) ---
+    notification_sending_timeout_minutes: int = 10
+    notification_service_url: str = "http://notification:8080"
+
 
 @lru_cache
 def get_settings() -> Settings:

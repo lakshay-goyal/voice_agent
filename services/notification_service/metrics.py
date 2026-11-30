@@ -4,7 +4,7 @@ from prometheus_client import Counter
 
 NOTIFICATIONS_SENT = Counter(
     "notifications_sent_total",
-    "Notifications we tried to send, by channel and result (sent / failed)",
+    "Notifications we tried to send, by channel and result (sent / failed / unknown)",
     ["channel", "status"],
 )
 
@@ -18,4 +18,11 @@ NOTIFICATION_SEND_RETRIES = Counter(
     "notification_send_retries_total",
     "Extra send attempts after a temporary provider error, by channel",
     ["channel"],
+)
+
+
+NOTIFICATION_DELIVERY_SKIPS = Counter(
+    "notification_delivery_skips_total",
+    "Deliveries skipped by status, missing/invalid tenant, or late result",
+    ["reason"],
 )
