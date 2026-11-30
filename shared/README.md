@@ -16,6 +16,9 @@ belong to one service stay with that service.
 | `events/domain_event.py`, `event_types.py`, `outbox.py` | Event envelope, event names, transactional publication |
 | `scheduling/` | Single operation to schedule a call job and its event |
 | `commerce/`, `embeddings/`, `storage/`, `task_queue/` | Provider interfaces, factories, local implementations |
+| `crm/` | CrmProvider contact reads and idempotent outcome writes; HTTP, memory and disabled implementations |
+| `llm/` | Structured LLM client; Anthropic adapter and deterministic fake selected by factory |
+| `security/secret_guard.py` | Refuse change-me defaults at API/worker startup outside local/test |
 | `security/` | API key hashing, signatures, internal authentication, redaction |
 | `telemetry/` | Structured logs, traces, and common metrics |
 | `voice/tool_catalog.py` | Advertised tool names, descriptions, and argument schemas |

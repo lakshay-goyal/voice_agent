@@ -64,11 +64,11 @@ improvements and remaining limits against the supplied engineering guide.
 | `api_service` | Application API, Webhook/Event Normalizer, Secure Tool Gateway, Agent Configuration, dashboard | Tenant-authenticated REST API + `/dashboard`; Vapi, commerce, payment and Alertmanager webhooks; live tool gateway |
 | `outbox_relay` | Event Processing (outbox relay) | Only publisher: outbox -> Redis Streams; quarantines poison rows into the DLQ |
 | `workflow_engine` | Event Processing (workflow handlers) | Commerce events and campaigns -> call jobs via the scheduling interface |
-| `scheduler` | Cloud Scheduler | 9 named cron jobs (recovery, dial/call reconciliation, stuck tools, DLQ alerts, retention, billing close, payment reconcile); timer or `POST /jobs/{name}/run` |
+| `scheduler` | Cloud Scheduler | 12 named cron jobs (recovery, dial/call reconciliation, stuck tools/notifications, DLQ alerts, retention, billing, event-stream trim/health); timer or `POST /jobs/{name}/run` |
 | `task_queue` | Cloud Tasks | Redis sorted set of delayed "dial job X" commands, delivered to the dispatcher over HTTP with retries |
 | `call_dispatcher` | Call Dispatcher | Eligibility (consent, calling hours in customer timezone, daily quota, concurrency), atomic claim, idempotent dial, reconciliation |
 | `call_lifecycle` | Call Lifecycle Manager | Call state (the only writer of the status after `ringing`), conversation history, transfers, finalization |
-| `post_call_processor` | Post-call processing (after Call Lifecycle) | On `call.finalized`: stores transcript + recording, registers/generates the summary, intent + resolution status (`CallAnalyzer`), CRM update (`CrmUpdater`), summary/support notifications, one automatic callback for unresolved calls, emits `call.post_processed` |
+| `post_call_processor` | Post-call processing (after Call Lifecycle) | On `call.finalized`: queues independent artifact and analysis events. Analysis plans notifications/callbacks and requests a shared `CrmProvider` update; late reports enrich without repeating follow-ups |
 | `usage_metering` | Usage Metering | Voice + tool ledger, per-tenant rate card, never counts twice |
 | `billing` | Billing + Payment provider | Invoices per tenant per month from rated usage only; charges via `PaymentProvider` |
 | `notification_service` | Notification Module + Email/SMS provider | Email (SMTP -> Mailpit), SMS (Twilio adapter -> `sms-gateway-mock`), alerts |
@@ -81,7 +81,7 @@ improvements and remaining limits against the supplied engineering guide.
 | infra | Postgres+pgvector, Redis, SeaweedFS (S3), Jaeger, Prometheus, Alertmanager, Grafana | |
 
 Swappable systems (interface `base.py` + `factory.py` + local implementation): voice, commerce, payment,
-email, SMS, storage, task queue, event bus (Pub/Sub adapter optional), embeddings, call analyzer, CRM updater.
+email, SMS, storage, task queue, event bus (Pub/Sub adapter optional), embeddings, call analyzer, shared CRM provider, structured LLM client.
 The running stack uses the REAL adapters against local twins: Stripe -> `stripe-mock`, Twilio -> `sms-gateway-mock`,
 SMTP -> Mailpit (inbox http://localhost:8025), OpenAI embeddings -> `embedding-service` (all-MiniLM-L6-v2),
 S3 -> SeaweedFS. `docker compose --profile emulators up -d` adds the Pub/Sub and GCS emulators used by
@@ -206,14 +206,24 @@ behavior. Keep the Vapi call log and `GET /api/calls/{id}` open for the same cal
 
 ## 7. Known limitations
 
-- Cloud adapters (Pub/Sub, GCS, Stripe, OpenAI-compatible embeddings) run against local emulators / mocks, not real
-  accounts; switching needs only credentials + base URLs. Twilio has no official mock, so `sms-gateway-mock` is ours.
-- `reconcile-calls` fails silent calls by timeout only; it does not poll the provider for the call status. A call that
-  hung up but never got its end-of-call report is finalized as `failed` (no voice usage billed), and a call stuck in
-  `forwarding` is not reconciled at all (see `docs/ARCHITECTURE_REVIEW.md`, section 8 "Remaining gaps").
-- Retention deletes artifact rows, not the stored objects.
-- No SSO/OIDC or password-reset flow; the dashboard is intentionally minimal.
-- Event ordering is per stream, not per call (non-blocking retries can reorder a retried event). The call-lifecycle
-  worker owns the call status and only moves it forward (`services/call_lifecycle/call_status.py`), so a late or
-  duplicate `call.started` / `call.ended` changes nothing; the API emits each of them at most once per call.
-- Grafana 11 logs one upstream "xychart already registered" line at start-up (harmless).
+See [the architecture review, section 6](docs/ARCHITECTURE_REVIEW.md#6-known-remaining-limitations) for the full L1–L22 list and follow-up scope.
+
+- The secret guard covers API/workers outside local/test; local twins and migrate bypass it.
+- Dead-letter replay republishes masked payloads; it cannot restore original PII.
+- Late reports never change billing; late_report_duration_drift_seconds measures the difference. A previously failed call stays billed zero.
+- Automatic httpx spans can expose ?phone= query parameters.
+- The Anthropic adapter has not been run against the real API; prompt quality and real model compatibility remain unmeasured.
+- An SMTP timeout leaves its sending thread running; a recorded failure may still arrive or arrive twice.
+- A provider reporting active forever keeps the call open; restarting the simulator loses its in-memory call status.
+- CRM lookup needs a local customer row; otherwise it returns found: false.
+- Retention cannot discover old orphan objects; upload/delete races and permanently failing rows need operator attention.
+- mask_pii_text misses formatted phones and names; llm with the fake client returns deterministic classifications.
+- A slow dispatcher can dial after recovery has reset/failed its job; the separate dial give-up path also retains an unconditional failure event.
+- The demo ages only its driven calls by AGE_MINUTES=180. REPORT_GRACE_MINUTES and max(60, MISSED_WEBHOOK_MINUTES) must be smaller; host Postgres must be reachable.
+
+- Cloud adapters run against emulators and local mocks, not real cloud accounts (Pub/Sub, GCS, Stripe and OpenAI-compatible embeddings). Credentials, configuration and real provider behavior still need validation.
+- The local embedding model is small: all-MiniLM-L6-v2, 384 dimensions.
+- Twilio has no official mock; sms-gateway-mock is our own compatible endpoint.
+- No SSO/OIDC or password reset flow; the dashboard is minimal.
+- Event ordering is per stream, not per call; non-blocking retries can reorder events. Lifecycle status moves forward only.
+- Grafana 11 logs one upstream “xychart already registered” line at start-up.
