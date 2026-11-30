@@ -39,3 +39,10 @@ POST_CALL_NOTIFICATIONS = Counter(
     "notification.requested events emitted by the post-call processor, by template",
     ["template"],
 )
+
+POST_CALL_LATE_REPORTS = Counter(
+    "post_call_late_reports_total",
+    "call.report.enriched handled by post-call, by result "
+    "(artifacts_requested / summary_registered / both / nothing_to_do)",
+    ["result"],
+)

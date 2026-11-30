@@ -428,7 +428,14 @@ async def test_tp31_crm_rejects_wrong_tenant_before_provider_write(s):
 
 @database_case
 async def test_tp32_transfer_remains_live_heads_up_and_deduplicates(s):
-    assert s.consumer.interested_event_types == {FINALIZED, ARTIFACTS, ANALYSIS, CRM, TRANSFER}
+    assert s.consumer.interested_event_types == {
+        FINALIZED,
+        ARTIFACTS,
+        ANALYSIS,
+        CRM,
+        TRANSFER,
+        "call.report.enriched",
+    }
     event = s.event(TRANSFER)
     assert await s.consumer.prepare(event) is None
     assert await s.consumer._handle_once(event) == "success"
