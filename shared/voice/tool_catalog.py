@@ -84,6 +84,10 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         "description": "Find the caller's store account (recent orders) using the phone number they are calling from.",
         "parameters": {"type": "object", "properties": {}},
     },
+    "lookup_crm_contact": {
+        "description": "Look up the caller's CRM contact (name, masked e-mail, tags, last call outcome) using the phone number they are calling from.",
+        "parameters": {"type": "object", "properties": {}},
+    },
 }
 
 ALL_TOOL_NAMES = list(TOOL_DEFINITIONS.keys())

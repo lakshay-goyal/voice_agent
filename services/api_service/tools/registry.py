@@ -13,6 +13,7 @@ from services.api_service.tools.get_call_history import GetCallHistoryTool
 from services.api_service.tools.get_customer_profile import GetCustomerProfileTool
 from services.api_service.tools.get_product_info import GetProductInfoTool
 from services.api_service.tools.lookup_commerce_customer import LookupCommerceCustomerTool
+from services.api_service.tools.lookup_crm_contact import LookupCrmContactTool
 from services.api_service.tools.lookup_order import LookupOrderTool
 from services.api_service.tools.schedule_callback import ScheduleCallbackTool
 from services.api_service.tools.search_knowledge_base import SearchKnowledgeBaseTool
@@ -30,6 +31,7 @@ TOOL_CLASSES: list[type[Tool]] = [
     LookupOrderTool,
     GetProductInfoTool,
     LookupCommerceCustomerTool,
+    LookupCrmContactTool,
 ]
 
 
