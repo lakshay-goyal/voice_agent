@@ -5,8 +5,7 @@ WHY: a mail server sometimes answers "try again later" (SMTP 4xx) or the
 network blips. Retrying a couple of times with a short back-off fixes most
 of those. A PERMANENT error (bad address, unknown channel) is not retried.
 
-The whole send is also limited by a timeout, so one slow provider cannot
-hold the database transaction (and its pooled connection) for long.
+Each attempt has a timeout. The caller sends with no database transaction open.
 """
 
 import asyncio
@@ -14,10 +13,11 @@ import smtplib
 from dataclasses import dataclass
 
 from services.notification_service.channel_router import NotificationChannelRouter
+from services.notification_service.notification_request import NotificationRequest
 
 MAX_SEND_ATTEMPTS = 3
 FIRST_BACKOFF_SECONDS = 0.5
-SEND_TIMEOUT_SECONDS = 20.0
+SEND_TIMEOUT_SECONDS = 15.0
 
 
 @dataclass
@@ -30,6 +30,16 @@ class DeliveryResult:
     @property
     def succeeded(self) -> bool:
         return self.error is None
+
+
+@dataclass(frozen=True)
+class PreparedDelivery:
+    """Carry the completed claim/send/record result without writing it a second time."""
+
+    notification_id: str
+    request: NotificationRequest
+    result: DeliveryResult
+    recorded: bool
 
 
 def is_temporary_error(error: Exception) -> bool:
