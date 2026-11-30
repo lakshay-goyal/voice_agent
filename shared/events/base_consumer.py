@@ -5,6 +5,7 @@ A child class only has to say:
     1. its name                      -> consumer_name = "audit-writer"
     2. which events it wants         -> interested_event_types = {...}  (empty set = ALL events)
     3. what to do with one event     -> async def handle_event(self, event, connection)
+    4. optional network preparation -> prepare(event), then handle_prepared(event, connection, result)
 
 This class takes care of the hard "production" parts:
     - reading from the Redis stream with a consumer group
@@ -21,10 +22,13 @@ shared/events/retry_policy.py (unit tested without Redis).
 """
 
 import asyncio
+import json
+import re
 import socket
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
+from typing import Any
 from uuid import UUID
 
 import asyncpg
@@ -41,12 +45,66 @@ from shared.events.retry_policy import (
     decide_pending_action,
     required_idle_seconds,
 )
+from shared.security.redaction import _is_pii_key, _is_secret_key, mask_name, mask_pii_text
 from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.metrics import EVENT_END_TO_END_SECONDS, EVENT_PROCESSING_SECONDS, EVENTS_CONSUMED
 from shared.telemetry.tracing import extract_trace_context, get_tracer
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
+
+
+UUID_PATTERN = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+DEAD_LETTER_HEADER_FIELDS = frozenset(
+    {
+        "event_id",
+        "event_type",
+        "schema_version",
+        "occurred_at",
+        "source_service",
+        "tenant_id",
+        "call_id",
+        "tool_invocation_id",
+        "correlation_id",
+        "causation_id",
+        "trace_context",
+    }
+)
+
+
+def mask_dead_letter_value(value: Any) -> Any:
+    """Mask PII recursively while keeping UUID substrings usable for replay."""
+    if isinstance(value, dict):
+        masked = {}
+        for key, item in value.items():
+            if _is_secret_key(str(key)):
+                masked[key] = "***"
+            elif _is_pii_key(str(key)) and isinstance(item, str):
+                masked[key] = mask_name(item)
+            else:
+                masked[key] = mask_dead_letter_value(item)
+        return masked
+    if isinstance(value, list):
+        return [mask_dead_letter_value(item) for item in value]
+    if isinstance(value, str):
+        # The card-number pattern also matches digits across UUID hyphens.
+        # Mask only the text between UUIDs so replay ids remain unchanged.
+        parts = []
+        previous_end = 0
+        for match in UUID_PATTERN.finditer(value):
+            parts.append(mask_pii_text(value[previous_end : match.start()]))
+            parts.append(match.group())
+            previous_end = match.end()
+        parts.append(mask_pii_text(value[previous_end:]))
+        return "".join(parts)
+    return value
+
+
+def mask_dead_letter_envelope(envelope: dict) -> dict:
+    """Keep event headers raw and mask every other key using its PII/secret rule."""
+    headers = {key: value for key, value in envelope.items() if key in DEAD_LETTER_HEADER_FIELDS}
+    body = {key: value for key, value in envelope.items() if key not in DEAD_LETTER_HEADER_FIELDS}
+    return headers | mask_dead_letter_value(body)
 
 
 def known_tenant_uuid(event: DomainEvent | None) -> UUID | None:
@@ -91,6 +149,35 @@ class BaseEventConsumer(ABC):
     @abstractmethod
     async def handle_event(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """Do the work. Use `connection` for every DB write (it is inside the transaction)."""
+
+    async def prepare(self, event: DomainEvent) -> Any:
+        """Prepare idempotently before the claim, without a transaction or row lock.
+
+        Overrides may do network I/O and must pass provider timeouts. A losing
+        claim discards the result; rollback can cause preparation to run again.
+        """
+        return None
+
+    async def handle_prepared(
+        self, event: DomainEvent, connection: asyncpg.Connection, prepared: Any
+    ) -> None:
+        """Apply the prepared result inside the claimed transaction; default to the old hook."""
+        await self.handle_event(event, connection)
+
+    def _prepare_is_overridden(self) -> bool:
+        """Avoid an extra pool query for consumers using only the legacy hook."""
+        return type(self).prepare is not BaseEventConsumer.prepare
+
+    async def _already_processed(self, event: DomainEvent) -> bool:
+        """Check committed work without a lock; the transaction claim still decides races."""
+        return (
+            await self.database.fetchval(
+                "SELECT 1 FROM processed_events WHERE consumer_name = $1 AND event_id = $2",
+                self.consumer_name,
+                event.event_id,
+            )
+            is not None
+        )
 
     # ------------------------------------------------------------------
     # Main loop
@@ -254,6 +341,13 @@ class BaseEventConsumer(ABC):
 
             started = time.perf_counter()
             try:
+                prepared = None
+                if self._prepare_is_overridden():
+                    if await self._already_processed(event):
+                        span.set_attribute("event.duplicate", True)
+                        return "duplicate"
+                    prepared = await self.prepare(event)
+
                 async with self.database.transaction() as connection:
                     first_time = await connection.fetchval(
                         """
@@ -270,7 +364,7 @@ class BaseEventConsumer(ABC):
                         span.set_attribute("event.duplicate", True)
                         return "duplicate"
 
-                    await self.handle_event(event, connection)
+                    await self.handle_prepared(event, connection, prepared)
             except Exception as error:
                 span.record_exception(error)
                 span.set_status(Status(StatusCode.ERROR, str(error)))
@@ -287,6 +381,12 @@ class BaseEventConsumer(ABC):
         logger.error(
             "sending event to dead letter", extra={"consumer": self.consumer_name, "error": error_message}
         )
+        if event is not None:
+            envelope = mask_dead_letter_envelope(event.model_dump(mode="json"))
+            stream_data = json.dumps(envelope)
+        else:
+            stream_data = mask_dead_letter_value(raw_data)
+            envelope = {"raw": stream_data}
         try:
             await self.database.execute(
                 """
@@ -296,9 +396,9 @@ class BaseEventConsumer(ABC):
                 self.consumer_name,
                 event.event_id if event else None,
                 event.event_type if event else None,
-                event.model_dump(mode="json") if event else {"raw": raw_data},
+                envelope,
                 error_message,
                 known_tenant_uuid(event),
             )
         finally:
-            await self.event_bus.publish_dead_letter(self.consumer_name, raw_data, error_message)
+            await self.event_bus.publish_dead_letter(self.consumer_name, stream_data, error_message)
