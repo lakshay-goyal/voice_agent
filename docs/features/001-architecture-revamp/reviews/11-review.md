@@ -49,4 +49,23 @@ One existing Starlette/AnyIO deprecation warning. No live external CRM/Vapi call
 local providers and MockTransport exercise integration contracts. These checks do
 not establish every production behavior. Merge remains gated by the shared queue/lock.
 
+## Merged verification
+
+Merged --no-ff into BASE integrate/001-architecture-revamp at
+fb3e5c1a5853492de20254149977b2c5bd75a24e (source 354012b78d767deb184614c150d5f40e6c7a0dcb).
+Only conflict: docs/CONTRACTS.md; complete BASE content retained and complete T11
+block appended. No conflict markers or unmerged paths remain.
+
+- Merged quick lint/format (522 files), structure, added-line repo checks, frozen-test hashes and whitespace → pass.
+- Merged owned/related tests → pass: 140 passed, no skips.
+- Main `docker compose up -d --build migrate post-call-processor` → pass; migration service completed and worker healthy; every Compose service with health checks healthy.
+- Main `python scripts/demo_call.py` → pass: every two-tenant call, transfer, campaign, commerce, tenant-isolation, recording, no-answer-redial and billing check passed.
+- Read-only live probe → pass: 12 analysis requests, 9 artifact requests, 12 CRM requests, 12 post-processed events and 18 stored-artifact events since rebuild; 12 processed markers, 10 successful CRM sync markers. CRM False cases correctly need no success marker.
+- Post-call logs since rebuild → pass: zero ERROR/traceback lines.
+- Jaeger trace → pass: observed the analysis/CRM/post-processed spans across 13 services, including lifecycle, relay, post-call, notification, usage and audit.
+
+The shared atomic merge lock was held through evidence commit, merge, all merged
+checks/runtime checks, and the merge-SHA log commit. External Vapi/production CRM
+behavior remains outside this local verification; no tests were skipped. No pushes.
+
 Ready: yes
