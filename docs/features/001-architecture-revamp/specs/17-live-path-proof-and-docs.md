@@ -467,6 +467,11 @@ TDD order: pure scenario and demo helpers, seed and compose, doc data, then the 
 - **TP44** (R36) CONTRACTS.md: `call.post_processed` row has `crm_update_requested` and no `crm_updated`; `call.ended` row names `call-dispatcher`; `alert.raised` row names `notification`; simulator API section lists `crm_lookup` and `GET /calls/{provider_call_id}`; no `| CRM updater |` row; `- Tool names:` line has `lookup_crm_contact`; `Dedupe key:` line has no `{timestamp}`; `reconcile_calls` row has `call.report.missing`; `recover_stuck_jobs` row has `max_stuck_job_resets`; `retention_cleanup` row mentions stored objects; `Call analyzer` row has `LlmCallAnalyzer`; call-lifecycle consumer row has `call.report.missing`; the appended T01-T16 block headings / row markers, hard-coded in the test as read on the merged tree after the R38 rebase, are all still present · `tests/test_contracts_doc.py`
 - **TP45** (R37) `shared/README.md` table has rows starting with `` `crm/` ``, `` `llm/` `` and `` `security/secret_guard.py` `` · `tests/test_shared_readme.py`
 
+- **TP54** (R1) CRM combined with `no answer`, `complaint`, legacy `no-answer` → no_answer, needs_ticket, crm_lookup respectively · `tests/test_choose_scenario.py`
+- **TP55** (R6, R7) inactive config missing tools is updated before activation; rejected PUT leaves it inactive · `tests/test_seed_data.py`
+- **TP56** (R21, R39) post-processing null or notification sending past bounded wait → None, FAILED with last status, no late report POST · `tests/test_demo_call.py`
+- **TP57** (R17, R26) each new check failing independently makes main exit 1; CRM scheduled, old checks retain order, driven flows after billing · `tests/test_demo_call.py`
+
 ## Out of scope
 - New product behaviour in any service (tracing hook for `?phone=`, replay of raw envelopes, redaction fixes, dial give-up
   change, slow-dispatcher guard, list-by-prefix orphan sweep) — listed as limits L1-L22 for follow-up features.
