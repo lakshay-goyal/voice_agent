@@ -63,7 +63,9 @@ class AgentConfigService:
                 raise DuplicateAgentConfigNameError(values["name"])
 
         self.cache.invalidate(tenant_id)
-        logger.info("Agent config created", extra={"tenant_id": str(tenant_id), "agent_config_id": str(config["id"])})
+        logger.info(
+            "Agent config created", extra={"tenant_id": str(tenant_id), "agent_config_id": str(config["id"])}
+        )
         return dict(config)
 
     async def update_config(self, tenant_id: UUID, agent_config_id: UUID, body: AgentConfigUpdate) -> dict:
@@ -76,39 +78,64 @@ class AgentConfigService:
         with tracer.start_as_current_span("agent_config.update"):
             try:
                 async with self.database.transaction() as connection:
-                    existing = await repository.lock_agent_config(connection, tenant_id, agent_config_id)
-                    if existing is None:
-                        raise AgentConfigNotFoundError(agent_config_id)
-
-                    changed_fields = find_changed_fields(dict(existing), requested_changes)
-                    config = existing
-                    if changed_fields:
-                        new_values = dict(existing)
-                        new_values.update(requested_changes)
-                        new_version = existing["version"] + 1
-                        config = await repository.update_agent_config_content(
-                            connection, tenant_id, agent_config_id, new_values, new_version
-                        )
-                        await repository.insert_version_snapshot(connection, config, changed_fields)
-                        await save_event_to_outbox(
-                            connection, self._config_event(EventType.CONFIG_UPDATED, config, changed_fields)
-                        )
-
-                    if wants_activation is True and not config["is_default"]:
-                        config = await self._activate_in_transaction(connection, tenant_id, agent_config_id)
-                    elif wants_activation is False and config["is_default"]:
-                        # Un-setting the default: the tenant falls back to the built-in config.
-                        await repository.clear_default_flag(connection, tenant_id)
-                        config = await repository.get_agent_config(connection, tenant_id, agent_config_id)
+                    config = await self._save_content_changes(
+                        connection, tenant_id, agent_config_id, requested_changes
+                    )
+                    config = await self._apply_default_selection(
+                        connection, tenant_id, config, wants_activation
+                    )
             except asyncpg.UniqueViolationError:
                 raise DuplicateAgentConfigNameError(requested_changes.get("name", ""))
 
         self.cache.invalidate(tenant_id)
         logger.info(
             "Agent config updated",
-            extra={"tenant_id": str(tenant_id), "agent_config_id": str(agent_config_id), "version": config["version"]},
+            extra={
+                "tenant_id": str(tenant_id),
+                "agent_config_id": str(agent_config_id),
+                "version": config["version"],
+            },
         )
         return dict(config)
+
+    async def _save_content_changes(
+        self, connection: asyncpg.Connection, tenant_id: UUID, agent_config_id: UUID, requested_changes: dict
+    ) -> asyncpg.Record:
+        """Lock the current version and save a snapshot and event only when content changes."""
+        existing = await repository.lock_agent_config(connection, tenant_id, agent_config_id)
+        if existing is None:
+            raise AgentConfigNotFoundError(agent_config_id)
+
+        changed_fields = find_changed_fields(dict(existing), requested_changes)
+        if not changed_fields:
+            return existing
+
+        new_values = dict(existing)
+        new_values.update(requested_changes)
+        config = await repository.update_agent_config_content(
+            connection, tenant_id, agent_config_id, new_values, existing["version"] + 1
+        )
+        await repository.insert_version_snapshot(connection, config, changed_fields)
+        await save_event_to_outbox(
+            connection, self._config_event(EventType.CONFIG_UPDATED, config, changed_fields)
+        )
+        return config
+
+    async def _apply_default_selection(
+        self,
+        connection: asyncpg.Connection,
+        tenant_id: UUID,
+        config: asyncpg.Record,
+        wants_activation: bool | None,
+    ) -> asyncpg.Record:
+        """Apply an explicit default choice inside the same transaction as the content update."""
+        if wants_activation is True and not config["is_default"]:
+            return await self._activate_in_transaction(connection, tenant_id, config["id"])
+        if wants_activation is False and config["is_default"]:
+            # Clearing the default makes inbound calls use the built-in configuration.
+            await repository.clear_default_flag(connection, tenant_id)
+            return await repository.get_agent_config(connection, tenant_id, config["id"])
+        return config
 
     async def activate_config(self, tenant_id: UUID, agent_config_id: UUID) -> dict:
         """Make this config the tenant's default (the one inbound calls use)."""
@@ -120,7 +147,10 @@ class AgentConfigService:
                 config = await self._activate_in_transaction(connection, tenant_id, agent_config_id)
 
         self.cache.invalidate(tenant_id)
-        logger.info("Agent config activated", extra={"tenant_id": str(tenant_id), "agent_config_id": str(agent_config_id)})
+        logger.info(
+            "Agent config activated",
+            extra={"tenant_id": str(tenant_id), "agent_config_id": str(agent_config_id)},
+        )
         return dict(config)
 
     async def list_versions(self, tenant_id: UUID, agent_config_id: UUID) -> list[dict]:
@@ -128,6 +158,17 @@ class AgentConfigService:
             raise AgentConfigNotFoundError(agent_config_id)
         rows = await repository.list_versions(self.database, tenant_id, agent_config_id)
         return [dict(row) for row in rows]
+
+    async def list_configs(self, tenant_id: UUID) -> list[dict]:
+        """List only this tenant's configurations."""
+        return [dict(row) for row in await repository.list_agent_configs(self.database, tenant_id)]
+
+    async def get_config(self, tenant_id: UUID, agent_config_id: UUID) -> dict:
+        """Keep another tenant's configuration indistinguishable from a missing one."""
+        config = await repository.get_agent_config(self.database, tenant_id, agent_config_id)
+        if config is None:
+            raise AgentConfigNotFoundError(agent_config_id)
+        return dict(config)
 
     async def _activate_in_transaction(
         self, connection: asyncpg.Connection, tenant_id: UUID, agent_config_id: UUID
@@ -140,12 +181,18 @@ class AgentConfigService:
             event_type=EventType.CONFIG_ACTIVATED,
             source_service=self.source_service,
             tenant_id=str(tenant_id),
-            payload={"agent_config_id": str(config["id"]), "name": config["name"], "version": config["version"]},
+            payload={
+                "agent_config_id": str(config["id"]),
+                "name": config["name"],
+                "version": config["version"],
+            },
         )
         await save_event_to_outbox(connection, event)
         return config
 
-    def _config_event(self, event_type: str, config: asyncpg.Record, changed_fields: list[str]) -> DomainEvent:
+    def _config_event(
+        self, event_type: str, config: asyncpg.Record, changed_fields: list[str]
+    ) -> DomainEvent:
         return DomainEvent(
             event_type=event_type,
             source_service=self.source_service,

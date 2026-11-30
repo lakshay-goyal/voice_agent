@@ -6,6 +6,8 @@ from services.voice_simulator.webhook_client import VapiWebhookClient
 
 
 class HappyPathScenario(CallScenario):
+    """Simulate a caller receiving an answer from the knowledge base."""
+
     name = "happy"
 
     async def play(self, call_session: CallSession, webhook_client: VapiWebhookClient) -> None:

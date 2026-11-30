@@ -14,6 +14,8 @@ logger = get_logger(__name__)
 
 
 class ConsoleSmsSender(SmsSender):
+    """Log text messages for local runs without sending real SMS."""
+
     async def send(self, to_number: str, body: str) -> None:
         logger.info(
             "sms (console)",

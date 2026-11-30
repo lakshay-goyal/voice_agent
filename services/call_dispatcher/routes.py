@@ -34,6 +34,8 @@ class DialCallJobRequest(BaseModel):
 
 
 class RepairResult(BaseModel):
+    """Return the number of records repaired by an internal dispatcher job."""
+
     repaired: int
 
 
@@ -42,7 +44,9 @@ def build_dispatcher_router(dispatcher: CallDispatcher, reconciler: DispatchReco
 
     @router.post("/tasks/dial-call-job")
     async def dial_call_job(request: DialCallJobRequest) -> JSONResponse:
-        result = await dispatcher.dial_call_job(str(request.call_job_id), str(request.tenant_id), request.correlation_id)
+        result = await dispatcher.dial_call_job(
+            str(request.call_job_id), str(request.tenant_id), request.correlation_id
+        )
 
         if result.outcome == OUTCOME_NOT_CLAIMABLE:
             # 409 tells the task queue "don't retry": the job was already handled

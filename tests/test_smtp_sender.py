@@ -52,8 +52,15 @@ def fake_smtp(monkeypatch):
 
 
 def make_sender(username: str = "") -> SmtpNotificationSender:
-    return SmtpNotificationSender(Settings(smtp_host="mailpit", smtp_port=1025, smtp_username=username,
-                                           smtp_password="pw", smtp_from_email="agent@example.com"))
+    return SmtpNotificationSender(
+        Settings(
+            smtp_host="mailpit",
+            smtp_port=1025,
+            smtp_username=username,
+            smtp_password="pw",
+            smtp_from_email="agent@example.com",
+        )
+    )
 
 
 def test_plain_server_without_login_like_mailpit():

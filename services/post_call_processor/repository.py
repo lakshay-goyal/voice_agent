@@ -11,7 +11,9 @@ from the event envelope (the call lifecycle filled it from our own calls row).
 import asyncpg
 
 
-async def lock_finished_call(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> asyncpg.Record | None:
+async def lock_finished_call(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str
+) -> asyncpg.Record | None:
     """
     The call with its customer, its end-of-call report and the job that dialed it. LOCKS the call row.
 
@@ -50,7 +52,9 @@ async def lock_finished_call(connection: asyncpg.Connection, tenant_id: str, cal
     )
 
 
-async def list_call_messages(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> list[asyncpg.Record]:
+async def list_call_messages(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str
+) -> list[asyncpg.Record]:
     """The conversation lines of the call, in the order they were spoken."""
     return await connection.fetch(
         """
@@ -64,7 +68,9 @@ async def list_call_messages(connection: asyncpg.Connection, tenant_id: str, cal
     )
 
 
-async def list_tool_uses(connection: asyncpg.Connection, tenant_id: str, call_id: str) -> list[asyncpg.Record]:
+async def list_tool_uses(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str
+) -> list[asyncpg.Record]:
     """Every tool the agent used during the call (name + status), oldest first."""
     return await connection.fetch(
         """
@@ -173,7 +179,9 @@ async def insert_call_artifact(
     return str(artifact_id) if artifact_id else None
 
 
-async def call_artifact_exists(connection: asyncpg.Connection, tenant_id: str, call_id: str, kind: str) -> bool:
+async def call_artifact_exists(
+    connection: asyncpg.Connection, tenant_id: str, call_id: str, kind: str
+) -> bool:
     """True when this call already has an artifact of this kind (lets a replay skip a re-download)."""
     found_id = await connection.fetchval(
         "SELECT id FROM call_artifacts WHERE tenant_id = $1 AND call_id = $2 AND kind = $3",

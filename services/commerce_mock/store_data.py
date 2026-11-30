@@ -21,72 +21,174 @@ GLOBEX_STORE_ID = "globex-store"
 
 def _acme_products() -> list[dict]:
     return [
-        {"product_id": "SKU-100", "name": "Wireless Headphones", "description": "Noise cancelling over-ear headphones",
-         "price": 129.99, "currency": "USD", "stock_quantity": 14},
-        {"product_id": "SKU-200", "name": "Phone Charger", "description": "Fast USB-C wall charger, 30 watt",
-         "price": 24.99, "currency": "USD", "stock_quantity": 0},
-        {"product_id": "SKU-300", "name": "Laptop Stand", "description": "Adjustable aluminium laptop stand",
-         "price": 49.00, "currency": "USD", "stock_quantity": 6},
+        {
+            "product_id": "SKU-100",
+            "name": "Wireless Headphones",
+            "description": "Noise cancelling over-ear headphones",
+            "price": 129.99,
+            "currency": "USD",
+            "stock_quantity": 14,
+        },
+        {
+            "product_id": "SKU-200",
+            "name": "Phone Charger",
+            "description": "Fast USB-C wall charger, 30 watt",
+            "price": 24.99,
+            "currency": "USD",
+            "stock_quantity": 0,
+        },
+        {
+            "product_id": "SKU-300",
+            "name": "Laptop Stand",
+            "description": "Adjustable aluminium laptop stand",
+            "price": 49.00,
+            "currency": "USD",
+            "stock_quantity": 6,
+        },
     ]
 
 
 def _acme_customers() -> list[dict]:
     return [
-        {"customer_id": "CUST-1", "name": "Alice Johnson", "phone": "+15550000001", "email": "alice@example.com",
-         "loyalty_tier": "gold"},
-        {"customer_id": "CUST-2", "name": "Bob Smith", "phone": "+15550000002", "email": "bob@example.com",
-         "loyalty_tier": "standard"},
-        {"customer_id": "CUST-3", "name": "Carol Lee", "phone": "+15550000003", "email": "carol@example.com",
-         "loyalty_tier": "silver"},
-        {"customer_id": "CUST-4", "name": "Dan Brown", "phone": "+15550100001", "email": "dan@example.com",
-         "loyalty_tier": "standard"},
+        {
+            "customer_id": "CUST-1",
+            "name": "Alice Johnson",
+            "phone": "+15550000001",
+            "email": "alice@example.com",
+            "loyalty_tier": "gold",
+        },
+        {
+            "customer_id": "CUST-2",
+            "name": "Bob Smith",
+            "phone": "+15550000002",
+            "email": "bob@example.com",
+            "loyalty_tier": "standard",
+        },
+        {
+            "customer_id": "CUST-3",
+            "name": "Carol Lee",
+            "phone": "+15550000003",
+            "email": "carol@example.com",
+            "loyalty_tier": "silver",
+        },
+        {
+            "customer_id": "CUST-4",
+            "name": "Dan Brown",
+            "phone": "+15550100001",
+            "email": "dan@example.com",
+            "loyalty_tier": "standard",
+        },
     ]
 
 
 def _acme_orders() -> list[dict]:
     return [
-        {"order_id": "ORD-1001", "status": "processing", "eta": "2026-12-03", "customer_phone": "+15550000001",
-         "total": 129.99, "currency": "USD",
-         "items": [{"product_id": "SKU-100", "name": "Wireless Headphones", "quantity": 1}]},
-        {"order_id": "ORD-1002", "status": "shipped", "eta": "2026-11-28", "customer_phone": "+15550000002",
-         "total": 74.98, "currency": "USD", "carrier": "UPS", "tracking_number": "1Z999AA10123456784",
-         "items": [{"product_id": "SKU-200", "name": "Phone Charger", "quantity": 1},
-                   {"product_id": "SKU-300", "name": "Laptop Stand", "quantity": 1}]},
-        {"order_id": "ORD-1003", "status": "delivered", "eta": "2026-11-20", "customer_phone": "+15550000003",
-         "total": 49.00, "currency": "USD",
-         "items": [{"product_id": "SKU-300", "name": "Laptop Stand", "quantity": 1}]},
-        {"order_id": "ORD-1004", "status": "delayed", "eta": "2026-12-10", "customer_phone": "+15550100001",
-         "total": 24.99, "currency": "USD",
-         "items": [{"product_id": "SKU-200", "name": "Phone Charger", "quantity": 1}]},
+        {
+            "order_id": "ORD-1001",
+            "status": "processing",
+            "eta": "2026-12-03",
+            "customer_phone": "+15550000001",
+            "total": 129.99,
+            "currency": "USD",
+            "items": [{"product_id": "SKU-100", "name": "Wireless Headphones", "quantity": 1}],
+        },
+        {
+            "order_id": "ORD-1002",
+            "status": "shipped",
+            "eta": "2026-11-28",
+            "customer_phone": "+15550000002",
+            "total": 74.98,
+            "currency": "USD",
+            "carrier": "UPS",
+            "tracking_number": "1Z999AA10123456784",
+            "items": [
+                {"product_id": "SKU-200", "name": "Phone Charger", "quantity": 1},
+                {"product_id": "SKU-300", "name": "Laptop Stand", "quantity": 1},
+            ],
+        },
+        {
+            "order_id": "ORD-1003",
+            "status": "delivered",
+            "eta": "2026-11-20",
+            "customer_phone": "+15550000003",
+            "total": 49.00,
+            "currency": "USD",
+            "items": [{"product_id": "SKU-300", "name": "Laptop Stand", "quantity": 1}],
+        },
+        {
+            "order_id": "ORD-1004",
+            "status": "delayed",
+            "eta": "2026-12-10",
+            "customer_phone": "+15550100001",
+            "total": 24.99,
+            "currency": "USD",
+            "items": [{"product_id": "SKU-200", "name": "Phone Charger", "quantity": 1}],
+        },
     ]
 
 
 def _globex_products() -> list[dict]:
     return [
-        {"product_id": "GX-10", "name": "Smart Thermostat", "description": "Wi-Fi thermostat with app control",
-         "price": 199.00, "currency": "USD", "stock_quantity": 3},
-        {"product_id": "GX-20", "name": "Door Sensor", "description": "Battery powered smart door sensor",
-         "price": 19.50, "currency": "USD", "stock_quantity": 40},
+        {
+            "product_id": "GX-10",
+            "name": "Smart Thermostat",
+            "description": "Wi-Fi thermostat with app control",
+            "price": 199.00,
+            "currency": "USD",
+            "stock_quantity": 3,
+        },
+        {
+            "product_id": "GX-20",
+            "name": "Door Sensor",
+            "description": "Battery powered smart door sensor",
+            "price": 19.50,
+            "currency": "USD",
+            "stock_quantity": 40,
+        },
     ]
 
 
 def _globex_customers() -> list[dict]:
     return [
-        {"customer_id": "GX-CUST-1", "name": "Grace Hopper", "phone": "+15550200001", "email": "grace@example.com",
-         "loyalty_tier": "standard"},
-        {"customer_id": "GX-CUST-2", "name": "Hank Green", "phone": "+15550200002", "email": "hank@example.com",
-         "loyalty_tier": "gold"},
+        {
+            "customer_id": "GX-CUST-1",
+            "name": "Grace Hopper",
+            "phone": "+15550200001",
+            "email": "grace@example.com",
+            "loyalty_tier": "standard",
+        },
+        {
+            "customer_id": "GX-CUST-2",
+            "name": "Hank Green",
+            "phone": "+15550200002",
+            "email": "hank@example.com",
+            "loyalty_tier": "gold",
+        },
     ]
 
 
 def _globex_orders() -> list[dict]:
     return [
-        {"order_id": "ORD-2001", "status": "processing", "eta": "2026-12-05", "customer_phone": "+15550200001",
-         "total": 199.00, "currency": "USD",
-         "items": [{"product_id": "GX-10", "name": "Smart Thermostat", "quantity": 1}]},
-        {"order_id": "ORD-2002", "status": "shipped", "eta": "2026-11-29", "customer_phone": "+15550200002",
-         "total": 39.00, "currency": "USD", "carrier": "FedEx", "tracking_number": "7489 1234 5678",
-         "items": [{"product_id": "GX-20", "name": "Door Sensor", "quantity": 2}]},
+        {
+            "order_id": "ORD-2001",
+            "status": "processing",
+            "eta": "2026-12-05",
+            "customer_phone": "+15550200001",
+            "total": 199.00,
+            "currency": "USD",
+            "items": [{"product_id": "GX-10", "name": "Smart Thermostat", "quantity": 1}],
+        },
+        {
+            "order_id": "ORD-2002",
+            "status": "shipped",
+            "eta": "2026-11-29",
+            "customer_phone": "+15550200002",
+            "total": 39.00,
+            "currency": "USD",
+            "carrier": "FedEx",
+            "tracking_number": "7489 1234 5678",
+            "items": [{"product_id": "GX-20", "name": "Door Sensor", "quantity": 2}],
+        },
     ]
 
 
@@ -185,7 +287,8 @@ class StoreData:
     def list_call_outcomes(self, store_id: str, phone: str) -> list[dict]:
         """All recorded call outcomes of one customer (oldest first)."""
         return [
-            copy.deepcopy(outcome) for outcome in self.call_outcomes.get(store_id, {}).values()
+            copy.deepcopy(outcome)
+            for outcome in self.call_outcomes.get(store_id, {}).values()
             if outcome["customer_phone"] == phone
         ]
 
@@ -195,7 +298,9 @@ class StoreData:
         summaries = []
         for order in self.orders.get(store_id, {}).values():
             if order["customer_phone"] == phone:
-                summaries.append({"order_id": order["order_id"], "status": order["status"], "eta": order["eta"]})
+                summaries.append(
+                    {"order_id": order["order_id"], "status": order["status"], "eta": order["eta"]}
+                )
         return summaries
 
     @staticmethod

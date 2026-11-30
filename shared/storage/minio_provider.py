@@ -16,7 +16,12 @@ from minio import Minio
 from minio.error import S3Error
 
 from shared.config import Settings
-from shared.storage.base import StorageObjectNotFoundError, StorageProvider, StoredObject, validate_storage_key
+from shared.storage.base import (
+    StorageObjectNotFoundError,
+    StorageProvider,
+    StoredObject,
+    validate_storage_key,
+)
 from shared.telemetry.logging_setup import get_logger
 
 logger = get_logger(__name__)

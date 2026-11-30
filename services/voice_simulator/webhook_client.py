@@ -22,6 +22,8 @@ BACKOFF_SECONDS = [0.5, 1.0, 2.0]
 
 
 class VapiWebhookClient:
+    """Send simulated provider events and decode the API's live call responses."""
+
     def __init__(self, api_base_url: str, webhook_secret: str, http_client: httpx.AsyncClient):
         self.webhook_url = f"{api_base_url.rstrip('/')}/webhooks/vapi"
         self.webhook_secret = webhook_secret
@@ -32,7 +34,9 @@ class VapiWebhookClient:
 
     # ----- the one generic sender -----
 
-    async def send(self, session: CallSession, message_type: str, extra_fields: dict | None = None) -> dict | None:
+    async def send(
+        self, session: CallSession, message_type: str, extra_fields: dict | None = None
+    ) -> dict | None:
         """
         Send one webhook and return the api's JSON answer (or None if every attempt failed).
 
@@ -57,8 +61,11 @@ class VapiWebhookClient:
                     # 4xx (like 401 wrong secret) will not fix itself, so do not retry.
                     logger.error(
                         "Webhook rejected by api",
-                        extra={"message_type": message_type, "status_code": response.status_code,
-                               "provider_call_id": session.provider_call_id},
+                        extra={
+                            "message_type": message_type,
+                            "status_code": response.status_code,
+                            "provider_call_id": session.provider_call_id,
+                        },
                     )
                     return None
                 problem = f"HTTP {response.status_code}"
@@ -67,14 +74,20 @@ class VapiWebhookClient:
 
             logger.warning(
                 "Webhook attempt failed",
-                extra={"message_type": message_type, "attempt": attempt, "problem": problem,
-                       "provider_call_id": session.provider_call_id},
+                extra={
+                    "message_type": message_type,
+                    "attempt": attempt,
+                    "problem": problem,
+                    "provider_call_id": session.provider_call_id,
+                },
             )
             if attempt < MAX_ATTEMPTS:
                 await asyncio.sleep(BACKOFF_SECONDS[attempt - 1])
 
-        logger.error("Webhook gave up after retries",
-                     extra={"message_type": message_type, "provider_call_id": session.provider_call_id})
+        logger.error(
+            "Webhook gave up after retries",
+            extra={"message_type": message_type, "provider_call_id": session.provider_call_id},
+        )
         return None
 
     # ----- small helpers so scenarios read like a story -----
@@ -98,7 +111,9 @@ class VapiWebhookClient:
             return answer["assistant"]
         return None
 
-    async def call_tool(self, session: CallSession, tool_call_id: str, tool_name: str, arguments: dict) -> dict | None:
+    async def call_tool(
+        self, session: CallSession, tool_call_id: str, tool_name: str, arguments: dict
+    ) -> dict | None:
         """
         Send a tool-calls webhook and decode results[0].result (a JSON string).
         Returns the decoded result, {"error": ...} if the tool failed, or None if unreachable.

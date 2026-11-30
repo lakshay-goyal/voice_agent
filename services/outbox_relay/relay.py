@@ -46,6 +46,8 @@ BATCH_SIZE = 100
 
 
 class OutboxRelay:
+    """Publish committed outbox events and quarantine records that exhaust retries."""
+
     def __init__(self, database: Database, event_bus: EventBus, settings: Settings, cleanup: OutboxCleanup):
         self.database = database
         self.event_bus = event_bus

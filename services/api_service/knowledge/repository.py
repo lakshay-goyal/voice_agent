@@ -31,7 +31,11 @@ async def insert_article(
         VALUES ($1, $2, $3, $4, $5)
         RETURNING {ARTICLE_COLUMNS}
         """,
-        article_id, tenant_id, title, content, storage_key,
+        article_id,
+        tenant_id,
+        title,
+        content,
+        storage_key,
     )
 
 
@@ -50,7 +54,12 @@ async def insert_chunk(
         VALUES ($1, $2, $3, $4, $5::vector, $6)
         ON CONFLICT (article_id, chunk_index) DO NOTHING
         """,
-        tenant_id, article_id, chunk_index, content, embedding_literal, embedding_model,
+        tenant_id,
+        article_id,
+        chunk_index,
+        content,
+        embedding_literal,
+        embedding_model,
     )
 
 
@@ -58,7 +67,8 @@ async def delete_chunks_of_article(connection: asyncpg.Connection, tenant_id: UU
     """Remove an article's chunks before re-embedding it (same transaction as the new inserts)."""
     await connection.execute(
         "DELETE FROM knowledge_chunks WHERE tenant_id = $1 AND article_id = $2",
-        tenant_id, article_id,
+        tenant_id,
+        article_id,
     )
 
 
@@ -71,7 +81,8 @@ async def list_articles(database: Database, tenant_id: UUID, limit: int) -> list
         ORDER BY created_at DESC
         LIMIT $2
         """,
-        tenant_id, limit,
+        tenant_id,
+        limit,
     )
 
 
@@ -104,7 +115,9 @@ async def list_articles_needing_embeddings(
         ORDER BY created_at
         LIMIT $3
         """,
-        tenant_id, embedding_model, limit,
+        tenant_id,
+        embedding_model,
+        limit,
     )
 
 
@@ -131,11 +144,16 @@ async def search_chunks_by_embedding(
             ORDER BY chunk.embedding <=> $2::vector
             LIMIT $3
             """,
-            tenant_id, query_embedding_literal, limit, embedding_model,
+            tenant_id,
+            query_embedding_literal,
+            limit,
+            embedding_model,
         )
 
 
-async def full_text_search(database: Database, tenant_id: UUID, query: str, limit: int) -> list[asyncpg.Record]:
+async def full_text_search(
+    database: Database, tenant_id: UUID, query: str, limit: int
+) -> list[asyncpg.Record]:
     """Postgres full text search: matches word stems ("refunds" finds "refund"), best match first."""
     return await database.fetch(
         """
@@ -145,11 +163,15 @@ async def full_text_search(database: Database, tenant_id: UUID, query: str, limi
         ORDER BY rank DESC
         LIMIT $3
         """,
-        tenant_id, query, limit,
+        tenant_id,
+        query,
+        limit,
     )
 
 
-async def simple_text_search(database: Database, tenant_id: UUID, query: str, limit: int) -> list[asyncpg.Record]:
+async def simple_text_search(
+    database: Database, tenant_id: UUID, query: str, limit: int
+) -> list[asyncpg.Record]:
     """Last fallback (e.g. the query was only stop words or part of a word)."""
     pattern = f"%{query}%"
     return await database.fetch(
@@ -160,5 +182,7 @@ async def simple_text_search(database: Database, tenant_id: UUID, query: str, li
         ORDER BY created_at DESC
         LIMIT $3
         """,
-        tenant_id, pattern, limit,
+        tenant_id,
+        pattern,
+        limit,
     )

@@ -19,4 +19,6 @@ def create_task_queue(settings: Settings) -> TaskQueue:
     if settings.task_queue_provider == "memory":
         return InMemoryTaskQueue()
 
-    raise ValueError(f"Unknown task queue provider: {settings.task_queue_provider!r} (use 'redis' or 'memory')")
+    raise ValueError(
+        f"Unknown task queue provider: {settings.task_queue_provider!r} (use 'redis' or 'memory')"
+    )

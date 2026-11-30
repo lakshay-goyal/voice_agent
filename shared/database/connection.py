@@ -31,6 +31,8 @@ async def _setup_connection(connection: asyncpg.Connection) -> None:
 
 
 class Database:
+    """Share a PostgreSQL connection pool and provide transactional query access."""
+
     def __init__(self, database_url: str, min_size: int = 1, max_size: int = 10):
         self.database_url = database_url
         self.min_size = min_size

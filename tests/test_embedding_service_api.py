@@ -50,7 +50,9 @@ def make_client(fake_model: FakeEmbeddingModel, api_key: str = API_KEY) -> TestC
 def test_embeddings_in_openai_format(fake_model):
     with make_client(fake_model) as client:
         response = client.post(
-            "/v1/embeddings", json={"input": ["hi", "refund policy"], "model": MODEL_NAME}, headers=AUTH_HEADERS
+            "/v1/embeddings",
+            json={"input": ["hi", "refund policy"], "model": MODEL_NAME},
+            headers=AUTH_HEADERS,
         )
     assert response.status_code == 200
     body = response.json()
@@ -66,7 +68,9 @@ def test_embeddings_in_openai_format(fake_model):
 
 def test_single_string_input(fake_model):
     with make_client(fake_model) as client:
-        response = client.post("/v1/embeddings", json={"input": "hello", "model": MODEL_NAME}, headers=AUTH_HEADERS)
+        response = client.post(
+            "/v1/embeddings", json={"input": "hello", "model": MODEL_NAME}, headers=AUTH_HEADERS
+        )
     assert response.status_code == 200
     assert len(response.json()["data"]) == 1
 
@@ -86,7 +90,9 @@ def test_missing_or_wrong_key_is_rejected(fake_model):
     with make_client(fake_model) as client:
         missing = client.post("/v1/embeddings", json={"input": "hi", "model": MODEL_NAME})
         wrong = client.post(
-            "/v1/embeddings", json={"input": "hi", "model": MODEL_NAME}, headers={"Authorization": "Bearer nope"}
+            "/v1/embeddings",
+            json={"input": "hi", "model": MODEL_NAME},
+            headers={"Authorization": "Bearer nope"},
         )
     assert missing.status_code == 401
     assert wrong.status_code == 401
@@ -106,7 +112,9 @@ def test_unknown_model_and_wrong_dimensions(fake_model):
     with make_client(fake_model) as client:
         unknown = client.post("/v1/embeddings", json={"input": "hi", "model": "other"}, headers=AUTH_HEADERS)
         wrong_size = client.post(
-            "/v1/embeddings", json={"input": "hi", "model": MODEL_NAME, "dimensions": 99}, headers=AUTH_HEADERS
+            "/v1/embeddings",
+            json={"input": "hi", "model": MODEL_NAME, "dimensions": 99},
+            headers=AUTH_HEADERS,
         )
         right_size = client.post(
             "/v1/embeddings", json={"input": "hi", "model": MODEL_NAME, "dimensions": 3}, headers=AUTH_HEADERS
@@ -120,9 +128,15 @@ def test_unknown_model_and_wrong_dimensions(fake_model):
 def test_validation_limits(fake_model):
     too_many = ["text"] * (MAX_TEXTS_PER_REQUEST + 1)
     with make_client(fake_model) as client:
-        batch_too_big = client.post("/v1/embeddings", json={"input": too_many, "model": MODEL_NAME}, headers=AUTH_HEADERS)
-        empty_list = client.post("/v1/embeddings", json={"input": [], "model": MODEL_NAME}, headers=AUTH_HEADERS)
-        blank_text = client.post("/v1/embeddings", json={"input": ["  "], "model": MODEL_NAME}, headers=AUTH_HEADERS)
+        batch_too_big = client.post(
+            "/v1/embeddings", json={"input": too_many, "model": MODEL_NAME}, headers=AUTH_HEADERS
+        )
+        empty_list = client.post(
+            "/v1/embeddings", json={"input": [], "model": MODEL_NAME}, headers=AUTH_HEADERS
+        )
+        blank_text = client.post(
+            "/v1/embeddings", json={"input": ["  "], "model": MODEL_NAME}, headers=AUTH_HEADERS
+        )
     assert batch_too_big.status_code == 422
     assert empty_list.status_code == 422
     assert blank_text.status_code == 422

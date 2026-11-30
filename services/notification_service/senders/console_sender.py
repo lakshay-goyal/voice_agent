@@ -15,6 +15,8 @@ logger = get_logger(__name__)
 
 
 class ConsoleNotificationSender(NotificationSender):
+    """Log notification messages for local runs without contacting a provider."""
+
     def __init__(self, channel: str = "email"):
         self.channel = channel
 

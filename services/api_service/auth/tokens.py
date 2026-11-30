@@ -39,6 +39,8 @@ class InvalidTokenError(Exception):
 
 @dataclass(frozen=True)
 class AccessTokenClaims:
+    """Carry the trusted user, tenant, and role decoded from a verified token."""
+
     user_id: UUID
     tenant_id: UUID
     role: str
@@ -47,6 +49,8 @@ class AccessTokenClaims:
 
 @dataclass(frozen=True)
 class IssuedToken:
+    """Pair a newly signed token with the lifetime returned to the login client."""
+
     access_token: str
     expires_in_seconds: int
 

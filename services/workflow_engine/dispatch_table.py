@@ -30,12 +30,12 @@ from services.workflow_engine.workflow_context import WorkflowContext
 WorkflowHandler = Callable[[DomainEvent, asyncpg.Connection, WorkflowContext], Awaitable[str]]
 
 WORKFLOW_HANDLERS: dict[str, WorkflowHandler] = {
-    EventType.COMMERCE_ORDER_DELAYED: handle_order_delayed,         # -> proactive call
-    EventType.COMMERCE_REFUND_REQUESTED: handle_refund_requested,   # -> confirmation call
-    EventType.COMMERCE_ORDER_SHIPPED: handle_order_shipped,         # -> SMS only
-    EventType.CAMPAIGN_CREATED: handle_campaign_created,            # -> many calls + campaign.launched
-    EventType.PAYMENT_FAILED: handle_payment_failed,                # -> billing e-mail
-    EventType.CALL_FINALIZED: handle_call_finalized,                # -> no-answer redial (maybe)
+    EventType.COMMERCE_ORDER_DELAYED: handle_order_delayed,  # -> proactive call
+    EventType.COMMERCE_REFUND_REQUESTED: handle_refund_requested,  # -> confirmation call
+    EventType.COMMERCE_ORDER_SHIPPED: handle_order_shipped,  # -> SMS only
+    EventType.CAMPAIGN_CREATED: handle_campaign_created,  # -> many calls + campaign.launched
+    EventType.PAYMENT_FAILED: handle_payment_failed,  # -> billing e-mail
+    EventType.CALL_FINALIZED: handle_call_finalized,  # -> no-answer redial (maybe)
 }
 
 

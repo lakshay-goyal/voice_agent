@@ -9,7 +9,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from services.api_service.agent_configs import repository
 from services.api_service.agent_configs.cache import AgentConfigCache
 from services.api_service.agent_configs.dependencies import get_agent_config_cache
 from services.api_service.agent_configs.schemas import (
@@ -59,22 +58,21 @@ async def create_agent_config(
 @router.get("", response_model=list[AgentConfigOut])
 async def list_agent_configs(
     tenant: TenantContext = Depends(require_tenant),
-    database: Database = Depends(get_database),
+    service: AgentConfigService = Depends(get_agent_config_service),
 ):
-    rows = await repository.list_agent_configs(database, tenant.tenant_id)
-    return [dict(row) for row in rows]
+    return await service.list_configs(tenant.tenant_id)
 
 
 @router.get("/{agent_config_id}", response_model=AgentConfigOut)
 async def get_agent_config(
     agent_config_id: UUID,
     tenant: TenantContext = Depends(require_tenant),
-    database: Database = Depends(get_database),
+    service: AgentConfigService = Depends(get_agent_config_service),
 ):
-    row = await repository.get_agent_config(database, tenant.tenant_id, agent_config_id)
-    if row is None:
+    try:
+        return await service.get_config(tenant.tenant_id, agent_config_id)
+    except AgentConfigNotFoundError:
         raise HTTPException(status_code=404, detail="Agent config not found")
-    return dict(row)
 
 
 @router.put("/{agent_config_id}", response_model=AgentConfigOut)

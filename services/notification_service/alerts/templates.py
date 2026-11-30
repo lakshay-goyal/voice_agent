@@ -16,6 +16,8 @@ DEFAULT_SEVERITY = "warning"
 
 @dataclass(frozen=True)
 class AlertEmail:
+    """Carry the subject and body rendered for an operational alert email."""
+
     subject: str
     body: str
 
@@ -28,7 +30,9 @@ def normalize_severity(severity: Any) -> str:
     return DEFAULT_SEVERITY
 
 
-def format_alert_email(alert_name: str | None, severity: Any, message: str | None, details: Any) -> AlertEmail:
+def format_alert_email(
+    alert_name: str | None, severity: Any, message: str | None, details: Any
+) -> AlertEmail:
     """Build the subject and body of one alert e-mail."""
     clean_name = (alert_name or "UnnamedAlert").strip() or "UnnamedAlert"
     clean_severity = normalize_severity(severity)

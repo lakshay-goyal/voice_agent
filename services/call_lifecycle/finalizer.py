@@ -30,6 +30,8 @@ tracer = get_tracer(__name__)
 
 
 class CallFinalizer:
+    """Complete a locked call and record the event that starts downstream work."""
+
     def __init__(self, settings: Settings):
         self.settings = settings
 
@@ -48,7 +50,9 @@ class CallFinalizer:
 
         # Guard: never finalize twice (e.g. a late call.failed after the report).
         if not should_finalize(call["status"], event.event_type):
-            logger.info("call already finalized, skipping", extra={"call_id": call_id, "status": call["status"]})
+            logger.info(
+                "call already finalized, skipping", extra={"call_id": call_id, "status": call["status"]}
+            )
             return
 
         with tracer.start_as_current_span("call_lifecycle.finalize") as span:
@@ -83,5 +87,10 @@ class CallFinalizer:
         CALL_LIFECYCLE_CALLS_FINALIZED.labels(outcome).inc()
         logger.info(
             "call finalized",
-            extra={"tenant_id": tenant_id, "call_id": call_id, "outcome": outcome, "tool_calls": tool_call_count},
+            extra={
+                "tenant_id": tenant_id,
+                "call_id": call_id,
+                "outcome": outcome,
+                "tool_calls": tool_call_count,
+            },
         )

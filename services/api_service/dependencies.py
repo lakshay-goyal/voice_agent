@@ -18,7 +18,6 @@ Write endpoints depend on `require_writer`, which rejects viewers with 403.
 The tenant therefore always comes from a trusted lookup, never from a body field.
 """
 
-import hashlib
 import hmac
 from dataclasses import dataclass
 from uuid import UUID
@@ -29,10 +28,12 @@ from services.api_service.auth.metrics import AUTH_TOKEN_REJECTIONS_TOTAL
 from services.api_service.auth.repository import get_active_user_role
 from services.api_service.auth.roles import ROLE_ADMIN, can_write
 from services.api_service.auth.tokens import InvalidTokenError, TokenConfigurationError, decode_access_token
+from services.api_service.tenants import repository as tenants_repository
 from services.api_service.tools.gateway import ToolGateway
 from shared.config import Settings
 from shared.database.connection import Database
 from shared.events import EventBus
+from shared.security.api_keys import hash_api_key as hash_api_key
 
 
 @dataclass(frozen=True)
@@ -41,8 +42,8 @@ class TenantContext:
 
     tenant_id: UUID
     is_platform_admin: bool = False
-    role: str = ROLE_ADMIN          # API keys + platform operator = admin (backward compatible)
-    user_id: UUID | None = None     # only set for JWT callers
+    role: str = ROLE_ADMIN  # API keys + platform operator = admin (backward compatible)
+    user_id: UUID | None = None  # only set for JWT callers
 
 
 def get_settings_from_app(request: Request) -> Settings:
@@ -59,11 +60,6 @@ def get_event_bus(request: Request) -> EventBus:
 
 def get_tool_gateway(request: Request) -> ToolGateway:
     return request.app.state.tool_gateway
-
-
-def hash_api_key(api_key: str) -> str:
-    """We only store this hash, so a database leak does not leak usable keys."""
-    return hashlib.sha256(api_key.encode()).hexdigest()
 
 
 def _secrets_match(received: str, expected: str) -> bool:
@@ -96,15 +92,7 @@ async def require_tenant(
     database: Database = request.app.state.database
 
     if x_api_key:
-        row = await database.fetchrow(
-            """
-            SELECT k.tenant_id
-            FROM tenant_api_keys k
-            JOIN tenants t ON t.id = k.tenant_id
-            WHERE k.key_hash = $1 AND k.revoked_at IS NULL AND t.status = 'active'
-            """,
-            hash_api_key(x_api_key),
-        )
+        row = await tenants_repository.find_tenant_by_active_api_key(database, hash_api_key(x_api_key))
         if row is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
         return TenantContext(tenant_id=row["tenant_id"])
@@ -114,8 +102,10 @@ async def require_tenant(
         try:
             tenant_id = UUID(x_tenant_id)
         except ValueError:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="X-Tenant-Id header is required")
-        exists = await database.fetchval("SELECT 1 FROM tenants WHERE id = $1", tenant_id)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="X-Tenant-Id header is required"
+            )
+        exists = await tenants_repository.tenant_exists(database, tenant_id)
         if not exists:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown tenant")
         return TenantContext(tenant_id=tenant_id, is_platform_admin=True)

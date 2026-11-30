@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from services.api_service.campaigns import repository
+from services.api_service.campaigns import service as campaign_service
 from services.api_service.campaigns.schemas import CampaignCreate, CampaignDetail, CampaignOut
 from services.api_service.campaigns.service import (
     CampaignAgentConfigNotFoundError,
@@ -49,8 +49,7 @@ async def list_campaigns(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_campaigns(database, tenant.tenant_id, limit)
-    return [dict(row) for row in rows]
+    return await campaign_service.list_campaigns(database, tenant.tenant_id, limit)
 
 
 @router.get("/{campaign_id}", response_model=CampaignDetail)
@@ -59,8 +58,7 @@ async def get_campaign(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    campaign = await repository.get_campaign(database, tenant.tenant_id, campaign_id)
-    if campaign is None:
+    try:
+        return await campaign_service.get_campaign(database, tenant.tenant_id, campaign_id)
+    except campaign_service.CampaignNotFoundError:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    audience = await repository.list_audience(database, tenant.tenant_id, campaign_id)
-    return {**dict(campaign), "audience": [dict(row) for row in audience]}

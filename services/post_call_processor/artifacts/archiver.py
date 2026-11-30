@@ -37,7 +37,10 @@ from shared.telemetry.logging_setup import get_logger
 from shared.telemetry.tracing import get_tracer
 
 from services.post_call_processor import repository
-from services.post_call_processor.artifacts.recording_downloader import RecordingDownloader, RecordingDownloadError
+from services.post_call_processor.artifacts.recording_downloader import (
+    RecordingDownloader,
+    RecordingDownloadError,
+)
 from services.post_call_processor.artifacts.transcript_document import (
     TRANSCRIPT_ARTIFACT_KIND,
     TRANSCRIPT_CONTENT_TYPE,
@@ -142,7 +145,9 @@ class CallArtifactArchiver:
 
             storage_key = recording_storage_key(tenant_id, call_id)
             try:
-                stored_object = await self.storage.put_object(storage_key, recording.data, recording.content_type)
+                stored_object = await self.storage.put_object(
+                    storage_key, recording.data, recording.content_type
+                )
             except Exception as error:  # noqa: BLE001 - any storage problem is handled the same way
                 span.record_exception(error)
                 POST_CALL_ARTIFACTS.labels(RECORDING_ARTIFACT_KIND, "storage_error").inc()
@@ -171,8 +176,10 @@ class CallArtifactArchiver:
         )
         if artifact_id is None:
             POST_CALL_ARTIFACTS.labels(kind, "already_stored").inc()
-            logger.info("call artifact already recorded", extra={"tenant_id": tenant_id, "call_id": call_id,
-                                                                 "kind": kind})
+            logger.info(
+                "call artifact already recorded",
+                extra={"tenant_id": tenant_id, "call_id": call_id, "kind": kind},
+            )
             return
 
         stored_event = event.create_follow_up(
@@ -190,6 +197,11 @@ class CallArtifactArchiver:
         POST_CALL_ARTIFACTS.labels(kind, "stored").inc()
         logger.info(
             "call artifact stored",
-            extra={"tenant_id": tenant_id, "call_id": call_id, "artifact_id": artifact_id, "kind": kind,
-                   "size_bytes": stored_object.size_bytes},
+            extra={
+                "tenant_id": tenant_id,
+                "call_id": call_id,
+                "artifact_id": artifact_id,
+                "kind": kind,
+                "size_bytes": stored_object.size_bytes,
+            },
         )

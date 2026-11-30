@@ -29,7 +29,7 @@ class StoredMessage:
 
     def to_twilio_json(self) -> dict:
         """The JSON fields Twilio returns for a Message (the ones a client normally reads)."""
-        rfc2822_date = format_datetime(self.created_at)   # Twilio uses RFC 2822 dates
+        rfc2822_date = format_datetime(self.created_at)  # Twilio uses RFC 2822 dates
         return {
             "sid": self.sid,
             "account_sid": self.account_sid,

@@ -9,9 +9,12 @@ useless to an attacker; if the tenant loses the key, they create a new one.
 import secrets
 from uuid import UUID
 
-from services.api_service.dependencies import hash_api_key
+import asyncpg
+
 from services.api_service.tenants import repository
+from services.api_service.tenants.schemas import TenantCreate
 from shared.database.connection import Database
+from shared.security.api_keys import hash_api_key
 from shared.telemetry import get_logger
 
 logger = get_logger(__name__)
@@ -20,7 +23,26 @@ API_KEY_PREFIX = "vk_"
 
 
 class TenantNotFoundError(Exception):
-    pass
+    """The platform administrator selected a tenant that does not exist."""
+
+
+class DuplicateTenantSlugError(Exception):
+    """Another tenant already uses this public identifier."""
+
+
+async def create_tenant(database: Database, body: TenantCreate) -> dict:
+    """Create a tenant and report duplicate slugs without leaking database errors."""
+    try:
+        row = await repository.insert_tenant(database, body.model_dump())
+    except asyncpg.UniqueViolationError as error:
+        raise DuplicateTenantSlugError(body.slug) from error
+    logger.info("Tenant created", extra={"tenant_id": str(row["id"]), "slug": row["slug"]})
+    return dict(row)
+
+
+async def list_tenants(database: Database) -> list[dict]:
+    """List tenants for an already-authorized platform administrator."""
+    return [dict(row) for row in await repository.list_tenants(database)]
 
 
 def generate_api_key() -> str:

@@ -35,9 +35,13 @@ class JobContext:
 
 
 class ScheduledJob(ABC):
+    """Define the name, schedule, and one-run operation shared by scheduler jobs."""
+
     name: str = "unnamed_job"
     interval_seconds: int = 60
-    kind: str = "local_sql"       # "local_sql" (our database), "http" (calls another service) or "event_bus" (the stream)
+    kind: str = (
+        "local_sql"  # "local_sql" (our database), "http" (calls another service) or "event_bus" (the stream)
+    )
     description: str = ""
 
     @abstractmethod

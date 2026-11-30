@@ -21,6 +21,8 @@ DEFAULT_QUESTION = "How long does shipping usually take?"
 
 
 class CallScenario(ABC):
+    """Define the scripted conversation and webhook sequence for a simulated call."""
+
     name: str = "base"
 
     @abstractmethod
@@ -42,7 +44,9 @@ class CallScenario(ABC):
         """What the customer talks about: the call reason if we know it, else a common question."""
         return call_session.call_reason or DEFAULT_QUESTION
 
-    async def search_knowledge(self, call_session: CallSession, webhook_client: VapiWebhookClient, query: str) -> str:
+    async def search_knowledge(
+        self, call_session: CallSession, webhook_client: VapiWebhookClient, query: str
+    ) -> str:
         """Run search_knowledge_base and return a sentence the assistant can say."""
         call_session.add_message("tool", f"search_knowledge_base(query={query!r})")
         result = await webhook_client.call_tool(
@@ -69,7 +73,7 @@ class CallScenario(ABC):
         if duration_seconds is None:
             duration_seconds = call_session.duration_seconds()
         await webhook_client.send_status(call_session, "ended", {"endedReason": ended_reason})
-        await self.pause()   # the report always comes a moment after the hang-up
+        await self.pause()  # the report always comes a moment after the hang-up
         await self.send_end_of_call_report(
             call_session, webhook_client, ended_reason, summary, duration_seconds, has_recording
         )

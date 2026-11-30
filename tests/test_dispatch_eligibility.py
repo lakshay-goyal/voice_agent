@@ -76,7 +76,7 @@ def test_before_calling_hours_defers_to_todays_window_start():
 
 
 def test_after_calling_hours_rolls_over_to_tomorrow():
-    evening = datetime(2026, 3, 10, 18, 0, tzinfo=timezone.utc)   # end hour itself is outside
+    evening = datetime(2026, 3, 10, 18, 0, tzinfo=timezone.utc)  # end hour itself is outside
     decision = check_eligibility(make_facts(), evening)
     assert decision.outcome == DEFERRED
     assert decision.next_attempt_at == datetime(2026, 3, 11, 9, 0, tzinfo=timezone.utc)

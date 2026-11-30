@@ -41,7 +41,7 @@ pytestmark = pytest.mark.skipif(not redis_is_reachable(), reason="Redis not runn
 
 class FakeConnection:
     async def fetchval(self, query: str, *args):
-        return args[1]   # "processed_events insert returned the event id" = first time we see it
+        return args[1]  # "processed_events insert returned the event id" = first time we see it
 
 
 class FakeDatabase:
@@ -75,7 +75,9 @@ class FlakyConsumer(BaseEventConsumer):
 
 
 def make_event(name: str) -> DomainEvent:
-    return DomainEvent(event_type="test.happened", source_service="test", tenant_id=DEFAULT_TENANT_ID, payload={"name": name})
+    return DomainEvent(
+        event_type="test.happened", source_service="test", tenant_id=DEFAULT_TENANT_ID, payload={"name": name}
+    )
 
 
 async def wait_for(condition, timeout_seconds: float) -> bool:
@@ -119,7 +121,9 @@ def test_failing_event_does_not_block_and_is_dead_lettered():
             assert await bus.client.xlen(bus.dead_letter_stream_name) == 1
 
             health = await bus.stream_health()
-            assert [(group.group, group.lag, group.pending) for group in health] == [("retry-test-consumer", 0, 0)]
+            assert [(group.group, group.lag, group.pending) for group in health] == [
+                ("retry-test-consumer", 0, 0)
+            ]
         finally:
             await bus.client.delete(bus.stream_name, bus.dead_letter_stream_name)
             await bus.close()
@@ -145,7 +149,7 @@ def test_trim_keeps_unread_and_unacknowledged_entries():
             await bus.acknowledge("slow", slow_messages[0].message_id)
 
             deleted_count = await bus.trim_acknowledged()
-            assert deleted_count == 1   # only entry 0: read + acked by both groups
+            assert deleted_count == 1  # only entry 0: read + acked by both groups
             assert await bus.stream_length() == 5
 
             # the unacked entry of "slow" (entry 1) and its unread ones are still there

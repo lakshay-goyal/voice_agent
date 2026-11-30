@@ -19,7 +19,9 @@ async def list_permissions(database: Database, tenant_id: UUID) -> list[asyncpg.
     )
 
 
-async def upsert_permission(connection: asyncpg.Connection, tenant_id: UUID, tool_name: str, allowed: bool) -> None:
+async def upsert_permission(
+    connection: asyncpg.Connection, tenant_id: UUID, tool_name: str, allowed: bool
+) -> None:
     await connection.execute(
         """
         INSERT INTO tenant_tool_permissions (tenant_id, tool_name, allowed, updated_at)
@@ -27,5 +29,7 @@ async def upsert_permission(connection: asyncpg.Connection, tenant_id: UUID, too
         ON CONFLICT (tenant_id, tool_name)
         DO UPDATE SET allowed = EXCLUDED.allowed, updated_at = now()
         """,
-        tenant_id, tool_name, allowed,
+        tenant_id,
+        tool_name,
+        allowed,
     )

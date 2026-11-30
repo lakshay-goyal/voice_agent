@@ -17,10 +17,12 @@ from services.call_dispatcher.voice_providers.base import OutboundCallRequest, P
 
 REQUEST_TIMEOUT_SECONDS = 10
 RECENT_CALLS_TO_SEARCH = 100
-SEARCH_WINDOW_HOURS = 6   # reconciliation runs within minutes, so a few hours is plenty
+SEARCH_WINDOW_HOURS = 6  # reconciliation runs within minutes, so a few hours is plenty
 
 
 class VapiVoiceProvider(VoiceProvider):
+    """Start and look up real calls through the Vapi HTTP API."""
+
     name = "vapi"
 
     def __init__(self, base_url: str, api_key: str, default_phone_number_id: str):
@@ -56,5 +58,7 @@ class VapiVoiceProvider(VoiceProvider):
         for call in calls:
             metadata = call.get("metadata") or {}
             if metadata.get("dial_idempotency_key") == dial_idempotency_key:
-                return ProviderCall(provider_call_id=call["id"], status=call.get("status", "unknown"), metadata=metadata)
+                return ProviderCall(
+                    provider_call_id=call["id"], status=call.get("status", "unknown"), metadata=metadata
+                )
         return None

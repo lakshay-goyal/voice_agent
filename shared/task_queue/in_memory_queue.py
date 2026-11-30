@@ -12,10 +12,12 @@ from shared.task_queue.base import QueuedTask, TaskQueue, utc_now
 
 
 class InMemoryTaskQueue(TaskQueue):
+    """Keep delayed tasks and delivery state in memory for tests without Redis."""
+
     def __init__(self) -> None:
-        self.scheduled_tasks: dict[str, QueuedTask] = {}   # waiting for their deliver_at
-        self.in_flight_tasks: dict[str, QueuedTask] = {}   # taken by a worker, not finished yet
-        self.taken_at: dict[str, float] = {}               # task_id -> epoch seconds when taken
+        self.scheduled_tasks: dict[str, QueuedTask] = {}  # waiting for their deliver_at
+        self.in_flight_tasks: dict[str, QueuedTask] = {}  # taken by a worker, not finished yet
+        self.taken_at: dict[str, float] = {}  # task_id -> epoch seconds when taken
         self.dead_letters: list[dict] = []
 
     async def enqueue(self, task: QueuedTask) -> bool:

@@ -82,7 +82,8 @@ def test_missing_claims_and_unknown_role_are_rejected():
     with pytest.raises(InvalidTokenError):
         decode_access_token(without_tenant, SECRET)
     bad_role = jwt.encode(
-        {"sub": str(uuid4()), "tenant_id": str(uuid4()), "role": "superuser", "iat": now, "exp": now + 600}, SECRET
+        {"sub": str(uuid4()), "tenant_id": str(uuid4()), "role": "superuser", "iat": now, "exp": now + 600},
+        SECRET,
     )
     with pytest.raises(InvalidTokenError):
         decode_access_token(bad_role, SECRET)

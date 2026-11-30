@@ -28,6 +28,8 @@ class SmsProviderUnavailableError(SmsDeliveryError, ConnectionError):
 
 
 class SmsSender(ABC):
+    """Define the delivery boundary implemented by SMS providers."""
+
     @abstractmethod
     async def send(self, to_number: str, body: str) -> None:
         """Deliver one text message. Raise an exception if it could not be sent."""

@@ -21,8 +21,10 @@ def new_provider_call_id() -> str:
 
 @dataclass
 class CallSession:
+    """Keep the state, conversation, and simulated timing of one fake phone call."""
+
     provider_call_id: str
-    call_type: str                      # INBOUND_CALL_TYPE or OUTBOUND_CALL_TYPE
+    call_type: str  # INBOUND_CALL_TYPE or OUTBOUND_CALL_TYPE
     customer_phone: str
     customer_name: str | None = None
     metadata: dict = field(default_factory=dict)
@@ -42,7 +44,7 @@ class CallSession:
     transcript_lines: list[str] = field(default_factory=list)
     real_start_monotonic: float = field(default_factory=time.monotonic)
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    scripted_seconds: float = 0.0       # pretend talk time added by the scenario
+    scripted_seconds: float = 0.0  # pretend talk time added by the scenario
 
     # ----- helpers used by the webhook client -----
 

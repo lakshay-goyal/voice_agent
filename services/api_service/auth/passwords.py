@@ -16,7 +16,7 @@ import hmac
 import os
 
 SCHEME = "scrypt"
-COST_N = 16384      # CPU/memory cost (must be a power of 2)
+COST_N = 16384  # CPU/memory cost (must be a power of 2)
 BLOCK_SIZE_R = 8
 PARALLELISM_P = 1
 SALT_BYTES = 16
@@ -24,7 +24,7 @@ HASH_BYTES = 32
 
 # Upper bound for n read from the database, so a corrupted row cannot make
 # one login use gigabytes of memory.
-MAX_ACCEPTED_COST_N = 2 ** 17
+MAX_ACCEPTED_COST_N = 2**17
 MAX_MEMORY_BYTES = 256 * 1024 * 1024
 
 

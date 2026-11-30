@@ -34,9 +34,9 @@ def retry_delay_seconds(failed_attempts: int) -> int:
     """
     if failed_attempts <= 0:
         return 0
-    if failed_attempts >= 9:   # 2 ** 9 = 512 is already above the cap
+    if failed_attempts >= 9:  # 2 ** 9 = 512 is already above the cap
         return MAX_RETRY_DELAY_SECONDS
-    return min(2 ** failed_attempts, MAX_RETRY_DELAY_SECONDS)
+    return min(2**failed_attempts, MAX_RETRY_DELAY_SECONDS)
 
 
 def should_quarantine(failed_attempts_including_this_one: int) -> bool:

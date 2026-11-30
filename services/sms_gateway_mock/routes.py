@@ -29,11 +29,11 @@ from services.sms_gateway_mock.metrics import SMS_GATEWAY_MOCK_MESSAGES, SMS_GAT
 
 logger = get_logger(__name__)
 router = APIRouter()
-basic_auth = HTTPBasic(auto_error=False)   # we answer 401 ourselves, in Twilio's error format
+basic_auth = HTTPBasic(auto_error=False)  # we answer 401 ourselves, in Twilio's error format
 
 # E.164: "+", a country code that does not start with 0, at most 15 digits in total.
 E164_PATTERN = re.compile(r"^\+[1-9]\d{6,14}$")
-MAX_BODY_LENGTH = 1600   # Twilio's limit for one message body
+MAX_BODY_LENGTH = 1600  # Twilio's limit for one message body
 
 # Twilio error codes (https://www.twilio.com/docs/api/errors)
 TWILIO_ERROR_AUTHENTICATION = 20003

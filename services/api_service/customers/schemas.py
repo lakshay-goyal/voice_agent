@@ -12,13 +12,17 @@ ConsentStatus = Literal["granted", "revoked", "unknown"]
 
 
 class CustomerCreate(BaseModel):
+    """Validate contact details, calling consent, and timezone for a new customer."""
+
     full_name: str = Field(min_length=1)
     phone_number: str = Field(min_length=5, description="E.164 format, e.g. +15551234567")
     email: str | None = None
     notes: str | None = None
     do_not_call: bool = False
     consent_status: ConsentStatus = "granted"
-    timezone: str | None = Field(default=None, description="IANA name, e.g. America/New_York. Empty = tenant timezone")
+    timezone: str | None = Field(
+        default=None, description="IANA name, e.g. America/New_York. Empty = tenant timezone"
+    )
 
     @field_validator("timezone")
     @classmethod
@@ -41,6 +45,8 @@ class ConsentUpdate(BaseModel):
 
 
 class CustomerOut(BaseModel):
+    """Return a stored customer's contact details and calling restrictions."""
+
     id: UUID
     tenant_id: UUID
     full_name: str

@@ -46,17 +46,23 @@ class EmbeddingRequest(BaseModel):
 
 
 class EmbeddingItem(BaseModel):
+    """Represent one input's vector and position in an embedding API response."""
+
     object: Literal["embedding"] = "embedding"
     index: int
     embedding: list[float] | str  # str when encoding_format="base64"
 
 
 class EmbeddingUsage(BaseModel):
+    """Report token counts in the embedding API's response format."""
+
     prompt_tokens: int
     total_tokens: int
 
 
 class EmbeddingResponse(BaseModel):
+    """Return embedding vectors, model identity, and usage to API clients."""
+
     object: Literal["list"] = "list"
     data: list[EmbeddingItem]
     model: str

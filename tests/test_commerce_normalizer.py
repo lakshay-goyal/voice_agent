@@ -41,7 +41,12 @@ def test_known_webhook_types_map_to_commerce_events(webhook_type, expected_event
 def test_order_delayed_becomes_envelope_with_details():
     webhook = make_webhook(
         "order.delayed",
-        {"order_id": "ORD-1001", "customer_phone": "+15550000001", "customer_name": "Alice", "new_eta": "2026-12-10"},
+        {
+            "order_id": "ORD-1001",
+            "customer_phone": "+15550000001",
+            "customer_name": "Alice",
+            "new_eta": "2026-12-10",
+        },
     )
 
     envelope = normalize_commerce_webhook(webhook)
@@ -60,7 +65,14 @@ def test_payload_matches_contract_with_and_without_customer():
     customer_id = UUID("11111111-1111-1111-1111-111111111111")
 
     payload = envelope.to_payload(customer_id)
-    assert set(payload) == {"provider_event_id", "store_id", "order_id", "customer_id", "customer_phone", "details"}
+    assert set(payload) == {
+        "provider_event_id",
+        "store_id",
+        "order_id",
+        "customer_id",
+        "customer_phone",
+        "details",
+    }
     assert payload["provider_event_id"] == "evt_1"
     assert payload["store_id"] == "acme-store"
     assert payload["customer_id"] == str(customer_id)

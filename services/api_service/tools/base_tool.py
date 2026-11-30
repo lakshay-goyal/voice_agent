@@ -21,7 +21,7 @@ class ToolContext:
 
     database: Database
     settings: Settings
-    tenant_id: UUID               # ALWAYS from our own calls row (trusted), never from tool arguments
+    tenant_id: UUID  # ALWAYS from our own calls row (trusted), never from tool arguments
     call_id: UUID | None
     customer_id: UUID | None
     agent_config_id: UUID | None
@@ -44,7 +44,9 @@ def require_argument(arguments: dict, name: str) -> Any:
 
 
 class Tool(ABC):
-    # Must match the tool names in shared/voice/assistant_builder.py
+    """Implement one tool described by the shared voice tool catalog."""
+
+    # The registry factory checks this against shared.voice.tool_catalog.
     name: str = ""
 
     @abstractmethod

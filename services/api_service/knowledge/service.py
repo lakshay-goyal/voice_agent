@@ -37,6 +37,11 @@ SAFE_FILENAME_PATTERN = re.compile(r"[^A-Za-z0-9._-]")
 MAX_REINDEX_PASSES = 1000
 
 
+async def list_articles(database: Database, tenant_id: UUID, limit: int) -> list[dict]:
+    """List articles without constructing storage or embedding clients for a read."""
+    return [dict(row) for row in await repository.list_articles(database, tenant_id, limit)]
+
+
 class KnowledgeUploadError(ValueError):
     """The uploaded file cannot be used (wrong type, too big, not UTF-8 text)."""
 
@@ -87,7 +92,9 @@ class KnowledgeService:
             article_id = uuid4()
             chunks = await self._prepare_chunks(title, content)
             async with self.database.transaction() as connection:
-                article = await repository.insert_article(connection, tenant_id, article_id, title, content, None)
+                article = await repository.insert_article(
+                    connection, tenant_id, article_id, title, content, None
+                )
                 await self._insert_chunks(connection, tenant_id, article_id, chunks)
             span.set_attribute("knowledge.chunk_count", len(chunks))
             return article
@@ -220,10 +227,17 @@ class KnowledgeService:
             prepared.append(PreparedChunk(index, chunk_text, to_pgvector_literal(vectors[index])))
         return prepared
 
-    async def _insert_chunks(self, connection, tenant_id: UUID, article_id: UUID, chunks: list[PreparedChunk]) -> None:
+    async def _insert_chunks(
+        self, connection, tenant_id: UUID, article_id: UUID, chunks: list[PreparedChunk]
+    ) -> None:
         for chunk in chunks:
             await repository.insert_chunk(
-                connection, tenant_id, article_id, chunk.chunk_index, chunk.content, chunk.embedding_literal,
+                connection,
+                tenant_id,
+                article_id,
+                chunk.chunk_index,
+                chunk.content,
+                chunk.embedding_literal,
                 self.embedding_provider.model_name,
             )
         KNOWLEDGE_CHUNKS_INDEXED_TOTAL.inc(len(chunks))

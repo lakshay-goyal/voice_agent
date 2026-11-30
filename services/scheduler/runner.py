@@ -48,12 +48,14 @@ TICK_SECONDS = 5.0
 # Possible results of one attempt to run a job
 STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
-STATUS_ALREADY_RUNNING = "already_running"   # another run (maybe on another replica) holds the lock
-STATUS_NOT_DUE = "not_due"                   # another replica ran it a moment ago
+STATUS_ALREADY_RUNNING = "already_running"  # another run (maybe on another replica) holds the lock
+STATUS_NOT_DUE = "not_due"  # another replica ran it a moment ago
 
 
 @dataclass
 class JobRunResult:
+    """Describe one attempted job run for logs and the internal HTTP API."""
+
     job_name: str
     status: str
     run_id: int | None = None
@@ -63,6 +65,8 @@ class JobRunResult:
 
 
 class SchedulerRunner:
+    """Run registered jobs under database locks, whether triggered by a timer or HTTP."""
+
     def __init__(
         self,
         database: Database,
@@ -117,27 +121,35 @@ class SchedulerRunner:
             if is_job_due(last_started_by_job.get(job.name), job.interval_seconds, now):
                 await self.run_job(job, triggered_by="timer")
 
+    async def latest_job_runs(self) -> dict:
+        """Load run history for the read-only jobs endpoint."""
+        return await repository.fetch_latest_run_per_job(self.database)
+
     # ------------------------------------------------------------------
     # One run (used by the timer AND by POST /jobs/{name}/run)
     # ------------------------------------------------------------------
     async def run_job(self, job: ScheduledJob, triggered_by: str) -> JobRunResult:
         lock_key = advisory_lock_key(job.name)
         async with self.database.pool.acquire() as lock_connection:
-            got_lock = await lock_connection.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", lock_key)
+            got_lock = await repository.try_acquire_job_lock(lock_connection, lock_key)
             if not got_lock:
                 SCHEDULER_JOB_RUNS.labels(job.name, STATUS_ALREADY_RUNNING).inc()
                 logger.info("job already running elsewhere, skipping", extra={"job_name": job.name})
-                return JobRunResult(job_name=job.name, status=STATUS_ALREADY_RUNNING, triggered_by=triggered_by)
+                return JobRunResult(
+                    job_name=job.name, status=STATUS_ALREADY_RUNNING, triggered_by=triggered_by
+                )
 
             try:
                 if triggered_by == "timer":
                     last_started_at = await repository.fetch_last_started_at(lock_connection, job.name)
                     if not is_job_due(last_started_at, job.interval_seconds, datetime.now(timezone.utc)):
-                        return JobRunResult(job_name=job.name, status=STATUS_NOT_DUE, triggered_by=triggered_by)
+                        return JobRunResult(
+                            job_name=job.name, status=STATUS_NOT_DUE, triggered_by=triggered_by
+                        )
 
                 return await self._run_while_locked(lock_connection, job, triggered_by)
             finally:
-                await lock_connection.execute("SELECT pg_advisory_unlock(hashtext($1))", lock_key)
+                await repository.release_job_lock(lock_connection, lock_key)
 
     async def _run_while_locked(self, lock_connection, job: ScheduledJob, triggered_by: str) -> JobRunResult:
         run_id = await repository.insert_job_run(lock_connection, job.name, triggered_by)
@@ -149,7 +161,7 @@ class SchedulerRunner:
             try:
                 details = await job.run(self.context)
                 status = STATUS_SUCCEEDED
-            except Exception as error:   # noqa: BLE001 - a failed job is recorded, never crashes the loop
+            except Exception as error:  # noqa: BLE001 - a failed job is recorded, never crashes the loop
                 span.record_exception(error)
                 details = {"error": f"{type(error).__name__}: {error}"[:1000]}
                 status = STATUS_FAILED
@@ -162,8 +174,12 @@ class SchedulerRunner:
         SCHEDULER_JOB_DURATION_SECONDS.labels(job.name).observe(duration_seconds)
         logger.info(
             "scheduler job finished",
-            extra={"job_name": job.name, "status": status, "triggered_by": triggered_by,
-                   "duration_seconds": round(duration_seconds, 3)},
+            extra={
+                "job_name": job.name,
+                "status": status,
+                "triggered_by": triggered_by,
+                "duration_seconds": round(duration_seconds, 3),
+            },
         )
         return JobRunResult(
             job_name=job.name,

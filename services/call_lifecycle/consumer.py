@@ -40,10 +40,20 @@ from shared.events import BaseEventConsumer, DomainEvent, EventBus, EventType
 from shared.telemetry.logging_setup import get_logger
 
 from services.call_lifecycle import repository
-from services.call_lifecycle.call_status import STATUS_ENDED, STATUS_FORWARDING, STATUS_IN_PROGRESS, can_move_to
+from services.call_lifecycle.call_status import (
+    STATUS_ENDED,
+    STATUS_FORWARDING,
+    STATUS_IN_PROGRESS,
+    can_move_to,
+)
 from services.call_lifecycle.finalizer import CallFinalizer
 from services.call_lifecycle.metrics import CALL_LIFECYCLE_TRANSFERS
-from services.call_lifecycle.outcome import OUTCOME_FAILED, decide_call_outcome, parse_timestamp, should_finalize
+from services.call_lifecycle.outcome import (
+    OUTCOME_FAILED,
+    decide_call_outcome,
+    parse_timestamp,
+    should_finalize,
+)
 
 logger = get_logger(__name__)
 
@@ -51,6 +61,8 @@ TRANSFER_STATUS_FORWARDED = "forwarded"
 
 
 class CallLifecycleConsumer(BaseEventConsumer):
+    """Apply call events to stored state and finalize calls when reports arrive."""
+
     consumer_name = "call-lifecycle"
     interested_event_types = {
         EventType.CALL_RECEIVED,
@@ -93,8 +105,10 @@ class CallLifecycleConsumer(BaseEventConsumer):
         """The API already created the row; we only check it and log."""
         call = await repository.get_call(connection, event.tenant_id, event.call_id)
         if call is None:
-            logger.warning("call.received for unknown call", extra={"tenant_id": event.tenant_id,
-                                                                    "call_id": event.call_id})
+            logger.warning(
+                "call.received for unknown call",
+                extra={"tenant_id": event.tenant_id, "call_id": event.call_id},
+            )
             return
         logger.info("inbound call received", extra={"tenant_id": event.tenant_id, "call_id": event.call_id})
 
@@ -120,8 +134,10 @@ class CallLifecycleConsumer(BaseEventConsumer):
             ended_at=parse_timestamp(event.payload.get("ended_at")),
             ended_reason=event.payload.get("ended_reason"),
         )
-        logger.info("call ended, waiting for the report", extra={"tenant_id": event.tenant_id,
-                                                                  "call_id": event.call_id})
+        logger.info(
+            "call ended, waiting for the report",
+            extra={"tenant_id": event.tenant_id, "call_id": event.call_id},
+        )
 
     async def handle_call_report_received(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """The report is the information we need to finalize: save it, then finalize the call."""
@@ -166,18 +182,27 @@ class CallLifecycleConsumer(BaseEventConsumer):
         """
         call = await repository.lock_call(connection, event.tenant_id, event.call_id)
         if call is None:
-            logger.warning("call.failed for unknown call", extra={"tenant_id": event.tenant_id,
-                                                                  "call_id": event.call_id})
+            logger.warning(
+                "call.failed for unknown call", extra={"tenant_id": event.tenant_id, "call_id": event.call_id}
+            )
             return
 
         reason = event.payload.get("reason") or "error"
-        await self.finalizer.finalize(event, connection, call, OUTCOME_FAILED, reason, mark_job_completed=False)
+        await self.finalizer.finalize(
+            event, connection, call, OUTCOME_FAILED, reason, mark_job_completed=False
+        )
 
     async def handle_transfer_requested(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """The AI agent asked for a human. The API already saved the transfer; we only count it."""
         CALL_LIFECYCLE_TRANSFERS.labels("requested").inc()
-        logger.info("human handoff requested", extra={"tenant_id": event.tenant_id, "call_id": event.call_id,
-                                                      "transfer_id": event.payload.get("transfer_id")})
+        logger.info(
+            "human handoff requested",
+            extra={
+                "tenant_id": event.tenant_id,
+                "call_id": event.call_id,
+                "transfer_id": event.payload.get("transfer_id"),
+            },
+        )
 
     async def handle_call_transferred(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         """
@@ -194,14 +219,20 @@ class CallLifecycleConsumer(BaseEventConsumer):
 
         logger.info(
             "call transfer reported",
-            extra={"tenant_id": event.tenant_id, "call_id": event.call_id,
-                   "transfer_id": event.payload.get("transfer_id"), "transfer_status": transfer_status},
+            extra={
+                "tenant_id": event.tenant_id,
+                "call_id": event.call_id,
+                "transfer_id": event.payload.get("transfer_id"),
+                "transfer_status": transfer_status,
+            },
         )
 
     # ------------------------------------------------------------------
     # Small helpers
     # ------------------------------------------------------------------
-    async def _can_move_call(self, event: DomainEvent, connection: asyncpg.Connection, new_status: str) -> bool:
+    async def _can_move_call(
+        self, event: DomainEvent, connection: asyncpg.Connection, new_status: str
+    ) -> bool:
         """
         Lock the call row and check that `new_status` is a step FORWARD.
 
@@ -211,15 +242,25 @@ class CallLifecycleConsumer(BaseEventConsumer):
         """
         call = await repository.lock_call(connection, event.tenant_id, event.call_id)
         if call is None:
-            logger.warning("status event for unknown call", extra={"tenant_id": event.tenant_id,
-                                                                   "call_id": event.call_id,
-                                                                   "event_type": event.event_type})
+            logger.warning(
+                "status event for unknown call",
+                extra={
+                    "tenant_id": event.tenant_id,
+                    "call_id": event.call_id,
+                    "event_type": event.event_type,
+                },
+            )
             return False
         if not can_move_to(call["status"], new_status):
             logger.info(
                 "late or duplicate status event ignored",
-                extra={"tenant_id": event.tenant_id, "call_id": event.call_id, "event_type": event.event_type,
-                       "current_status": call["status"], "new_status": new_status},
+                extra={
+                    "tenant_id": event.tenant_id,
+                    "call_id": event.call_id,
+                    "event_type": event.event_type,
+                    "current_status": call["status"],
+                    "new_status": new_status,
+                },
             )
             return False
         return True

@@ -15,6 +15,8 @@ import time
 from collections import deque
 from uuid import UUID
 
+import asyncpg
+
 from services.api_service.auth import repository
 from services.api_service.auth.metrics import AUTH_LOGINS_TOTAL, AUTH_USERS_CREATED_TOTAL
 from services.api_service.auth.passwords import DUMMY_PASSWORD_HASH, hash_password, verify_password
@@ -38,6 +40,23 @@ class LoginRateLimitedError(Exception):
 
 class RoleNotAllowedError(Exception):
     """The caller may not create a user with the requested role."""
+
+
+class DuplicateUserEmailError(Exception):
+    """The tenant already has an account using this email address."""
+
+
+async def get_user_email(database: Database, tenant_id: UUID, user_id: UUID | None) -> str | None:
+    """API-key callers have no user account; signed-in callers see only their tenant's account."""
+    if user_id is None:
+        return None
+    user = await repository.get_user(database, tenant_id, user_id)
+    return user["email"] if user is not None else None
+
+
+async def list_users(database: Database, tenant_id: UUID) -> list[dict]:
+    """Return public user columns; password hashes stay inside the repository."""
+    return [dict(row) for row in await repository.list_users(database, tenant_id)]
 
 
 class LoginAttemptLimiter:
@@ -131,12 +150,15 @@ async def login(
 async def create_user(
     database: Database, tenant_id: UUID, actor_role: str, email: str, password: str, role: str
 ) -> dict:
-    """Create a user in the caller's tenant. Raises RoleNotAllowedError / asyncpg.UniqueViolationError."""
+    """Create a user in the caller's tenant, translating role and uniqueness failures."""
     if not can_create_role(actor_role, role):
         raise RoleNotAllowedError()
     with tracer.start_as_current_span("auth.create_user"):
         password_hash = await asyncio.to_thread(hash_password, password)
-        row = await repository.insert_user(database, tenant_id, email.strip(), password_hash, role)
+        try:
+            row = await repository.insert_user(database, tenant_id, email.strip(), password_hash, role)
+        except asyncpg.UniqueViolationError as error:
+            raise DuplicateUserEmailError() from error
     AUTH_USERS_CREATED_TOTAL.labels(role=role).inc()
     logger.info("user created", extra={"tenant_id": str(tenant_id), "user_id": str(row["id"]), "role": role})
     return dict(row)

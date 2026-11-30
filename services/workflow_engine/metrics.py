@@ -9,7 +9,10 @@ from prometheus_client import Counter
 WORKFLOW_EVENTS_HANDLED = Counter(
     "workflow_engine_events_handled_total",
     "Business events the workflow engine handled, by event type and outcome",
-    ["event_type", "outcome"],  # outcome examples: call_job_scheduled | notification_requested | skipped_unknown_customer
+    [
+        "event_type",
+        "outcome",
+    ],  # outcome examples: call_job_scheduled | notification_requested | skipped_unknown_customer
 )
 
 WORKFLOW_CALL_JOBS_SCHEDULED = Counter(

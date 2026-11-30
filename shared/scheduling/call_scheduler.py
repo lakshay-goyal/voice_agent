@@ -38,9 +38,9 @@ class CallJobRequest:
     reason: str
     source_service: str
     agent_config_id: UUID | None = None
-    scheduled_at: datetime | None = None          # None = as soon as possible
+    scheduled_at: datetime | None = None  # None = as soon as possible
     campaign_id: UUID | None = None
-    idempotency_key: str | None = None            # same key -> same job, never two
+    idempotency_key: str | None = None  # same key -> same job, never two
     correlation_id: str | None = None
     causation_id: str | None = None
     # No-answer redials (migration 013): the ROOT job of the chain and how many redials came before.

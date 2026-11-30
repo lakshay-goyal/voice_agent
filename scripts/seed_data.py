@@ -66,29 +66,51 @@ ACME_SEED = {
         "is_default": True,
     },
     "articles": [
-        {"title": "Refund policy",
-         "content": "You can request a refund within 30 days of delivery. Refunds go back to the "
-                    "original payment method and usually arrive within 5-7 business days after approval."},
-        {"title": "Shipping times",
-         "content": "Standard shipping takes 3-5 business days. Express shipping takes 1-2 business days. "
-                    "You get a tracking link by email as soon as your order ships."},
-        {"title": "Password reset",
-         "content": "Click 'Forgot password' on the login page and enter your email. The reset link "
-                    "is valid for 1 hour. Check your spam folder if you do not see it."},
-        {"title": "Plan upgrade",
-         "content": "You can upgrade from Basic to Pro at any time under Settings > Billing. "
-                    "You only pay the price difference for the rest of the current month."},
-        {"title": "Contact hours",
-         "content": "Our human support team is available Monday to Friday, 9am to 6pm Eastern Time. "
-                    "The voice assistant is available 24/7."},
+        {
+            "title": "Refund policy",
+            "content": "You can request a refund within 30 days of delivery. Refunds go back to the "
+            "original payment method and usually arrive within 5-7 business days after approval.",
+        },
+        {
+            "title": "Shipping times",
+            "content": "Standard shipping takes 3-5 business days. Express shipping takes 1-2 business days. "
+            "You get a tracking link by email as soon as your order ships.",
+        },
+        {
+            "title": "Password reset",
+            "content": "Click 'Forgot password' on the login page and enter your email. The reset link "
+            "is valid for 1 hour. Check your spam folder if you do not see it.",
+        },
+        {
+            "title": "Plan upgrade",
+            "content": "You can upgrade from Basic to Pro at any time under Settings > Billing. "
+            "You only pay the price difference for the rest of the current month.",
+        },
+        {
+            "title": "Contact hours",
+            "content": "Our human support team is available Monday to Friday, 9am to 6pm Eastern Time. "
+            "The voice assistant is available 24/7.",
+        },
     ],
     "customers": [
-        {"full_name": "Alice Johnson", "phone_number": "+15550000001", "email": "alice@example.com",
-         "notes": "Waiting for a refund on order #1001."},
-        {"full_name": "Bob Smith", "phone_number": "+15550000002", "email": "bob@example.com",
-         "notes": "Had a delivery problem last month."},
-        {"full_name": "Carol Lee", "phone_number": "+15550000003", "email": "carol@example.com",
-         "notes": "Pro plan customer."},
+        {
+            "full_name": "Alice Johnson",
+            "phone_number": "+15550000001",
+            "email": "alice@example.com",
+            "notes": "Waiting for a refund on order #1001.",
+        },
+        {
+            "full_name": "Bob Smith",
+            "phone_number": "+15550000002",
+            "email": "bob@example.com",
+            "notes": "Had a delivery problem last month.",
+        },
+        {
+            "full_name": "Carol Lee",
+            "phone_number": "+15550000003",
+            "email": "carol@example.com",
+            "notes": "Pro plan customer.",
+        },
     ],
 }
 
@@ -110,27 +132,51 @@ GLOBEX_SEED = {
         "is_default": True,
     },
     "articles": [
-        {"title": "Warranty",
-         "content": "Every Globex device has a 2 year warranty. Keep your receipt; the serial number "
-                    "is printed on the back of the device."},
-        {"title": "Repair process",
-         "content": "Book a repair online, print the free shipping label and send the device to us. "
-                    "Repairs take about 10 business days."},
-        {"title": "Firmware updates",
-         "content": "Firmware updates install automatically at night when the device is on Wi-Fi. "
-                    "You can also update manually under Settings > System > Update."},
+        {
+            "title": "Warranty",
+            "content": "Every Globex device has a 2 year warranty. Keep your receipt; the serial number "
+            "is printed on the back of the device.",
+        },
+        {
+            "title": "Repair process",
+            "content": "Book a repair online, print the free shipping label and send the device to us. "
+            "Repairs take about 10 business days.",
+        },
+        {
+            "title": "Firmware updates",
+            "content": "Firmware updates install automatically at night when the device is on Wi-Fi. "
+            "You can also update manually under Settings > System > Update.",
+        },
     ],
     "customers": [
-        {"full_name": "Dan Brown", "phone_number": "+15550001001", "email": "dan@example.com",
-         "notes": "Laptop repair in progress.", "timezone": "America/Chicago"},
-        {"full_name": "Erin Park", "phone_number": "+15550001002", "email": "erin@example.com",
-         "notes": "Bought a TV last week."},
+        {
+            "full_name": "Dan Brown",
+            "phone_number": "+15550001001",
+            "email": "dan@example.com",
+            "notes": "Laptop repair in progress.",
+            "timezone": "America/Chicago",
+        },
+        {
+            "full_name": "Erin Park",
+            "phone_number": "+15550001002",
+            "email": "erin@example.com",
+            "notes": "Bought a TV last week.",
+        },
         # Same phone number as acme's Carol Lee: proves each tenant has its own customer record.
-        {"full_name": "Carol Lee (Globex)", "phone_number": "+15550000003", "email": "carol.lee@example.com",
-         "notes": "Also an Acme customer - must never see Acme data."},
+        {
+            "full_name": "Carol Lee (Globex)",
+            "phone_number": "+15550000003",
+            "email": "carol.lee@example.com",
+            "notes": "Also an Acme customer - must never see Acme data.",
+        },
         # Asked not to be called: campaigns and the dispatcher must skip / block her.
-        {"full_name": "Frank Miller", "phone_number": "+15550001004", "email": "frank@example.com",
-         "notes": "Asked not to be called.", "do_not_call": True},
+        {
+            "full_name": "Frank Miller",
+            "phone_number": "+15550001004",
+            "email": "frank@example.com",
+            "notes": "Asked not to be called.",
+            "do_not_call": True,
+        },
     ],
 }
 
@@ -232,7 +278,9 @@ def main() -> None:
     seeded = seed_everything()
     for tenant_name, tenant_data in seeded["tenants"].items():
         print(f"== {tenant_name} ({tenant_data['tenant_id']})")
-        print(f"   Agent config: {tenant_data['agent_config']['id']} ({tenant_data['agent_config'].get('name')})")
+        print(
+            f"   Agent config: {tenant_data['agent_config']['id']} ({tenant_data['agent_config'].get('name')})"
+        )
         print(f"   Knowledge articles: {len(tenant_data['articles'])}")
         for customer in tenant_data["customers"]:
             print(f"   Customer: {customer['id']}  {customer.get('full_name')}")

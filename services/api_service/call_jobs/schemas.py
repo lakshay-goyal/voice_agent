@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 
 class CallJobCreate(BaseModel):
+    """Validate a request to schedule an outbound call for a customer."""
+
     customer_id: UUID
     agent_config_id: UUID | None = None
     reason: str = Field(min_length=1)
@@ -17,6 +19,8 @@ class CallJobCreate(BaseModel):
 
 
 class CallJobOut(BaseModel):
+    """Expose a scheduled call's status, attempts, and links to related records."""
+
     id: UUID
     tenant_id: UUID
     customer_id: UUID

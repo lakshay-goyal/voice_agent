@@ -40,6 +40,8 @@ def build_crm_idempotency_key(call_id: str) -> str:
 
 
 class MockHttpCrmUpdater(CrmUpdater):
+    """Save call outcomes through the local mock commerce system's CRM API."""
+
     def __init__(
         self,
         base_url: str,
@@ -65,11 +67,19 @@ class MockHttpCrmUpdater(CrmUpdater):
             span.set_attribute("tenant_id", tenant_id)
             span.set_attribute("call.id", record.call_id)
             try:
-                async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
+                async with httpx.AsyncClient(
+                    timeout=self.timeout_seconds, transport=self.transport
+                ) as client:
                     response = await client.put(self.base_url + path, json=body, headers=headers)
             except httpx.HTTPError as error:
-                logger.warning("CRM unreachable", extra={"tenant_id": tenant_id, "call_id": record.call_id,
-                                                         "error_type": type(error).__name__})
+                logger.warning(
+                    "CRM unreachable",
+                    extra={
+                        "tenant_id": tenant_id,
+                        "call_id": record.call_id,
+                        "error_type": type(error).__name__,
+                    },
+                )
                 raise CrmUnavailableError("The CRM could not be reached") from error
 
             span.set_attribute("http.status_code", response.status_code)
@@ -78,9 +88,14 @@ class MockHttpCrmUpdater(CrmUpdater):
             if response.status_code == 404:
                 return False
             if is_permanent_rejection(response.status_code):
-                logger.warning("CRM rejected the call outcome, not retrying",
-                               extra={"tenant_id": tenant_id, "call_id": record.call_id,
-                                      "status_code": response.status_code})
+                logger.warning(
+                    "CRM rejected the call outcome, not retrying",
+                    extra={
+                        "tenant_id": tenant_id,
+                        "call_id": record.call_id,
+                        "status_code": response.status_code,
+                    },
+                )
                 return False
             raise CrmUnavailableError(f"The CRM answered with status {response.status_code}")
 

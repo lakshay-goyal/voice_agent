@@ -18,15 +18,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from services.api_service.artifacts import repository
+from services.api_service.artifacts import service
 from services.api_service.artifacts.schemas import CallArtifactOut
 from services.api_service.dependencies import TenantContext, get_database, require_tenant
 from shared.database.connection import Database
-from shared.storage import StorageObjectNotFoundError, StorageProvider, create_storage_provider
-from shared.telemetry import get_logger, get_tracer
-
-logger = get_logger(__name__)
-tracer = get_tracer(__name__)
+from shared.storage import StorageProvider, create_storage_provider
 
 router = APIRouter(prefix="/api", tags=["artifacts"])
 
@@ -49,10 +45,10 @@ async def list_call_artifacts(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    if not await repository.call_belongs_to_tenant(database, tenant.tenant_id, call_id):
-        raise HTTPException(status_code=404, detail="Call not found")
-    rows = await repository.list_call_artifacts(database, tenant.tenant_id, call_id)
-    return [dict(row) for row in rows]
+    try:
+        return await service.list_call_artifacts(database, tenant.tenant_id, call_id)
+    except service.CallNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @router.get("/artifacts/{artifact_id}/download")
@@ -62,32 +58,12 @@ async def download_artifact(
     database: Database = Depends(get_database),
     storage: StorageProvider = Depends(get_storage_provider),
 ) -> Response:
-    artifact = await repository.get_artifact(database, tenant.tenant_id, artifact_id)
-    if artifact is None:
-        raise HTTPException(status_code=404, detail="Artifact not found")
-
-    storage_key = artifact["storage_key"]
-    # Defence in depth: a reference must point inside this tenant's own folder.
-    if not storage_key.startswith(f"tenants/{tenant.tenant_id}/"):
-        logger.error("artifact key outside tenant folder", extra={"tenant_id": str(tenant.tenant_id),
-                                                                  "artifact_id": str(artifact_id)})
-        raise HTTPException(status_code=404, detail="Artifact not found")
-
-    with tracer.start_as_current_span("artifacts.download") as span:
-        span.set_attribute("artifact.id", str(artifact_id))
-        span.set_attribute("artifact.kind", artifact["kind"])
-        try:
-            data = await storage.get_object(storage_key)
-        except StorageObjectNotFoundError:
-            logger.warning("artifact reference without stored object",
-                           extra={"tenant_id": str(tenant.tenant_id), "artifact_id": str(artifact_id)})
-            raise HTTPException(status_code=404, detail="Artifact file is missing from storage")
-
-    file_name = storage_key.rsplit("/", 1)[-1]
-    logger.info("artifact downloaded", extra={"tenant_id": str(tenant.tenant_id), "artifact_id": str(artifact_id),
-                                              "size_bytes": len(data)})
+    try:
+        artifact = await service.download_artifact(database, tenant.tenant_id, artifact_id, storage)
+    except (service.ArtifactNotFoundError, service.ArtifactFileMissingError) as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     return Response(
-        content=data,
-        media_type=artifact["content_type"],
-        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+        content=artifact.data,
+        media_type=artifact.content_type,
+        headers={"Content-Disposition": f'attachment; filename="{artifact.file_name}"'},
     )

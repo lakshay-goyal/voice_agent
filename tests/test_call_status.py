@@ -35,7 +35,7 @@ LIVE_ORDER = ["queued", "ringing", "in_progress", "forwarding", "ended"]
         ("forwarding", "ended"),
         ("ended", "finalized"),
         ("ended", "failed"),
-        ("queued", "ended"),          # hung up before pick-up
+        ("queued", "ended"),  # hung up before pick-up
     ],
 )
 def test_forward_moves_are_allowed(current, new):
@@ -53,8 +53,8 @@ def test_same_status_again_is_refused(status):
     [
         ("in_progress", "ringing"),
         ("forwarding", "in_progress"),
-        ("ended", "in_progress"),     # late call.started after the hang-up
-        ("ended", "forwarding"),      # late transfer report
+        ("ended", "in_progress"),  # late call.started after the hang-up
+        ("ended", "forwarding"),  # late transfer report
     ],
 )
 def test_backward_moves_are_refused(current, new):
@@ -108,7 +108,9 @@ def run_handler(monkeypatch, status: str | None, event_type: str, payload: dict)
 
 
 def test_call_started_moves_a_ringing_call_to_in_progress(monkeypatch):
-    updates = run_handler(monkeypatch, "ringing", EventType.CALL_STARTED, {"started_at": "2024-01-01T10:00:00Z"})
+    updates = run_handler(
+        monkeypatch, "ringing", EventType.CALL_STARTED, {"started_at": "2024-01-01T10:00:00Z"}
+    )
     assert updates == ["in_progress"]
 
 

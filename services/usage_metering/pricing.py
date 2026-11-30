@@ -20,7 +20,7 @@ USAGE_TYPE_TOOL_CALL = "tool_call"
 UNIT_SECOND = "second"
 UNIT_CALL = "call"
 
-COST_PRECISION = Decimal("0.000001")   # round totals to 6 decimal places
+COST_PRECISION = Decimal("0.000001")  # round totals to 6 decimal places
 
 
 def to_decimal(value: int | float | str | Decimal) -> Decimal:
@@ -45,7 +45,7 @@ class UsageCharge:
     unit_cost: Decimal
     total_cost: Decimal
     currency: str
-    rate_card_id: str | None   # None = the fallback prices from settings were used
+    rate_card_id: str | None  # None = the fallback prices from settings were used
 
 
 @dataclass(frozen=True)

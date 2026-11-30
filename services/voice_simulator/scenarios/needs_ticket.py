@@ -6,6 +6,8 @@ from services.voice_simulator.webhook_client import VapiWebhookClient
 
 
 class NeedsTicketScenario(CallScenario):
+    """Simulate an unresolved question that leads to a support ticket."""
+
     name = "needs_ticket"
 
     async def play(self, call_session: CallSession, webhook_client: VapiWebhookClient) -> None:
@@ -36,7 +38,9 @@ class NeedsTicketScenario(CallScenario):
         )
         ticket_id = (ticket or {}).get("ticket_id") or (ticket or {}).get("id")
         if ticket_id:
-            call_session.assistant_says(f"I've opened a high priority ticket for you. The reference is {ticket_id}.")
+            call_session.assistant_says(
+                f"I've opened a high priority ticket for you. The reference is {ticket_id}."
+            )
         else:
             call_session.assistant_says("I've asked our support team to open a high priority ticket for you.")
         await self.pause()

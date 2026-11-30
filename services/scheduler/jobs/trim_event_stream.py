@@ -18,6 +18,8 @@ logger = get_logger(__name__)
 
 
 class TrimEventStreamJob(ScheduledJob):
+    """Remove acknowledged stream entries while preserving events consumers need."""
+
     name = "trim_event_stream"
     interval_seconds = 60
     kind = "event_bus"

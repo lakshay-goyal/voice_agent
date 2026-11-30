@@ -17,6 +17,8 @@ def _read_limit(arguments: dict) -> int:
 
 
 class GetCallHistoryTool(Tool):
+    """Give the agent context from this customer's earlier finalized calls."""
+
     name = "get_call_history"
 
     async def run(self, context: ToolContext, arguments: dict) -> dict:
@@ -28,10 +30,12 @@ class GetCallHistoryTool(Tool):
         )
         calls = []
         for row in rows:
-            calls.append({
-                "date": row["started_at"].isoformat() if row["started_at"] else None,
-                "direction": row["direction"],
-                "duration_seconds": row["duration_seconds"],
-                "summary": row["summary"] or "No summary available.",
-            })
+            calls.append(
+                {
+                    "date": row["started_at"].isoformat() if row["started_at"] else None,
+                    "direction": row["direction"],
+                    "duration_seconds": row["duration_seconds"],
+                    "summary": row["summary"] or "No summary available.",
+                }
+            )
         return {"calls": calls, "count": len(calls)}

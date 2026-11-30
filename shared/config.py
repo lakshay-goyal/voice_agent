@@ -11,6 +11,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Load validated service configuration from environment variables and defaults."""
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # --- general ---
@@ -26,7 +28,7 @@ class Settings(BaseSettings):
     # --- telemetry ---
     telemetry_enabled: bool = True
     otel_exporter_endpoint: str = "http://localhost:4317"
-    metrics_port: int = 9100          # workers expose Prometheus metrics here
+    metrics_port: int = 9100  # workers expose Prometheus metrics here
 
     # --- security ---
     admin_api_key: str = "change-me-admin-key"
@@ -75,7 +77,7 @@ class Settings(BaseSettings):
 
     # --- event bus ("redis_streams"; a Google Pub/Sub adapter is optional) ---
     event_bus_provider: str = "redis_streams"
-    pubsub_project_id: str = ""        # only for EVENT_BUS_PROVIDER=pubsub
+    pubsub_project_id: str = ""  # only for EVENT_BUS_PROVIDER=pubsub
 
     # --- task queue = local "Cloud Tasks" ("redis") ---
     task_queue_provider: str = "redis"
@@ -112,7 +114,7 @@ class Settings(BaseSettings):
 
     # --- embeddings for RAG ("hashing" = local, no account needed) ---
     embedding_provider: str = "hashing"
-    embedding_dimensions: int = 384        # must match knowledge_chunks.embedding vector(384)
+    embedding_dimensions: int = 384  # must match knowledge_chunks.embedding vector(384)
 
     # --- real provider adapters (run locally against official mocks / emulators) ---
     # Stripe (payments): stripe-mock locally, https://api.stripe.com in production
@@ -128,12 +130,12 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     # Google Cloud adapters (emulators locally: docker compose --profile emulators)
-    gcs_endpoint_url: str = ""            # e.g. http://localhost:4443 for fake-gcs-server
-    gcs_project_id: str = ""              # empty = take it from the Google credentials (emulator: any name)
-    pubsub_emulator_host: str = ""        # e.g. localhost:8085
+    gcs_endpoint_url: str = ""  # e.g. http://localhost:4443 for fake-gcs-server
+    gcs_project_id: str = ""  # empty = take it from the Google credentials (emulator: any name)
+    pubsub_emulator_host: str = ""  # e.g. localhost:8085
 
     # --- call recordings copied into storage ---
-    recording_allowed_hosts: str = "voice-simulator,localhost,storage.vapi.ai"   # comma separated
+    recording_allowed_hosts: str = "voice-simulator,localhost,storage.vapi.ai"  # comma separated
     recording_max_bytes: int = 20_000_000
 
     # --- no-answer redial policy (workflow engine) ---

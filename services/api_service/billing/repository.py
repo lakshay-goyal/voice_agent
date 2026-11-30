@@ -8,7 +8,9 @@ import asyncpg
 from shared.database.connection import Database
 
 
-async def list_invoices(database: Database, tenant_id: UUID, status: str | None, limit: int) -> list[asyncpg.Record]:
+async def list_invoices(
+    database: Database, tenant_id: UUID, status: str | None, limit: int
+) -> list[asyncpg.Record]:
     return await database.fetch(
         """
         SELECT id, period_start, period_end, status, subtotal, total_amount, line_count, currency,
@@ -19,7 +21,9 @@ async def list_invoices(database: Database, tenant_id: UUID, status: str | None,
         ORDER BY period_start DESC, created_at DESC
         LIMIT $3
         """,
-        tenant_id, status, limit,
+        tenant_id,
+        status,
+        limit,
     )
 
 
@@ -31,7 +35,8 @@ async def get_invoice(database: Database, tenant_id: UUID, invoice_id: UUID) -> 
         FROM invoices
         WHERE tenant_id = $1 AND id = $2
         """,
-        tenant_id, invoice_id,
+        tenant_id,
+        invoice_id,
     )
 
 
@@ -44,7 +49,8 @@ async def list_invoice_lines(database: Database, tenant_id: UUID, invoice_id: UU
         WHERE tenant_id = $1 AND invoice_id = $2
         ORDER BY occurred_at
         """,
-        tenant_id, invoice_id,
+        tenant_id,
+        invoice_id,
     )
 
 
@@ -62,7 +68,10 @@ async def list_payments(
         ORDER BY created_at DESC
         LIMIT $4
         """,
-        tenant_id, invoice_id, status, limit,
+        tenant_id,
+        invoice_id,
+        status,
+        limit,
     )
 
 
@@ -81,7 +90,10 @@ async def list_usage_records(
         ORDER BY recorded_at DESC, id DESC
         LIMIT $4
         """,
-        tenant_id, usage_type, call_id, limit,
+        tenant_id,
+        usage_type,
+        call_id,
+        limit,
     )
 
 
@@ -103,5 +115,7 @@ async def summarize_usage_between(
         GROUP BY usage_type, currency
         ORDER BY usage_type, currency
         """,
-        tenant_id, period_start, period_end,
+        tenant_id,
+        period_start,
+        period_end,
     )

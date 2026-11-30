@@ -21,8 +21,8 @@ PAYMENT_PRECISION = Decimal("0.01")
 class InvoiceTotals:
     """The numbers written on an invoice when it is finalized."""
 
-    subtotal: Decimal       # exact sum of the line amounts (6 decimals)
-    total_amount: Decimal   # what we charge (whole cents)
+    subtotal: Decimal  # exact sum of the line amounts (6 decimals)
+    total_amount: Decimal  # what we charge (whole cents)
     line_count: int
 
 
@@ -47,7 +47,9 @@ def calculate_invoice_totals(line_amounts: list[Decimal]) -> InvoiceTotals:
     for amount in line_amounts:
         subtotal = subtotal + amount
     subtotal = subtotal.quantize(LINE_PRECISION)
-    return InvoiceTotals(subtotal=subtotal, total_amount=round_for_payment(subtotal), line_count=len(line_amounts))
+    return InvoiceTotals(
+        subtotal=subtotal, total_amount=round_for_payment(subtotal), line_count=len(line_amounts)
+    )
 
 
 def needs_payment(total_amount: Decimal) -> bool:

@@ -56,8 +56,10 @@ def test_lookup_order_number_first_then_id():
 
 
 def test_call_info_reads_direction_and_metadata_call_id():
-    message = {"type": "status-update", "call": {"id": "sim-2", "type": "outboundPhoneCall",
-                                                 "metadata": {"call_id": "abc"}}}
+    message = {
+        "type": "status-update",
+        "call": {"id": "sim-2", "type": "outboundPhoneCall", "metadata": {"call_id": "abc"}},
+    }
     call_info = read_call_info(message)
     assert call_info.direction == "outbound"
     assert call_info.our_call_id == "abc"

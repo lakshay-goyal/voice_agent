@@ -24,7 +24,7 @@ class FakeConnection:
         self.outbox_events: list[dict] = []
 
     async def fetchrow(self, sql: str, *args):
-        assert "FROM calls" in sql and "FOR UPDATE" not in sql   # live call: read, never lock
+        assert "FROM calls" in sql and "FOR UPDATE" not in sql  # live call: read, never lock
         self.contact_query_args = args
         return self.contact
 
@@ -39,7 +39,10 @@ class FakeConnection:
 
 def transfer_requested(customer_id: str | None = CUSTOMER_ID) -> DomainEvent:
     return DomainEvent(
-        event_type=EventType.CALL_TRANSFER_REQUESTED, source_service="api", tenant_id=TENANT_ID, call_id=CALL_ID,
+        event_type=EventType.CALL_TRANSFER_REQUESTED,
+        source_service="api",
+        tenant_id=TENANT_ID,
+        call_id=CALL_ID,
         payload={"transfer_id": "t-1", "reason": "wants a manager", "customer_id": customer_id},
     )
 
@@ -63,7 +66,11 @@ def test_transfer_request_sends_a_live_heads_up_to_support():
     assert payload["template"] == "human_handoff"
     assert payload["channel"] == "email"
     assert payload["recipient"] == "alerts@acme.example"
-    assert "Carol" in payload["body"] and "+15550001111" in payload["body"] and "wants a manager" in payload["body"]
+    assert (
+        "Carol" in payload["body"]
+        and "+15550001111" in payload["body"]
+        and "wants a manager" in payload["body"]
+    )
     # tenant + call from the envelope; the customer id from the payload as a real UUID
     assert connection.contact_query_args[0] == TENANT_ID
     assert str(connection.contact_query_args[2]) == CUSTOMER_ID
@@ -75,7 +82,7 @@ def test_unknown_call_still_alerts_the_platform_support_address():
 
     payload = connection.outbox_events[0]["payload"]
     assert payload["recipient"] == "support@platform.example"
-    assert connection.contact_query_args[2] is None   # a malformed id never reaches the SQL
+    assert connection.contact_query_args[2] is None  # a malformed id never reaches the SQL
 
 
 def test_parse_uuid_or_none():

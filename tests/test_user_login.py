@@ -60,7 +60,9 @@ def api_client():
 
 
 def _login(client, tenant_slug: str, email: str, password: str = DEV_PASSWORD):
-    return client.post("/api/auth/login", json={"tenant_slug": tenant_slug, "email": email, "password": password})
+    return client.post(
+        "/api/auth/login", json={"tenant_slug": tenant_slug, "email": email, "password": password}
+    )
 
 
 def _bearer(client, tenant_slug: str, email: str) -> dict:
@@ -75,7 +77,9 @@ def _bearer(client, tenant_slug: str, email: str) -> dict:
 def globex_customer(api_client):
     phone_number = "+1888" + "".join(random.choice("0123456789") for _ in range(7))
     response = api_client.post(
-        "/api/customers", json={"full_name": "Login Test", "phone_number": phone_number}, headers=GLOBEX_HEADERS
+        "/api/customers",
+        json={"full_name": "Login Test", "phone_number": phone_number},
+        headers=GLOBEX_HEADERS,
     )
     assert response.status_code == 201, response.text
     customer = response.json()

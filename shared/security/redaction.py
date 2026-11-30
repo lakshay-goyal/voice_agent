@@ -48,8 +48,7 @@ def redact_secrets(data: Any) -> Any:
     """Replace the VALUE of secret-looking keys with '***' (works on nested dicts/lists)."""
     if isinstance(data, dict):
         return {
-            key: "***" if _is_secret_key(str(key)) else redact_secrets(value)
-            for key, value in data.items()
+            key: "***" if _is_secret_key(str(key)) else redact_secrets(value) for key, value in data.items()
         }
     if isinstance(data, list):
         return [redact_secrets(item) for item in data]
@@ -60,7 +59,7 @@ def _mask_formatted_phone(match: re.Match) -> str:
     """Keep only the last 4 digits of a formatted phone number, but only if it looks like one."""
     matched_text = match.group(0)
     if not (matched_text.startswith("+") or matched_text.startswith("(")):
-        return matched_text   # e.g. "123-456-7890" inside an id; leave it alone
+        return matched_text  # e.g. "123-456-7890" inside an id; leave it alone
     return "***-" + match.group(1)
 
 

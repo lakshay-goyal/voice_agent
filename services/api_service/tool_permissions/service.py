@@ -22,6 +22,8 @@ class UnknownToolError(ValueError):
 
 
 class ToolPermissionService:
+    """List and change tenant tool access while rejecting unknown tool names."""
+
     def __init__(self, database: Database):
         self.database = database
 
@@ -34,7 +36,9 @@ class ToolPermissionService:
             if row is None:
                 permissions.append({"tool_name": tool_name, "allowed": False, "updated_at": None})
             else:
-                permissions.append({"tool_name": tool_name, "allowed": row["allowed"], "updated_at": row["updated_at"]})
+                permissions.append(
+                    {"tool_name": tool_name, "allowed": row["allowed"], "updated_at": row["updated_at"]}
+                )
         return permissions
 
     async def update_permissions(self, tenant_id: UUID, changes: list[ToolPermissionChange]) -> list[dict]:

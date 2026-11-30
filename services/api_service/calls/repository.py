@@ -43,7 +43,10 @@ async def list_calls(
         ORDER BY c.created_at DESC
         LIMIT $4
         """,
-        tenant_id, status, customer_id, limit,
+        tenant_id,
+        status,
+        customer_id,
+        limit,
     )
 
 
@@ -55,7 +58,8 @@ async def get_call_overview(database: Database, tenant_id: UUID, call_id: UUID) 
     """Same columns as list_calls, for one call."""
     return await database.fetchrow(
         CALL_OVERVIEW_SELECT + " WHERE c.tenant_id = $1 AND c.id = $2",
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )
 
 
@@ -66,21 +70,24 @@ async def list_call_messages(database: Database, tenant_id: UUID, call_id: UUID)
         WHERE tenant_id = $1 AND call_id = $2
         ORDER BY position
         """,
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )
 
 
 async def list_tool_invocations(database: Database, tenant_id: UUID, call_id: UUID) -> list[asyncpg.Record]:
     return await database.fetch(
         "SELECT * FROM tool_invocations WHERE tenant_id = $1 AND call_id = $2 ORDER BY started_at",
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )
 
 
 async def list_usage_records(database: Database, tenant_id: UUID, call_id: UUID) -> list[asyncpg.Record]:
     return await database.fetch(
         "SELECT * FROM usage_records WHERE tenant_id = $1 AND call_id = $2 ORDER BY recorded_at",
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )
 
 
@@ -92,5 +99,6 @@ async def list_audit_entries(database: Database, tenant_id: UUID, call_id: UUID)
         WHERE tenant_id = $1 AND call_id = $2
         ORDER BY occurred_at, id
         """,
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )

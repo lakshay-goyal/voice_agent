@@ -37,7 +37,9 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     app.state.store_data = StoreData()
     app.state.webhook_sender = CommerceWebhookSender(settings)
-    logger.info("Commerce mock started", extra={"port": COMMERCE_MOCK_PORT, "api_base_url": settings.api_base_url})
+    logger.info(
+        "Commerce mock started", extra={"port": COMMERCE_MOCK_PORT, "api_base_url": settings.api_base_url}
+    )
     yield
     shutdown_tracing()
 

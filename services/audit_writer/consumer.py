@@ -42,7 +42,7 @@ class AuditWriterConsumer(BaseEventConsumer):
     """Terminal consumer: one masked audit row per event, nothing else."""
 
     consumer_name = "audit-writer"
-    interested_event_types: set[str] = set()   # empty set = ALL events
+    interested_event_types: set[str] = set()  # empty set = ALL events
 
     async def handle_event(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         if not event.tenant_id:

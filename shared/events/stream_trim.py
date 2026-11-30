@@ -33,9 +33,9 @@ class GroupTrimInfo:
     """What we need to know about one consumer group to trim safely."""
 
     group: str
-    last_delivered_id: str           # e.g. "1700000000000-0"
-    lag: int | None                  # unread entries; None = Redis could not compute it
-    oldest_pending_id: str | None    # None = nothing pending
+    last_delivered_id: str  # e.g. "1700000000000-0"
+    lag: int | None  # unread entries; None = Redis could not compute it
+    oldest_pending_id: str | None  # None = nothing pending
 
 
 def parse_stream_id(stream_id: str) -> tuple[int, int]:
@@ -71,5 +71,5 @@ def choose_trim_min_id(groups: list[GroupTrimInfo]) -> str | None:
 
     min_id = oldest_stream_id(ids_to_keep)
     if parse_stream_id(min_id) == (0, 0):
-        return None   # some group has not read anything yet -> nothing can go
+        return None  # some group has not read anything yet -> nothing can go
     return min_id

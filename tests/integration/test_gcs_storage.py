@@ -38,7 +38,9 @@ def make_storage(bucket_name: str):
 
 
 def test_put_get_exists_delete_round_trip_with_tenant_key():
-    storage = make_storage(f"test-bucket-{uuid.uuid4().hex[:8]}")  # new bucket: also tests "create if missing"
+    storage = make_storage(
+        f"test-bucket-{uuid.uuid4().hex[:8]}"
+    )  # new bucket: also tests "create if missing"
     tenant_id = str(uuid.uuid4())
     key = build_tenant_key(tenant_id, "calls", "call-1", "transcript.json")
 

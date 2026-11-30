@@ -14,5 +14,7 @@ SOURCE_SERVICE_NAME = "workflow-engine"
 
 @dataclass
 class WorkflowContext:
+    """Supply settings and event source identity shared by workflow handlers."""
+
     settings: Settings
     source_service: str = SOURCE_SERVICE_NAME

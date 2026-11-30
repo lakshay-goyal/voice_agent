@@ -31,13 +31,15 @@ from services.call_dispatcher.voice_providers.base import VoiceProvider
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
-DIALING_UNCERTAIN_AFTER_SECONDS = 60   # a dial request times out after 10s, so 60s is safely "stuck"
-IN_PROGRESS_TIMEOUT_MINUTES = 60       # a real conversation may be long; only give up after an hour
+DIALING_UNCERTAIN_AFTER_SECONDS = 60  # a dial request times out after 10s, so 60s is safely "stuck"
+IN_PROGRESS_TIMEOUT_MINUTES = 60  # a real conversation may be long; only give up after an hour
 MISSED_WEBHOOK_REASON = "missed_webhook_timeout"
 ROWS_PER_RUN = 100
 
 
 class DispatchReconciler:
+    """Repair uncertain dials, stuck call jobs, and calls missing provider updates."""
+
     def __init__(
         self,
         settings: Settings,
@@ -59,7 +61,9 @@ class DispatchReconciler:
     # ------------------------------------------------------------------
     async def reconcile_dials(self) -> int:
         with tracer.start_as_current_span("dispatcher.reconcile_dials"):
-            stale_jobs = await self.repository.find_stale_dialing_jobs(DIALING_UNCERTAIN_AFTER_SECONDS, ROWS_PER_RUN)
+            stale_jobs = await self.repository.find_stale_dialing_jobs(
+                DIALING_UNCERTAIN_AFTER_SECONDS, ROWS_PER_RUN
+            )
             repaired_count = 0
             for stale_job in stale_jobs:
                 try:
@@ -87,7 +91,9 @@ class DispatchReconciler:
                 await self.repository.mark_dialed(
                     connection, tenant_id, job["id"], call_id, key, provider_call.provider_call_id
                 )
-                await self.save_reconciled_event(connection, job, call_id, "call_found", provider_call.provider_call_id)
+                await self.save_reconciled_event(
+                    connection, job, call_id, "call_found", provider_call.provider_call_id
+                )
                 REPAIRS.labels(job="reconcile_dials", action="call_found").inc()
                 logger.warning(
                     "reconciled dial: provider has the call",
@@ -97,18 +103,28 @@ class DispatchReconciler:
 
             # The provider never placed the call -> this attempt failed; redial right away.
             will_retry = await self.failure_recorder.record(
-                connection, job, call_id, key, job["attempts"], "dial not found at provider", retry_delay_seconds=0
+                connection,
+                job,
+                call_id,
+                key,
+                job["attempts"],
+                "dial not found at provider",
+                retry_delay_seconds=0,
             )
             if will_retry:
                 await self.save_reconciled_event(connection, job, call_id, "redial_scheduled", None)
-            REPAIRS.labels(job="reconcile_dials", action="redial_scheduled" if will_retry else "gave_up").inc()
+            REPAIRS.labels(
+                job="reconcile_dials", action="redial_scheduled" if will_retry else "gave_up"
+            ).inc()
             logger.warning(
                 "reconciled dial: provider never placed the call",
                 extra={"call_job_id": str(job["id"]), "will_retry": will_retry},
             )
             return True
 
-    async def save_reconciled_event(self, connection, job: dict, call_id: str | None, outcome: str, provider_call_id: str | None) -> None:
+    async def save_reconciled_event(
+        self, connection, job: dict, call_id: str | None, outcome: str, provider_call_id: str | None
+    ) -> None:
         event = self.events.new_event(
             EventType.CALL_JOB_RECONCILED,
             job["tenant_id"],
@@ -165,7 +181,9 @@ class DispatchReconciler:
                 timed_out_calls = await self.repository.fail_calls_missing_webhooks(
                     connection,
                     waiting_minutes=self.settings.missed_webhook_minutes,
-                    in_progress_minutes=max(IN_PROGRESS_TIMEOUT_MINUTES, self.settings.missed_webhook_minutes),
+                    in_progress_minutes=max(
+                        IN_PROGRESS_TIMEOUT_MINUTES, self.settings.missed_webhook_minutes
+                    ),
                     reason=MISSED_WEBHOOK_REASON,
                     limit=ROWS_PER_RUN,
                 )

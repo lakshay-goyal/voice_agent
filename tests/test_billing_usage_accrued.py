@@ -34,8 +34,13 @@ USAGE_PAYLOAD = {
 
 
 def open_invoice_row(subtotal: str = "0.260000") -> dict:
-    return {"id": INVOICE_ID, "currency": "USD", "subtotal": Decimal(subtotal),
-            "period_start": PERIOD_START, "period_end": PERIOD_END}
+    return {
+        "id": INVOICE_ID,
+        "currency": "USD",
+        "subtotal": Decimal(subtotal),
+        "period_start": PERIOD_START,
+        "period_end": PERIOD_END,
+    }
 
 
 class FakeBillingConnection:
@@ -51,7 +56,7 @@ class FakeBillingConnection:
         if "SELECT 1 FROM billing_line_items" in query:
             return 1 if self.already_billed else None
         if "INSERT INTO billing_line_items" in query:
-            return 7   # the new line id
+            return 7  # the new line id
         raise AssertionError(f"unexpected query: {query}")
 
     async def fetchrow(self, query: str, *args):
@@ -74,9 +79,13 @@ def build_consumer() -> BillingConsumer:
 
 
 def usage_recorded_event() -> DomainEvent:
-    return DomainEvent(event_type=EventType.USAGE_RECORDED, tenant_id=DEFAULT_TENANT_ID,
-                       call_id="22222222-2222-2222-2222-222222222222", source_service="usage-metering",
-                       payload=USAGE_PAYLOAD)
+    return DomainEvent(
+        event_type=EventType.USAGE_RECORDED,
+        tenant_id=DEFAULT_TENANT_ID,
+        call_id="22222222-2222-2222-2222-222222222222",
+        source_service="usage-metering",
+        payload=USAGE_PAYLOAD,
+    )
 
 
 def test_payload_matches_the_contract_with_decimal_strings():

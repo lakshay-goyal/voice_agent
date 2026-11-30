@@ -33,4 +33,6 @@ def create_notification_sender(channel: str, settings: Settings) -> Notification
         return ConsoleNotificationSender(channel=EMAIL_CHANNEL)
     if provider == "smtp":
         return SmtpNotificationSender(settings)
-    raise ValueError(f"unknown NOTIFICATION_PROVIDER {provider!r}, expected one of {SUPPORTED_EMAIL_PROVIDERS}")
+    raise ValueError(
+        f"unknown NOTIFICATION_PROVIDER {provider!r}, expected one of {SUPPORTED_EMAIL_PROVIDERS}"
+    )

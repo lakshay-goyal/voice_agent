@@ -16,7 +16,7 @@ logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
 HTTP_TIMEOUT_SECONDS = 30.0
-MAX_RESPONSE_CHARS_KEPT = 2000   # we store the response in scheduled_job_runs.details
+MAX_RESPONSE_CHARS_KEPT = 2000  # we store the response in scheduled_job_runs.details
 
 
 class HttpJobFailedError(Exception):
@@ -24,9 +24,13 @@ class HttpJobFailedError(Exception):
 
 
 class HttpTriggerJob(ScheduledJob):
+    """Invoke another service's internal HTTP endpoint on a schedule."""
+
     kind = "http"
 
-    def __init__(self, name: str, interval_seconds: int, url: str, description: str, body: dict | None = None):
+    def __init__(
+        self, name: str, interval_seconds: int, url: str, description: str, body: dict | None = None
+    ):
         self.name = name
         self.interval_seconds = interval_seconds
         self.url = url

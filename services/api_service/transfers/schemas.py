@@ -16,6 +16,8 @@ class TransferDestinationCreate(BaseModel):
 
 
 class TransferDestinationOut(BaseModel):
+    """Return an available human support destination and its routing settings."""
+
     id: UUID
     tenant_id: UUID
     name: str
@@ -26,6 +28,8 @@ class TransferDestinationOut(BaseModel):
 
 
 class CallTransferOut(BaseModel):
+    """Expose the destination, status, and timing of a requested call handoff."""
+
     id: UUID
     tenant_id: UUID
     call_id: UUID

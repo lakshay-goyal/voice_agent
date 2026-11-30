@@ -30,16 +30,34 @@ NOVEMBER = datetime(2026, 11, 1, tzinfo=timezone.utc)
 DECEMBER = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 CALL_ROW = {
-    "id": CALL_ID, "status": "finalized", "direction": "inbound", "customer_name": "Ada",
-    "summary": "Asked where order 1001 is", "intent": "order_status", "resolution_status": "resolved",
-    "tool_count": 2, "usage_cost": Decimal("0.062000"), "usage_currency": "USD",
+    "id": CALL_ID,
+    "status": "finalized",
+    "direction": "inbound",
+    "customer_name": "Ada",
+    "summary": "Asked where order 1001 is",
+    "intent": "order_status",
+    "resolution_status": "resolved",
+    "tool_count": 2,
+    "usage_cost": Decimal("0.062000"),
+    "usage_currency": "USD",
 }
 OPEN_INVOICE_ROW = {
-    "id": UUID("55555555-5555-5555-5555-555555555555"), "period_start": NOVEMBER, "period_end": DECEMBER,
-    "status": "open", "subtotal": Decimal("1.250000"), "total_amount": None, "line_count": 9, "currency": "USD",
+    "id": UUID("55555555-5555-5555-5555-555555555555"),
+    "period_start": NOVEMBER,
+    "period_end": DECEMBER,
+    "status": "open",
+    "subtotal": Decimal("1.250000"),
+    "total_amount": None,
+    "line_count": 9,
+    "currency": "USD",
 }
-USAGE_SUMMARY_ROW = {"usage_type": "tool_call", "currency": "USD", "records": 3,
-                     "total_quantity": Decimal(3), "total_cost": Decimal("0.030000")}
+USAGE_SUMMARY_ROW = {
+    "usage_type": "tool_call",
+    "currency": "USD",
+    "records": 3,
+    "total_quantity": Decimal(3),
+    "total_cost": Decimal("0.030000"),
+}
 
 
 class FakeDatabase:
@@ -145,6 +163,12 @@ def test_build_accrued_charges_uses_decimal_strings():
     assert result["open_invoices"][0]["subtotal"] == "1.250000"
     assert result["open_invoices"][0]["line_count"] == 9
     assert result["usage_this_period"] == [
-        {"usage_type": "tool_call", "currency": "USD", "records": 3, "total_quantity": "3", "total_cost": "0.030000"}
+        {
+            "usage_type": "tool_call",
+            "currency": "USD",
+            "records": 3,
+            "total_quantity": "3",
+            "total_cost": "0.030000",
+        }
     ]
     assert build_accrued_charges(NOVEMBER, DECEMBER, [], [])["accrued"] == []

@@ -44,10 +44,14 @@ def build_call_job_scheduled_payload(job_row: dict | asyncpg.Record) -> dict:
 
 
 class RequeueOverdueJobsJob(ScheduledJob):
+    """Restore overdue call jobs whose delayed tasks need to be queued again."""
+
     name = "requeue_overdue_jobs"
     interval_seconds = 120
     kind = "local_sql"
-    description = "pending call jobs overdue > 2 min -> emit call_job.scheduled again (task re-delivery safety net)"
+    description = (
+        "pending call jobs overdue > 2 min -> emit call_job.scheduled again (task re-delivery safety net)"
+    )
 
     async def run(self, context: JobContext) -> dict:
         overdue_jobs = await repository.find_overdue_pending_call_jobs(
@@ -71,5 +75,7 @@ class RequeueOverdueJobsJob(ScheduledJob):
                     await save_event_to_outbox(connection, event)
 
         SCHEDULER_CALL_JOBS_REQUEUED.inc(len(overdue_jobs))
-        logger.warning("re-emitted call_job.scheduled for overdue jobs", extra={"requeued": len(overdue_jobs)})
+        logger.warning(
+            "re-emitted call_job.scheduled for overdue jobs", extra={"requeued": len(overdue_jobs)}
+        )
         return {"requeued": len(overdue_jobs), "call_job_ids": [str(row["id"]) for row in overdue_jobs[:20]]}

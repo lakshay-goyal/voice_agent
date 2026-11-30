@@ -21,6 +21,8 @@ class UnsupportedChannelError(ValueError):
 
 
 class NotificationChannelRouter:
+    """Select the sender that can deliver a requested notification channel."""
+
     def __init__(self, email_sender: NotificationSender, sms_sender: SmsSender):
         self.email_sender = email_sender
         self.sms_sender = sms_sender

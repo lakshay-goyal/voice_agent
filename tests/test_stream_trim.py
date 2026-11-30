@@ -3,8 +3,12 @@
 from shared.events.stream_trim import GroupTrimInfo, choose_trim_min_id, oldest_stream_id, parse_stream_id
 
 
-def group(name: str, last_delivered: str, lag: int | None = 0, oldest_pending: str | None = None) -> GroupTrimInfo:
-    return GroupTrimInfo(group=name, last_delivered_id=last_delivered, lag=lag, oldest_pending_id=oldest_pending)
+def group(
+    name: str, last_delivered: str, lag: int | None = 0, oldest_pending: str | None = None
+) -> GroupTrimInfo:
+    return GroupTrimInfo(
+        group=name, last_delivered_id=last_delivered, lag=lag, oldest_pending_id=oldest_pending
+    )
 
 
 def test_parse_and_compare_ids_as_numbers():

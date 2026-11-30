@@ -75,7 +75,9 @@ class MockHttpCommerceProvider(CommerceProvider):
             span.set_attribute("commerce.path", path)
             try:
                 # A fresh client per request keeps the code simple (no client to close at shutdown).
-                async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
+                async with httpx.AsyncClient(
+                    timeout=self.timeout_seconds, transport=self.transport
+                ) as client:
                     response = await client.get(url, params=params)
             except httpx.HTTPError as error:
                 logger.warning(
@@ -92,5 +94,7 @@ class MockHttpCommerceProvider(CommerceProvider):
                     "Commerce store returned an error",
                     extra={"tenant_id": str(tenant_id), "path": path, "status_code": response.status_code},
                 )
-                raise CommerceUnavailableError(f"The commerce store answered with status {response.status_code}")
+                raise CommerceUnavailableError(
+                    f"The commerce store answered with status {response.status_code}"
+                )
             return response.json()

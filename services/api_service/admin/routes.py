@@ -8,7 +8,7 @@ Admin endpoints.
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from services.api_service.admin import repository
+from services.api_service.admin import service
 from services.api_service.admin.service import (
     DeadLetterNotFoundError,
     InvalidDeadLetterEnvelopeError,
@@ -35,8 +35,7 @@ async def list_tickets(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_tickets(database, tenant.tenant_id, status, limit)
-    return [dict(row) for row in rows]
+    return await service.list_tickets(database, tenant.tenant_id, status, limit)
 
 
 @router.get("/notifications")
@@ -46,8 +45,7 @@ async def list_notifications(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_notifications(database, tenant.tenant_id, status, limit)
-    return [dict(row) for row in rows]
+    return await service.list_notifications(database, tenant.tenant_id, status, limit)
 
 
 @router.get("/usage/summary")
@@ -55,18 +53,7 @@ async def usage_summary(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.summarize_usage_by_type(database, tenant.tenant_id)
-    by_type = [
-        {
-            "usage_type": row["usage_type"],
-            "records": row["records"],
-            "total_quantity": float(row["total_quantity"] or 0),
-            "total_cost": float(row["total_cost"] or 0),
-        }
-        for row in rows
-    ]
-    grand_total = sum(item["total_cost"] for item in by_type)
-    return {"tenant_id": str(tenant.tenant_id), "by_type": by_type, "total_cost": round(grand_total, 6)}
+    return await service.usage_summary(database, tenant.tenant_id)
 
 
 @router.get("/dead-letters", dependencies=[Depends(require_platform_admin)])
@@ -75,8 +62,7 @@ async def list_dead_letters(
     limit: int = Query(default=50, ge=1, le=500),
     database: Database = Depends(get_database),
 ):
-    rows = await repository.list_dead_letters(database, only_open, limit)
-    return [dict(row) for row in rows]
+    return await service.list_dead_letters(database, only_open, limit)
 
 
 @router.post("/dead-letters/{dead_letter_id}/replay", dependencies=[Depends(require_platform_admin)])
@@ -90,6 +76,8 @@ async def replay(
     except DeadLetterNotFoundError:
         raise HTTPException(status_code=404, detail="Dead letter not found")
     except InvalidDeadLetterEnvelopeError:
-        raise HTTPException(status_code=422, detail="The stored event envelope is invalid and cannot be replayed")
+        raise HTTPException(
+            status_code=422, detail="The stored event envelope is invalid and cannot be replayed"
+        )
     except OutboxRowMissingError:
         raise HTTPException(status_code=409, detail="The outbox row is gone or already published")

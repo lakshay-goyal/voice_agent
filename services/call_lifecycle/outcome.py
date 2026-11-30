@@ -68,7 +68,7 @@ def should_finalize(call_status: str | None, event_type: str) -> bool:
     return True
 
 
-def parse_timestamp(value) -> datetime | None:
+def parse_timestamp(value: object) -> datetime | None:
     """
     Turn an ISO string ("2024-01-01T10:00:00Z") or a millisecond epoch number
     into a timezone-aware datetime. Returns None for empty values.

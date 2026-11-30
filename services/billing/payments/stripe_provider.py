@@ -77,7 +77,7 @@ class StripePaymentProvider(PaymentProvider):
         self.api_key = api_key
         self.payment_method = payment_method
         self.timeout_seconds = timeout_seconds
-        self.transport = transport   # tests pass an httpx.MockTransport here
+        self.transport = transport  # tests pass an httpx.MockTransport here
 
     async def charge(
         self,
@@ -102,7 +102,9 @@ class StripePaymentProvider(PaymentProvider):
             span.set_attribute("payment.amount_cents", form_fields["amount"])
             span.set_attribute("payment.currency", form_fields["currency"])
             try:
-                async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
+                async with httpx.AsyncClient(
+                    timeout=self.timeout_seconds, transport=self.transport
+                ) as client:
                     response = await client.post(
                         f"{self.api_base}/v1/payment_intents", data=form_fields, headers=headers
                     )
@@ -120,8 +122,11 @@ class StripePaymentProvider(PaymentProvider):
 
         logger.info(
             "stripe payment intent answered",
-            extra={"provider_payment_id": result.provider_payment_id, "status": result.status,
-                   "http_status": response.status_code},
+            extra={
+                "provider_payment_id": result.provider_payment_id,
+                "status": result.status,
+                "http_status": response.status_code,
+            },
         )
         return result
 
@@ -189,7 +194,9 @@ def payment_result_from_response(response: httpx.Response) -> PaymentResult:
     failed_intent = error_details.get("payment_intent")
     if isinstance(failed_intent, dict):
         provider_payment_id = failed_intent.get("id")
-    return PaymentResult(PAYMENT_STATUS_FAILED, provider_payment_id, describe_stripe_error(error_details, status_code))
+    return PaymentResult(
+        PAYMENT_STATUS_FAILED, provider_payment_id, describe_stripe_error(error_details, status_code)
+    )
 
 
 def read_json_object(response: httpx.Response) -> dict:

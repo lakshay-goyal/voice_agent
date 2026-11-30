@@ -13,7 +13,7 @@ class AlertmanagerAlert(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    status: str                                  # "firing" | "resolved"
+    status: str  # "firing" | "resolved"
     labels: dict[str, str] = Field(default_factory=dict)
     annotations: dict[str, str] = Field(default_factory=dict)
     startsAt: str = ""

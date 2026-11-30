@@ -24,10 +24,20 @@ from services.workflow_engine.redial_workflows import is_no_answer_failure
 
 def unresolved_call(**overrides) -> FinishedCall:
     call = FinishedCall(
-        call_id="call-1", outcome="completed", ended_reason="customer-ended-call", duration_seconds=60,
-        provider_summary=None, transcript=None, recording_url=None, agent_config_id=None,
-        customer_id=uuid4(), customer_name="Alice", customer_email=None, customer_phone="+15550000001",
-        customer_opted_out=False, dialed_by_post_call_callback=False,
+        call_id="call-1",
+        outcome="completed",
+        ended_reason="customer-ended-call",
+        duration_seconds=60,
+        provider_summary=None,
+        transcript=None,
+        recording_url=None,
+        agent_config_id=None,
+        customer_id=uuid4(),
+        customer_name="Alice",
+        customer_email=None,
+        customer_phone="+15550000001",
+        customer_opted_out=False,
+        dialed_by_post_call_callback=False,
     )
     return replace(call, **overrides)
 
@@ -51,14 +61,18 @@ def test_unresolved_reachable_customer_gets_a_callback():
         ({"dialed_by_post_call_callback": True}, True, False, SKIPPED_FOLLOW_UP_LIMIT),
     ],
 )
-def test_callback_is_skipped_when_it_should_not_happen(overrides, needs_callback, already_booked, expected_reason):
+def test_callback_is_skipped_when_it_should_not_happen(
+    overrides, needs_callback, already_booked, expected_reason
+):
     decision = decide_callback(unresolved_call(**overrides), needs_callback, already_booked)
     assert decision.should_schedule is False
     assert decision.reason == expected_reason
 
 
 @pytest.mark.parametrize("outcome", ["completed", "failed", "transferred"])
-@pytest.mark.parametrize("ended_reason", ["customer-ended-call", "customer-did-not-answer", "voicemail", "error"])
+@pytest.mark.parametrize(
+    "ended_reason", ["customer-ended-call", "customer-did-not-answer", "voicemail", "error"]
+)
 def test_callback_and_no_answer_redial_never_fire_for_the_same_call(outcome, ended_reason):
     call = unresolved_call(outcome=outcome, ended_reason=ended_reason)
     callback = decide_callback(call, needs_callback=True, callback_already_booked=False).should_schedule
@@ -80,12 +94,18 @@ def test_redial_expectation_matches_the_workflow_engine_rules():
     # The two lists must never drift apart (each service keeps its own copy).
     assert NO_ANSWER_ENDED_REASONS == ENGINE_NO_ANSWER_REASONS
 
-    first_attempt = unresolved_call(outcome="failed", ended_reason="customer-did-not-answer",
-                                    direction="outbound", call_job_redial_number=0)
+    first_attempt = unresolved_call(
+        outcome="failed",
+        ended_reason="customer-did-not-answer",
+        direction="outbound",
+        call_job_redial_number=0,
+    )
     assert no_answer_redial_expected(first_attempt, max_no_answer_redials=2) is True
     # last allowed redial, inbound, opted out, a dial error, or no call job -> no automatic redial
     assert no_answer_redial_expected(replace(first_attempt, call_job_redial_number=2), 2) is False
     assert no_answer_redial_expected(replace(first_attempt, direction="inbound"), 2) is False
     assert no_answer_redial_expected(replace(first_attempt, customer_opted_out=True), 2) is False
-    assert no_answer_redial_expected(replace(first_attempt, ended_reason="missed_webhook_timeout"), 2) is False
+    assert (
+        no_answer_redial_expected(replace(first_attempt, ended_reason="missed_webhook_timeout"), 2) is False
+    )
     assert no_answer_redial_expected(replace(first_attempt, call_job_redial_number=None), 2) is False

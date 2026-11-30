@@ -10,10 +10,9 @@ The tenant for /api/users always comes from require_tenant (token or API key),
 never from the request body. password_hash is never returned.
 """
 
-import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from services.api_service.auth import repository, service
+from services.api_service.auth import service
 from services.api_service.auth.roles import can_manage_users
 from services.api_service.auth.schemas import LoginRequest, MeOut, TokenResponse, UserCreate, UserOut
 from services.api_service.auth.tokens import TokenConfigurationError
@@ -36,7 +35,9 @@ login_attempt_limiter = service.LoginAttemptLimiter(max_failures=5, window_secon
 def require_user_manager(tenant: TenantContext = Depends(require_tenant)) -> TenantContext:
     """Only owners and admins may see or create user accounts."""
     if not can_manage_users(tenant.role):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners and admins manage users")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only owners and admins manage users"
+        )
     return tenant
 
 
@@ -53,7 +54,9 @@ async def login(
     except service.LoginRateLimitedError:
         raise HTTPException(status_code=429, detail="Too many failed logins, try again later")
     except service.InvalidCredentialsError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid tenant, email or password")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid tenant, email or password"
+        )
     except TokenConfigurationError:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Login is not configured")
     return TokenResponse(access_token=token.access_token, expires_in=token.expires_in_seconds)
@@ -64,10 +67,7 @@ async def who_am_i(
     tenant: TenantContext = Depends(require_tenant),
     database: Database = Depends(get_database),
 ):
-    email = None
-    if tenant.user_id is not None:
-        user = await repository.get_user(database, tenant.tenant_id, tenant.user_id)
-        email = user["email"] if user is not None else None
+    email = await service.get_user_email(database, tenant.tenant_id, tenant.user_id)
     return MeOut(
         tenant_id=tenant.tenant_id,
         role=tenant.role,
@@ -82,7 +82,7 @@ async def list_users(
     tenant: TenantContext = Depends(require_user_manager),
     database: Database = Depends(get_database),
 ):
-    return [dict(row) for row in await repository.list_users(database, tenant.tenant_id)]
+    return await service.list_users(database, tenant.tenant_id)
 
 
 @router.post("/api/users", response_model=UserOut, status_code=201)
@@ -92,12 +92,16 @@ async def create_user(
     database: Database = Depends(get_database),
 ):
     if not can_manage_users(tenant.role):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owners and admins manage users")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only owners and admins manage users"
+        )
     try:
         return await service.create_user(
             database, tenant.tenant_id, tenant.role, body.email, body.password, body.role
         )
     except service.RoleNotAllowedError:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an owner may create another owner")
-    except asyncpg.UniqueViolationError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only an owner may create another owner"
+        )
+    except service.DuplicateUserEmailError:
         raise HTTPException(status_code=409, detail="A user with this email already exists in this tenant")

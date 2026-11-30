@@ -9,6 +9,8 @@ from shared.voice.assistant_builder import ALL_TOOL_NAMES
 
 
 class AgentConfigCreate(BaseModel):
+    """Validate the prompt, voice, and tools supplied when creating an agent setup."""
+
     name: str = Field(min_length=1)
     system_prompt: str = Field(min_length=1)
     first_message: str = Field(min_length=1)
@@ -31,6 +33,8 @@ class AgentConfigUpdate(BaseModel):
 
 
 class AgentConfigOut(BaseModel):
+    """Return a saved agent setup and its active version to API clients."""
+
     id: UUID
     tenant_id: UUID
     name: str
@@ -46,6 +50,8 @@ class AgentConfigOut(BaseModel):
 
 
 class AgentConfigVersionOut(BaseModel):
+    """Return one historical agent setup with the fields changed in that version."""
+
     agent_config_id: UUID
     version: int
     name: str

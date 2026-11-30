@@ -52,7 +52,10 @@ async def insert_destination(
         VALUES ($1, $2, $3, $4)
         RETURNING *
         """,
-        tenant_id, name, phone_number, is_default,
+        tenant_id,
+        name,
+        phone_number,
+        is_default,
     )
 
 
@@ -61,10 +64,13 @@ async def insert_destination(
 # ----------------------------------------------------------------------
 
 
-async def find_transfer_by_tool_call(connection, tenant_id: UUID, provider_tool_call_id: str) -> asyncpg.Record | None:
+async def find_transfer_by_tool_call(
+    connection, tenant_id: UUID, provider_tool_call_id: str
+) -> asyncpg.Record | None:
     return await connection.fetchrow(
         "SELECT * FROM call_transfers WHERE tenant_id = $1 AND provider_tool_call_id = $2",
-        tenant_id, provider_tool_call_id,
+        tenant_id,
+        provider_tool_call_id,
     )
 
 
@@ -72,7 +78,8 @@ async def find_open_transfer(connection, tenant_id: UUID, call_id: UUID) -> asyn
     """The transfer of this call that is still waiting to be forwarded (at most one)."""
     return await connection.fetchrow(
         "SELECT * FROM call_transfers WHERE tenant_id = $1 AND call_id = $2 AND status = 'requested'",
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )
 
 
@@ -97,7 +104,12 @@ async def insert_transfer(
         ON CONFLICT DO NOTHING
         RETURNING *
         """,
-        tenant_id, call_id, destination_id, destination_number, reason, provider_tool_call_id,
+        tenant_id,
+        call_id,
+        destination_id,
+        destination_number,
+        reason,
+        provider_tool_call_id,
     )
 
 
@@ -115,19 +127,24 @@ async def complete_open_transfer(
         WHERE tenant_id = $1 AND call_id = $2 AND status = 'requested'
         RETURNING *
         """,
-        tenant_id, call_id, new_status,
+        tenant_id,
+        call_id,
+        new_status,
     )
 
 
 async def list_transfers_for_call(connection, tenant_id: UUID, call_id: UUID) -> list[asyncpg.Record]:
     return await connection.fetch(
         "SELECT * FROM call_transfers WHERE tenant_id = $1 AND call_id = $2 ORDER BY requested_at",
-        tenant_id, call_id,
+        tenant_id,
+        call_id,
     )
 
 
 async def call_belongs_to_tenant(connection, tenant_id: UUID, call_id: UUID) -> bool:
-    found = await connection.fetchval("SELECT 1 FROM calls WHERE tenant_id = $1 AND id = $2", tenant_id, call_id)
+    found = await connection.fetchval(
+        "SELECT 1 FROM calls WHERE tenant_id = $1 AND id = $2", tenant_id, call_id
+    )
     return found is not None
 
 
@@ -135,5 +152,6 @@ async def find_provider_tool_call_id(connection, tenant_id: UUID, tool_invocatio
     """The provider's tool call id of one of our tool_invocations rows (used as idempotency key)."""
     return await connection.fetchval(
         "SELECT provider_tool_call_id FROM tool_invocations WHERE tenant_id = $1 AND id = $2",
-        tenant_id, tool_invocation_id,
+        tenant_id,
+        tool_invocation_id,
     )

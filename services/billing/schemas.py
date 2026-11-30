@@ -38,10 +38,14 @@ class RatedUsagePayload(BaseModel):
 
 
 class CloseBillingPeriodRequest(BaseModel):
+    """Control whether billing may close the current, unfinished period."""
+
     force_current_period: bool = False
 
 
 class CloseBillingPeriodSummary(BaseModel):
+    """Report invoice and payment totals from a billing period close operation."""
+
     invoices_finalized: int = 0
     invoices_skipped: int = 0
     payments_succeeded: int = 0
@@ -51,6 +55,8 @@ class CloseBillingPeriodSummary(BaseModel):
 
 
 class ReconcilePaymentsSummary(BaseModel):
+    """Report how pending payments changed after checking the payment provider."""
+
     payments_checked: int = 0
     payments_succeeded: int = 0
     payments_failed: int = 0

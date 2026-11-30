@@ -29,11 +29,13 @@ logger = get_logger(__name__)
 
 
 class TaskQueueConsumer(BaseEventConsumer):
+    """Turn call-job events into delayed tasks for the dispatcher."""
+
     consumer_name = "task-queue"
     interested_event_types = {
         EventType.CALL_JOB_SCHEDULED,
         EventType.CALL_JOB_DEFERRED,
-        EventType.CALL_JOB_FAILED,   # only will_retry=true creates a task (see commands.py)
+        EventType.CALL_JOB_FAILED,  # only will_retry=true creates a task (see commands.py)
     }
 
     def __init__(self, database: Database, event_bus: EventBus, settings: Settings, task_queue: TaskQueue):

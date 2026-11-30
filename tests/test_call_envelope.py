@@ -38,7 +38,12 @@ CALL = {
 
 
 def pick_up_message(timestamp: int = 1_700_000_000_000) -> dict:
-    return {"type": "status-update", "status": "in-progress", "timestamp": timestamp, "call": {"id": "vapi-123"}}
+    return {
+        "type": "status-update",
+        "status": "in-progress",
+        "timestamp": timestamp,
+        "call": {"id": "vapi-123"},
+    }
 
 
 def hang_up_message() -> dict:
@@ -63,7 +68,7 @@ def report_message() -> dict:
         "transcript": "AI: Hi\nUser: Hello",
         "recordingUrl": "http://sim/recordings/vapi-123.wav",
         "messages": [
-            {"role": "system", "message": "You are a helpful agent"},   # dropped
+            {"role": "system", "message": "You are a helpful agent"},  # dropped
             {"role": "bot", "message": "Hi", "time": 1_700_000_000_000},
             {"role": "user", "message": "Hello"},
         ],
@@ -90,7 +95,9 @@ def test_call_started_payload_keeps_the_contract_shape():
 
 
 def test_call_started_payload_without_customer():
-    payload = build_call_started_payload({**CALL, "customer_id": None}, datetime(2024, 1, 1, tzinfo=timezone.utc))
+    payload = build_call_started_payload(
+        {**CALL, "customer_id": None}, datetime(2024, 1, 1, tzinfo=timezone.utc)
+    )
 
     assert payload["customer_id"] is None
 
@@ -286,7 +293,7 @@ def test_report_emits_call_report_received_with_its_id(monkeypatch):
 
 
 def test_duplicate_report_emits_nothing(monkeypatch):
-    recorder = install_fakes(monkeypatch, report_id=None)   # row already existed
+    recorder = install_fakes(monkeypatch, report_id=None)  # row already existed
 
     process(report_message())
 

@@ -50,7 +50,13 @@ def test_alert_request_without_support_email_is_none():
 
 def test_notification_payload_request():
     request = request_from_notification_payload(
-        {"channel": "SMS", "recipient": " +15551234567 ", "subject": "s", "body": "b", "template": "call_summary_sms"}
+        {
+            "channel": "SMS",
+            "recipient": " +15551234567 ",
+            "subject": "s",
+            "body": "b",
+            "template": "call_summary_sms",
+        }
     )
     assert request.channel == "sms"
     assert request.recipient == "+15551234567"
@@ -77,7 +83,9 @@ class FlakyEmailSender(NotificationSender):
 def test_temporary_error_is_retried_then_succeeds():
     sender = FlakyEmailSender([smtplib.SMTPResponseException(451, b"try later")])
     router = NotificationChannelRouter(sender, FakeSmsSender())
-    result = asyncio.run(deliver_with_retries(router, "email", "a@b.example", "s", "b", first_backoff_seconds=0))
+    result = asyncio.run(
+        deliver_with_retries(router, "email", "a@b.example", "s", "b", first_backoff_seconds=0)
+    )
     assert result.succeeded
     assert result.attempts == 2
 
@@ -85,7 +93,9 @@ def test_temporary_error_is_retried_then_succeeds():
 def test_permanent_error_is_not_retried():
     sender = FlakyEmailSender([smtplib.SMTPResponseException(550, b"no such user")])
     router = NotificationChannelRouter(sender, FakeSmsSender())
-    result = asyncio.run(deliver_with_retries(router, "email", "a@b.example", "s", "b", first_backoff_seconds=0))
+    result = asyncio.run(
+        deliver_with_retries(router, "email", "a@b.example", "s", "b", first_backoff_seconds=0)
+    )
     assert not result.succeeded
     assert result.attempts == 1
     assert sender.calls == 1
@@ -95,7 +105,9 @@ def test_retries_are_bounded():
     sender = FlakyEmailSender([ConnectionError("down")] * 5)
     router = NotificationChannelRouter(sender, FakeSmsSender())
     result = asyncio.run(
-        deliver_with_retries(router, "email", "a@b.example", "s", "b", max_attempts=3, first_backoff_seconds=0)
+        deliver_with_retries(
+            router, "email", "a@b.example", "s", "b", max_attempts=3, first_backoff_seconds=0
+        )
     )
     assert not result.succeeded
     assert result.attempts == 3

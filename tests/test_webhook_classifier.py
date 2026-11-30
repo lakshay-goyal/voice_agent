@@ -3,7 +3,10 @@
 import pytest
 
 from services.api_service.webhooks import classifier
-from services.api_service.webhooks.call_envelope import build_call_report_payload, transfer_status_for_ended_reason
+from services.api_service.webhooks.call_envelope import (
+    build_call_report_payload,
+    transfer_status_for_ended_reason,
+)
 from services.api_service.webhooks.tool_envelope import build_error_results, parse_arguments, read_tool_calls
 
 
@@ -17,7 +20,8 @@ def test_live_lookups(message_type):
 
 
 @pytest.mark.parametrize(
-    "message_type", ["status-update", "end-of-call-report", "transcript", "conversation-update", "brand-new-type", None]
+    "message_type",
+    ["status-update", "end-of-call-report", "transcript", "conversation-update", "brand-new-type", None],
 )
 def test_everything_else_is_a_call_envelope(message_type):
     assert classifier.classify_message_type(message_type) == classifier.CALL_ENVELOPE
@@ -34,7 +38,11 @@ def test_tool_arguments_can_be_a_json_string_or_dict():
 def test_read_tool_calls_skips_entries_without_id():
     message = {
         "toolCallList": [
-            {"id": "tc-1", "type": "function", "function": {"name": "lookup_order", "arguments": {"order_id": "X"}}},
+            {
+                "id": "tc-1",
+                "type": "function",
+                "function": {"name": "lookup_order", "arguments": {"order_id": "X"}},
+            },
             {"type": "function", "function": {"name": "no_id"}},
         ]
     }
@@ -46,7 +54,9 @@ def test_read_tool_calls_skips_entries_without_id():
 
 
 def test_error_results_answer_every_tool_call():
-    requests = read_tool_calls({"toolCallList": [{"id": "a", "function": {"name": "x"}}, {"id": "b", "function": {}}]})
+    requests = read_tool_calls(
+        {"toolCallList": [{"id": "a", "function": {"name": "x"}}, {"id": "b", "function": {}}]}
+    )
     assert build_error_results(requests, "nope") == {
         "results": [{"toolCallId": "a", "error": "nope"}, {"toolCallId": "b", "error": "nope"}]
     }

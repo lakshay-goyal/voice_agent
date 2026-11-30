@@ -3,7 +3,8 @@ FACTORY for tools.
 
 The gateway never imports tool classes itself; it asks the registry
 "give me the tool called X". To add a tool: write a new Tool class and
-add it to TOOL_CLASSES below (and to shared/voice/assistant_builder.py).
+add it to TOOL_CLASSES below. Describe its public schema in the shared voice
+tool catalog. The factory checks that the implementations match that catalog.
 """
 
 from services.api_service.tools.base_tool import Tool
@@ -16,6 +17,7 @@ from services.api_service.tools.lookup_order import LookupOrderTool
 from services.api_service.tools.schedule_callback import ScheduleCallbackTool
 from services.api_service.tools.search_knowledge_base import SearchKnowledgeBaseTool
 from services.api_service.tools.transfer_to_human import TransferToHumanTool
+from shared.voice.tool_catalog import ALL_TOOL_NAMES
 
 TOOL_CLASSES: list[type[Tool]] = [
     SearchKnowledgeBaseTool,
@@ -32,8 +34,14 @@ TOOL_CLASSES: list[type[Tool]] = [
 
 
 class ToolRegistry:
+    """Find a tool implementation by its own declared name."""
+
     def __init__(self, tools: list[Tool]):
-        self._tools_by_name = {tool.name: tool for tool in tools}
+        self._tools_by_name: dict[str, Tool] = {}
+        for tool in tools:
+            if tool.name in self._tools_by_name:
+                raise ValueError(f"Duplicate tool name: {tool.name}")
+            self._tools_by_name[tool.name] = tool
 
     def get(self, tool_name: str) -> Tool | None:
         return self._tools_by_name.get(tool_name)
@@ -43,5 +51,16 @@ class ToolRegistry:
 
 
 def create_tool_registry() -> ToolRegistry:
-    """Create one instance of every tool."""
-    return ToolRegistry([tool_class() for tool_class in TOOL_CLASSES])
+    """Create every tool, failing early if implementation and schema names drift."""
+    registry = ToolRegistry([tool_class() for tool_class in TOOL_CLASSES])
+    advertised_names = set(ALL_TOOL_NAMES)
+    implemented_names = set(registry.names())
+    missing_implementations = sorted(advertised_names - implemented_names)
+    missing_definitions = sorted(implemented_names - advertised_names)
+    if missing_implementations or missing_definitions:
+        raise ValueError(
+            "Tool catalog and implementations do not match: "
+            f"missing implementations={missing_implementations}; "
+            f"missing definitions={missing_definitions}"
+        )
+    return registry

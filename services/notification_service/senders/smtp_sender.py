@@ -58,12 +58,14 @@ class SmtpNotificationSender(NotificationSender):
             connection_is_encrypted = False
             if smtp.has_extn("starttls"):
                 smtp.starttls(context=ssl.create_default_context())
-                smtp.ehlo()   # SMTP requires a fresh greeting after STARTTLS
+                smtp.ehlo()  # SMTP requires a fresh greeting after STARTTLS
                 connection_is_encrypted = True
 
             if self.username:
                 if not connection_is_encrypted:
-                    raise RuntimeError("SMTP server offers no STARTTLS; refusing to send the password in clear text")
+                    raise RuntimeError(
+                        "SMTP server offers no STARTTLS; refusing to send the password in clear text"
+                    )
                 smtp.login(self.username, self.password)
 
             smtp.send_message(message)

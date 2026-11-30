@@ -47,12 +47,25 @@ def test_order_id_is_found_in_the_reason():
 
 def test_simulator_reads_the_reason_the_dispatcher_puts_in_the_assistant():
     # The dispatcher no longer sends a scenario: the simulator reads the reason from the prompt.
-    agent_config = {"system_prompt": "You are a helpful agent.", "name": "Agent", "first_message": "Hi",
-                    "enabled_tools": []}
-    assistant = build_assistant(agent_config, server_url="http://api", webhook_secret="secret",
-                                customer_name="Ada", call_reason="Transfer to billing team")
-    call_session = CallSession(provider_call_id="sim-1", call_type=OUTBOUND_CALL_TYPE,
-                               customer_phone="+15550001111", assistant=assistant)
+    agent_config = {
+        "system_prompt": "You are a helpful agent.",
+        "name": "Agent",
+        "first_message": "Hi",
+        "enabled_tools": [],
+    }
+    assistant = build_assistant(
+        agent_config,
+        server_url="http://api",
+        webhook_secret="secret",
+        customer_name="Ada",
+        call_reason="Transfer to billing team",
+    )
+    call_session = CallSession(
+        provider_call_id="sim-1",
+        call_type=OUTBOUND_CALL_TYPE,
+        customer_phone="+15550001111",
+        assistant=assistant,
+    )
 
     assert call_session.call_reason == "Transfer to billing team"
     assert choose_scenario_name(None, call_session.call_reason) == "transfer"

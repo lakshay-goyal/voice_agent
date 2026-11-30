@@ -46,7 +46,7 @@ def test_busy_and_voicemail_are_redialed():
 def test_other_calls_are_not_redialed():
     assert decide(direction="inbound").outcome == OUTCOME_NOT_NO_ANSWER
     assert decide(outcome="completed").outcome == OUTCOME_NOT_NO_ANSWER
-    assert decide(ended_reason="error").outcome == OUTCOME_NOT_NO_ANSWER        # dispatcher retries dial errors
+    assert decide(ended_reason="error").outcome == OUTCOME_NOT_NO_ANSWER  # dispatcher retries dial errors
     assert decide(ended_reason=None).outcome == OUTCOME_NOT_NO_ANSWER
     assert decide(ended_reason="customer-ended-call").outcome == OUTCOME_NOT_NO_ANSWER
 

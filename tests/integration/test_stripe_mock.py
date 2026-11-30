@@ -18,7 +18,9 @@ STRIPE_MOCK_URL = "http://localhost:12111"
 
 def stripe_mock_is_running() -> bool:
     try:
-        httpx.get(f"{STRIPE_MOCK_URL}/v1/payment_intents", headers={"Authorization": "Bearer sk_test_x"}, timeout=2)
+        httpx.get(
+            f"{STRIPE_MOCK_URL}/v1/payment_intents", headers={"Authorization": "Bearer sk_test_x"}, timeout=2
+        )
     except httpx.HTTPError:
         return False
     return True
@@ -29,7 +31,9 @@ pytestmark = pytest.mark.skipif(not stripe_mock_is_running(), reason="stripe-moc
 
 def test_charge_creates_a_payment_intent():
     provider = StripePaymentProvider(api_base=STRIPE_MOCK_URL, api_key="sk_test_local")
-    result = asyncio.run(provider.charge("it-test-key-1", "acct_acme", Decimal("12.50"), "USD", "Integration test"))
+    result = asyncio.run(
+        provider.charge("it-test-key-1", "acct_acme", Decimal("12.50"), "USD", "Integration test")
+    )
 
     assert result.provider_payment_id.startswith("pi_")
     # Our compose stack loads infra/stripe-mock/fixtures.json (status "succeeded"); a bare

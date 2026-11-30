@@ -31,4 +31,6 @@ def create_sms_sender(settings: Settings) -> SmsSender:
             auth_token=settings.twilio_auth_token,
             from_number=settings.twilio_from_number,
         )
-    raise ValueError(f"Unknown SMS_PROVIDER '{settings.sms_provider}', expected one of {SUPPORTED_SMS_PROVIDERS}")
+    raise ValueError(
+        f"Unknown SMS_PROVIDER '{settings.sms_provider}', expected one of {SUPPORTED_SMS_PROVIDERS}"
+    )

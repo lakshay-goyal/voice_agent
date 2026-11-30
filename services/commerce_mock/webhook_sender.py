@@ -35,6 +35,8 @@ class WebhookDeliveryError(Exception):
 
 @dataclass
 class WebhookSendResult:
+    """Return a sent commerce event's identifier and the API's response status."""
+
     event_id: str
     api_status: int
 
@@ -81,6 +83,10 @@ class CommerceWebhookSender:
         COMMERCE_MOCK_WEBHOOKS_SENT.labels(body["type"], outcome).inc()
         logger.info(
             "Commerce webhook sent",
-            extra={"event_id": body["event_id"], "webhook_type": body["type"], "api_status": response.status_code},
+            extra={
+                "event_id": body["event_id"],
+                "webhook_type": body["type"],
+                "api_status": response.status_code,
+            },
         )
         return WebhookSendResult(event_id=body["event_id"], api_status=response.status_code)

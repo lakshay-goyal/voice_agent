@@ -4,7 +4,12 @@ from decimal import Decimal
 
 import pytest
 
-from services.billing.invoice_totals import calculate_invoice_totals, needs_payment, parse_money, round_for_payment
+from services.billing.invoice_totals import (
+    calculate_invoice_totals,
+    needs_payment,
+    parse_money,
+    round_for_payment,
+)
 from services.billing.payments.status import invoice_status_for_payment, payment_transition_allowed
 from services.billing.schemas import RatedUsagePayload
 
@@ -46,21 +51,35 @@ def test_parse_money_rejects_nan():
 
 
 def test_rated_usage_payload_accepts_strings_and_floats():
-    usage = RatedUsagePayload.model_validate({
-        "usage_record_id": 5, "source_key": "voice:abc", "usage_type": "voice_seconds",
-        "quantity": "90", "unit": "second", "unit_cost": 0.000833, "total_cost": "0.075000",
-        "currency": "USD", "rate_card_id": None,
-    })
+    usage = RatedUsagePayload.model_validate(
+        {
+            "usage_record_id": 5,
+            "source_key": "voice:abc",
+            "usage_type": "voice_seconds",
+            "quantity": "90",
+            "unit": "second",
+            "unit_cost": 0.000833,
+            "total_cost": "0.075000",
+            "currency": "USD",
+            "rate_card_id": None,
+        }
+    )
     assert usage.total_cost == Decimal("0.075000")
     assert usage.unit_cost == Decimal("0.000833")
 
 
 def test_rated_usage_payload_rejects_negative_cost():
     with pytest.raises(ValueError):
-        RatedUsagePayload.model_validate({
-            "source_key": "tool:x", "usage_type": "tool_call", "quantity": 1,
-            "unit_cost": "0.001", "total_cost": "-1", "currency": "USD",
-        })
+        RatedUsagePayload.model_validate(
+            {
+                "source_key": "tool:x",
+                "usage_type": "tool_call",
+                "quantity": 1,
+                "unit_cost": "0.001",
+                "total_cost": "-1",
+                "currency": "USD",
+            }
+        )
 
 
 def test_payment_transitions():

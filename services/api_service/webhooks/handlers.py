@@ -51,7 +51,11 @@ class InvalidWebhookError(Exception):
 
 
 class VapiWebhookHandler:
-    def __init__(self, database: Database, settings: Settings, tool_gateway: ToolGateway, agent_config_cache=None):
+    """Route provider webhooks to call updates, assistant setup, or live tool execution."""
+
+    def __init__(
+        self, database: Database, settings: Settings, tool_gateway: ToolGateway, agent_config_cache=None
+    ):
         self.database = database
         self.settings = settings
         self.tool_gateway = tool_gateway
@@ -89,19 +93,25 @@ class VapiWebhookHandler:
     # Shared helpers
     # ------------------------------------------------------------------
 
-    async def _resolve_tenant(self, connection, call_info: ProviderCallInfo, message_type: str) -> TenantResolution | None:
+    async def _resolve_tenant(
+        self, connection, call_info: ProviderCallInfo, message_type: str
+    ) -> TenantResolution | None:
         resolution = await resolve_tenant(connection, call_info)
         if resolution is None:
             TENANT_RESOLUTIONS.labels(source="unknown").inc()
             WEBHOOKS_RECEIVED.labels(message_type=message_type, outcome="unknown_tenant").inc()
             # No phone numbers in logs (PII) - the provider call id is enough to investigate.
-            logger.warning("Webhook for an unknown tenant ignored",
-                           extra={"message_type": message_type, "provider_call_id": call_info.provider_call_id})
+            logger.warning(
+                "Webhook for an unknown tenant ignored",
+                extra={"message_type": message_type, "provider_call_id": call_info.provider_call_id},
+            )
             return None
         TENANT_RESOLUTIONS.labels(source=resolution.source).inc()
         return resolution
 
-    async def _save_to_inbox(self, connection, event_key: str, message_type: str, body: dict, resolution) -> bool:
+    async def _save_to_inbox(
+        self, connection, event_key: str, message_type: str, body: dict, resolution
+    ) -> bool:
         is_new = await save_to_inbox(connection, event_key, message_type, body, resolution.tenant_id)
         WEBHOOKS_RECEIVED.labels(message_type=message_type, outcome="new" if is_new else "duplicate").inc()
         return is_new
@@ -119,7 +129,9 @@ class VapiWebhookHandler:
                 return tool_envelope.build_error_results(requests, UNKNOWN_CALL_ERROR)
             call = await get_or_create_call(conn, resolution, call_info, self.settings.service_name)
             for request in requests:
-                event_key = tool_envelope.build_tool_dedupe_key(call_info.provider_call_id, request.provider_tool_call_id)
+                event_key = tool_envelope.build_tool_dedupe_key(
+                    call_info.provider_call_id, request.provider_tool_call_id
+                )
                 await self._save_to_inbox(conn, event_key, "tool-calls", body, resolution)
 
         # Outside the transaction: the gateway records tool.requested / succeeded / failed
@@ -138,10 +150,14 @@ class VapiWebhookHandler:
             resolution = await self._resolve_tenant(conn, call_info, "assistant-request")
             if resolution is None:
                 raise UnknownTenantError("Unknown phone number")
-            await self._save_to_inbox(conn, normalizer.build_dedupe_key(message), "assistant-request", body, resolution)
+            await self._save_to_inbox(
+                conn, normalizer.build_dedupe_key(message), "assistant-request", body, resolution
+            )
             # Idempotent: a duplicate webhook finds the row created the first time.
             call = await get_or_create_call(conn, resolution, call_info, self.settings.service_name)
-            customer_name = await self.live_lookup.find_customer_name(conn, resolution.tenant_id, call, call_info)
+            customer_name = await self.live_lookup.find_customer_name(
+                conn, resolution.tenant_id, call, call_info
+            )
 
         # Outside the transaction: normally served from the in-memory cache.
         agent_config = await self.live_lookup.load_default_config(self.database, resolution.tenant_id)
@@ -153,7 +169,9 @@ class VapiWebhookHandler:
         )
         return {"assistant": assistant}
 
-    async def _handle_transfer_destination_request(self, body: dict, message: dict, call_info: ProviderCallInfo) -> dict:
+    async def _handle_transfer_destination_request(
+        self, body: dict, message: dict, call_info: ProviderCallInfo
+    ) -> dict:
         async with self.database.transaction() as conn:
             resolution = await self._resolve_tenant(conn, call_info, "transfer-destination-request")
             if resolution is None:
@@ -163,7 +181,9 @@ class VapiWebhookHandler:
             )
             call = await get_or_create_call(conn, resolution, call_info, self.settings.service_name)
             # transfer row + call.transfer_requested are saved in this same transaction
-            return await self.live_lookup.transfer_destination_response(conn, resolution.tenant_id, call, is_new)
+            return await self.live_lookup.transfer_destination_response(
+                conn, resolution.tenant_id, call, is_new
+            )
 
     # ------------------------------------------------------------------
     # CALL_ENVELOPE: status-update, end-of-call-report, others
@@ -177,10 +197,14 @@ class VapiWebhookHandler:
             if resolution is None:
                 return OK_RESPONSE  # ignored + logged (never guessed)
 
-            is_new = await self._save_to_inbox(conn, normalizer.build_dedupe_key(message), message_type, body, resolution)
+            is_new = await self._save_to_inbox(
+                conn, normalizer.build_dedupe_key(message), message_type, body, resolution
+            )
             if not is_new:
-                logger.info("Duplicate webhook ignored", extra={"message_type": message_type,
-                                                                 "tenant_id": str(resolution.tenant_id)})
+                logger.info(
+                    "Duplicate webhook ignored",
+                    extra={"message_type": message_type, "tenant_id": str(resolution.tenant_id)},
+                )
                 return OK_RESPONSE
 
             if message_type in ("status-update", "end-of-call-report"):

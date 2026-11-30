@@ -8,7 +8,9 @@ from shared.database.connection import Database
 
 
 async def call_belongs_to_tenant(database: Database, tenant_id: UUID, call_id: UUID) -> bool:
-    found = await database.fetchval("SELECT 1 FROM calls WHERE tenant_id = $1 AND id = $2", tenant_id, call_id)
+    found = await database.fetchval(
+        "SELECT 1 FROM calls WHERE tenant_id = $1 AND id = $2", tenant_id, call_id
+    )
     return found is not None
 
 

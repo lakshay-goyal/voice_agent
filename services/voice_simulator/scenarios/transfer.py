@@ -18,6 +18,8 @@ FORWARDED_ENDED_REASON = "assistant-forwarded-call"
 
 
 class TransferScenario(CallScenario):
+    """Simulate a caller being handed to the tenant's human support team."""
+
     name = "transfer"
 
     async def play(self, call_session: CallSession, webhook_client: VapiWebhookClient) -> None:
@@ -45,7 +47,8 @@ class TransferScenario(CallScenario):
             # The api had no approved number: the assistant apologises and ends the call normally.
             call_session.assistant_says("I'm sorry, nobody is available right now. We will call you back.")
             await self.end_call(
-                call_session, webhook_client,
+                call_session,
+                webhook_client,
                 ended_reason="assistant-ended-call",
                 summary="The customer asked for a human, but no approved transfer destination was available.",
             )

@@ -24,12 +24,14 @@ logger = get_logger(__name__)
 
 
 class WorkflowEngineConsumer(BaseEventConsumer):
-    consumer_name = SOURCE_SERVICE_NAME   # "workflow-engine"
+    """Dispatch domain events to the workflows responsible for follow-up actions."""
+
+    consumer_name = SOURCE_SERVICE_NAME  # "workflow-engine"
     interested_event_types = set(WORKFLOW_HANDLERS.keys())
 
     async def handle_event(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
         handler = find_handler(event.event_type)
-        if handler is None:   # cannot happen with interested_event_types, but be safe
+        if handler is None:  # cannot happen with interested_event_types, but be safe
             return
 
         if not event.tenant_id:

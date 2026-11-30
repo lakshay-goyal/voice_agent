@@ -23,14 +23,27 @@ def agent(text: str) -> ConversationLine:
     return ConversationLine(role="assistant", content=text)
 
 
-def facts(outcome="completed", lines=(), tool_names=(), callback_booked=False, ticket_created=False,
-          provider_summary=None) -> CallFacts:
-    return CallFacts(outcome=outcome, ended_reason="customer-ended-call", provider_summary=provider_summary,
-                     lines=tuple(lines), tool_names=tuple(tool_names), callback_booked=callback_booked,
-                     ticket_created=ticket_created)
+def facts(
+    outcome="completed",
+    lines=(),
+    tool_names=(),
+    callback_booked=False,
+    ticket_created=False,
+    provider_summary=None,
+) -> CallFacts:
+    return CallFacts(
+        outcome=outcome,
+        ended_reason="customer-ended-call",
+        provider_summary=provider_summary,
+        lines=tuple(lines),
+        tool_names=tuple(tool_names),
+        callback_booked=callback_booked,
+        ticket_created=ticket_created,
+    )
 
 
 # ----- intent -----
+
 
 def test_tool_used_wins_over_keywords():
     assert detect_intent(("lookup_order",), "i have a question about a refund") == "order_status"
@@ -52,13 +65,17 @@ def test_unknown_conversation_is_other():
 
 # ----- resolution -----
 
+
 def test_failed_and_transferred_calls_keep_their_outcome():
     assert decide_resolution(facts(outcome="failed"), "") == ("failed", False)
     assert decide_resolution(facts(outcome="transferred"), "not solved") == ("transferred", False)
 
 
 def test_callback_booked_during_the_call():
-    assert decide_resolution(facts(callback_booked=True), "still not working") == ("callback_scheduled", False)
+    assert decide_resolution(facts(callback_booked=True), "still not working") == (
+        "callback_scheduled",
+        False,
+    )
 
 
 def test_ticket_means_unresolved_but_no_automatic_callback():
@@ -80,14 +97,20 @@ def test_happy_call_is_resolved():
 
 # ----- summary -----
 
+
 def test_provider_summary_is_registered_as_is():
-    assert build_summary("  The customer asked about X.  ", (), "completed", None) == "The customer asked about X."
+    assert (
+        build_summary("  The customer asked about X.  ", (), "completed", None)
+        == "The customer asked about X."
+    )
 
 
 def test_summary_is_generated_from_the_conversation():
     lines = (agent("Hello!"), customer("Where is my order?"), agent("It ships tomorrow."))
     summary = build_summary(None, lines, "completed", None)
-    assert summary == 'The customer said: "Where is my order?". The agent last answered: "It ships tomorrow.".'
+    assert (
+        summary == 'The customer said: "Where is my order?". The agent last answered: "It ships tomorrow.".'
+    )
 
 
 def test_generated_summary_is_short():
@@ -108,6 +131,7 @@ def test_plain_text_transcript_becomes_lines():
 
 
 # ----- analyzer + factory -----
+
 
 def test_keyword_analyzer_puts_it_all_together():
     lines = (agent("How can I help?"), customer("I have a problem with my charger. That doesn't solve it."))

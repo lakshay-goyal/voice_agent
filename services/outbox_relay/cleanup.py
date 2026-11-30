@@ -15,11 +15,13 @@ from services.outbox_relay.metrics import OUTBOX_ROWS_CLEANED
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
-CLEANUP_EVERY_SECONDS = 10 * 60   # run about every 10 minutes
-KEEP_PUBLISHED_DAYS = 7           # keep published rows for one week
+CLEANUP_EVERY_SECONDS = 10 * 60  # run about every 10 minutes
+KEEP_PUBLISHED_DAYS = 7  # keep published rows for one week
 
 
 class OutboxCleanup:
+    """Periodically remove old outbox records that have already been published."""
+
     def __init__(self, database: Database):
         self.database = database
         self.last_run_time = 0.0  # 0 -> the first check runs right away

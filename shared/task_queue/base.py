@@ -28,12 +28,12 @@ from pydantic import BaseModel, Field
 class QueuedTask(BaseModel):
     """One delayed command, e.g. "dial call job X at 15:00"."""
 
-    task_id: str                                  # deterministic -> duplicates are ignored
-    command: str                                  # what to do, e.g. "dial_call_job"
+    task_id: str  # deterministic -> duplicates are ignored
+    command: str  # what to do, e.g. "dial_call_job"
     payload: dict[str, Any] = Field(default_factory=dict)
-    deliver_at: datetime                          # not before this moment (timezone-aware, UTC)
-    attempt: int = 0                              # failed delivery attempts so far
-    tenant_id: str                                # every task belongs to one tenant
+    deliver_at: datetime  # not before this moment (timezone-aware, UTC)
+    attempt: int = 0  # failed delivery attempts so far
+    tenant_id: str  # every task belongs to one tenant
 
     def deliver_at_epoch_seconds(self) -> float:
         """The sorted-set score: seconds since 1970 (works for any timezone)."""
