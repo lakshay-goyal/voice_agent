@@ -17,6 +17,8 @@ x-python-service: &python-service
   build: .
   env_file: .env
   environment: &common-env
+    APP_ENV: ${APP_ENV:-local}
+    LLM_PROVIDER: ${LLM_PROVIDER:-fake}
     DATABASE_URL: postgresql://voice:voice@postgres:5432/voice_agent
     REDIS_URL: redis://redis:6379/0
     OTEL_EXPORTER_ENDPOINT: http://jaeger:4317
@@ -170,6 +172,7 @@ services:
     environment:
       <<: *common-env
       SERVICE_NAME: api-service
+      CRM_BASE_URL: http://commerce-mock:8130
     command: ["python", "-m", "services.api_service.main"]
     ports: ["8010:8010"]
     depends_on:     # knowledge is embedded at start-up, so the embedding service must be ready
@@ -201,6 +204,8 @@ services:
       call-dispatcher:
         condition: service_healthy
       billing:
+        condition: service_healthy
+      notification:
         condition: service_healthy
 
   task-queue:           # "Cloud Tasks": delivers delayed "dial job X" commands

@@ -73,7 +73,7 @@ idempotency key is necessary. Keep public imports compatible when moving code.
 | Single responsibility | Separate transport, decisions, storage, and provider calls | Customer API layers; billing `InvoiceCloser` and `PaymentCharger` |
 | Open/closed | Add an implementation behind an existing interface | Storage providers; scheduled jobs registered in `jobs/registry.py` |
 | Substitution | A fake and a real provider must honor the same contract | `CommerceProvider`, `PaymentProvider`, `EmbeddingProvider` |
-| Interface segregation | A contract describes a focused capability | `CallAnalyzer`, `CrmUpdater`, `SmsSender` |
+| Interface segregation | A contract describes a focused capability | `CallAnalyzer`, `CrmProvider`, `SmsSender` |
 | Dependency inversion | Pass dependencies explicitly; choose vendors at composition | `create_billing_worker`, `create_event_bus`, provider factories |
 
 A stateless operation can be a function. Use a class when it owns state or

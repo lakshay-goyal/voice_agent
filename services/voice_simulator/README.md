@@ -2,6 +2,11 @@
 
 Simulate inbound and outbound conversations and send provider-shaped webhooks.
 
+The `crm_lookup` scenario calls `lookup_crm_contact` once, reads the returned
+contact aloud, and includes the provider call id in its final summary so the
+demo can verify exactly one delivered summary email. A reason containing `crm`
+selects it after no-answer, transfer and complaint rules, before order lookup.
+
 Read the [codebase guide](../../docs/CODEBASE_GUIDE.md) and
 [service contracts](../../docs/CONTRACTS.md) before changing behavior.
 
@@ -19,6 +24,7 @@ Read the [codebase guide](../../docs/CODEBASE_GUIDE.md) and
 | [routes.py](routes.py) | HTTP endpoints of the simulator. They mimic the parts of the Vapi API we use (docs/CONTRACTS.md). |
 | [webhook_client.py](webhook_client.py) | Sends Vapi-shaped webhooks to our api service (POST /webhooks/vapi). |
 | [scenarios/](scenarios/) | Focused scenarios implementations and contracts |
+| [scenarios/crm_lookup.py](scenarios/crm_lookup.py) | Contact lookup conversation and graceful CRM-unavailable sentence. |
 
 ## Run and verify
 

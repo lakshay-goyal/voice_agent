@@ -143,7 +143,7 @@ class Settings(BaseSettings):
     no_answer_redial_delay_seconds: int = 300
 
     # --- post-call processing (services/post_call_processor) ---
-    # How intent / resolution / summary are worked out: "keyword" = local rules (no account needed)
+    # Intent / resolution / summary: "keyword" local rules, or "llm" with keyword fallback
     call_analyzer_provider: str = "keyword"
     # Unresolved call -> one automatic callback this many seconds later
     post_call_callback_delay_seconds: int = 3600

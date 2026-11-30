@@ -1,11 +1,12 @@
 """
 Factory: turns a scenario name ("happy", "needs_ticket", "no_answer", "transfer",
-"order_status") into a scenario object.
+"order_status", "crm_lookup") into a scenario object.
 
 Adding a new scenario = write a new class + add one line to SCENARIO_CLASSES.
 """
 
 from services.voice_simulator.scenarios.base import CallScenario
+from services.voice_simulator.scenarios.crm_lookup import CrmLookupScenario
 from services.voice_simulator.scenarios.happy_path import HappyPathScenario
 from services.voice_simulator.scenarios.needs_ticket import NeedsTicketScenario
 from services.voice_simulator.scenarios.no_answer import NoAnswerScenario
@@ -23,6 +24,7 @@ SCENARIO_CLASSES: dict[str, type[CallScenario]] = {
     "no_answer": NoAnswerScenario,
     "transfer": TransferScenario,
     "order_status": OrderStatusScenario,
+    "crm_lookup": CrmLookupScenario,
 }
 
 SCENARIO_NAMES = list(SCENARIO_CLASSES.keys())
@@ -57,6 +59,7 @@ def scenario_for_reason(call_reason: str | None) -> str:
         "no answer"                   -> no_answer
         "transfer" / "human"          -> transfer
         "ticket" / "complaint"        -> needs_ticket
+        "crm"                        -> crm_lookup
         "order" / "delay"             -> order_status
         "no-answer" (old spelling)    -> no_answer
         anything else (e.g. refunds)  -> happy
@@ -72,6 +75,8 @@ def scenario_for_reason(call_reason: str | None) -> str:
         return "transfer"
     if "ticket" in reason or "complaint" in reason:
         return "needs_ticket"
+    if "crm" in reason:
+        return "crm_lookup"
     if "order" in reason or "delay" in reason:
         return "order_status"
     if "no-answer" in reason:

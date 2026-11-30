@@ -22,7 +22,7 @@ Use the Compose service/port mapping in the contracts for a complete local runti
 
 Run `python scripts/verify_repository.py` for the common checks.
 
-Start with [test_commerce_provider.py](../../tests/test_commerce_provider.py), [test_post_call_crm.py](../../tests/test_post_call_crm.py).
+Start with [test_commerce_provider.py](../../tests/test_commerce_provider.py), [test_crm_provider.py](../../tests/test_crm_provider.py).
 See the [test navigation index](../../tests/README.md) for additional directly related tests.
 
 Keep SQL in repositories, business decisions in services/handlers, and HTTP
