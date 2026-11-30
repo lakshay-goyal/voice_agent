@@ -444,3 +444,13 @@ raise `CrmUnavailableError` otherwise. Reads use a 3 s per-phase timeout, writes
 Blank store/phone/call-id returns absence before I/O. Retry belongs to the caller.
 Provider-owned logs and spans contain tenant/store/call context without contact PII;
 automatic HTTPX telemetry may still include the phone query (known T17 follow-up).
+
+## T07 — LLM client for post-call analysis
+
+| Interface | Contract | Factory | Implementations |
+| --- | --- | --- | --- |
+| LLM client | `shared/llm/base.py::LlmClient` | `create_llm_client` | `FakeLlmClient` (deterministic, default), `AnthropicLlmClient` (Messages API, structured outputs) |
+
+- `LlmClient.complete_json(system, user, schema, max_tokens) -> dict` (async): raises `LlmUnavailableError` for HTTP/transport failures, `LlmResponseError` for unusable replies, `ValueError` for invalid requests. Supported schema keywords: type, properties, required, additionalProperties (false), enum, items, description.
+- Settings: `LLM_PROVIDER=fake`, `LLM_MODEL=claude-haiku-5-5`, `LLM_API_KEY=`, `LLM_BASE_URL=https://api.anthropic.com`, `LLM_TIMEOUT_SECONDS=15`. Anthropic needs a nonblank key. This client is separate from Vapi's per-assistant LLM selection. No caller is wired by T07.
+- Anthropic: POST `/v1/messages`, version `2026-10-21`, `output_config.format` JSON schema, effort low, 3 attempts with a per-attempt deadline. Authentication and spend-cap errors fail fast; response errors never retry. Logs, errors and spans exclude prompt/reply content and keys.
