@@ -62,21 +62,38 @@ Wave 1: T01-T08 · Wave 2: T09-T13 · Wave 3: T14-T17. Deep: T01, T02, T03, T04,
 ## 2026-11-30 · spec · all 17 specs written, check-spec OK, spec-reviewer findings fixed
 Wave 1: 01-08 · Wave 2: 09-13 · Wave 3: 14-17. Contracts.md amended from writer reports (016, 019, 022, dead-letter masking, guard envs, CRM read routes, LLM base URL). Next: commit `docs/features/` on BASE, then `/feature-worktree 001-architecture-revamp NN` for every wave-1 spec.
 
+## 2026-11-30 · worktree 04
+worktree 04 · .claude/worktrees/001-architecture-revamp-04 · feat/001-architecture-revamp-04 · base integrate/001-architecture-revamp @ 56d758c
+
 ## 2026-11-30 · worktree 03
 worktree 03 · .claude/worktrees/001-architecture-revamp-03 · feat/001-architecture-revamp-03 · base integrate/001-architecture-revamp @ 56d758c
+
+## 2026-11-30 · tdd 04
+25 rows written: 22 red for missing behavior, 3 existing compatibility rows green (TP05/06/18; decision recorded). Smoke: 5 passed. Test-only guard OK. Dev dependencies: uv pip install --python .venv/bin/python -r requirements-dev.txt passed (venv has no pip module). Red run: 22 failed, 3 passed.
 
 ## 2026-11-30 · tdd 03
 Smoke: 5 passed. uv pip installed requirements-dev.txt (venv has no pip). Spec check and tests-only guard OK. 23 TP rows: 18 red / 5 existing regression guards; 33 parametrized cases: 28 failed / 5 passed, no skips; failure reasons are direction, timestamp identity, missing migration and old SQL conflict target. Tests frozen in tests/03-tests.sha.
 
+
+## 2026-11-30 · execute 04
+25/25 rows green (22 implemented, 3 baseline regressions); owned + existing replay tests: 29 passed. Ruff check PASS; structure PASS; repo-checks OK; frozen tests OK (absolute snapshot path required). Full --coverage verifier, full unit suite, and Redis integration run in progress. Runtime rebuild/demo run after merge from main only.
+
 ## 2026-11-30 · execute 03 · owned tests
 23/23 TP rows green; 42 owned + tenant-resolver cases passed, no skips. repo-checks and frozen-test guard OK. Ruff lint/format pass; full verifier and all-unit suite running.
 - T07 execute · 28/28 green (82 passed); ruff check, structure, frozen test guard, added-code repo checks pass. Full verify and standalone unit suite running. API shape checked against official Anthropic structured-output and effort docs (https://platform.claude.com/docs/en/build-with-claude/structured-outputs, https://platform.claude.com/docs/en/build-with-claude/effort); no live API call.
+
+## 2026-11-30 · execute 04 · broad test results
+Unit suite: 721 passed, no skips (one pre-existing Starlette/AnyIO deprecation warning). Redis retry integration: 2 passed, no skips. Deep reviewer: 0 blockers / 0 majors / 0 minors; no fixes requested. Initial verifier and temp-cache retry interrupted while Mypy cache writes stalled in rename; no-cache Mypy passed its 8 configured source files. Final full verifier still compiling, so readiness not yet signed.
+
 
 ## 2026-11-30 · execute 03 · full verification
 23/23 TP rows green; 0 red/disputed/stalled. Owned + resolver: 42 passed, no skips. All-unit suite: 729 passed, no skips. Unchanged scripts/verify_repository.py --coverage: PASS (740 passed, no skips, 75.46% coverage); Ruff lint/format PASS, Mypy PASS on its 8 configured modules, structure PASS, compileall PASS. Repo-checks and frozen-test guard OK. One existing Starlette/AnyIO deprecation warning. Initial verifier attempts interrupted during slow atomic cache renames; temporary Mypy cache also stalled. Final run used MYPY_CACHE_DIR=/dev/null, PYTHONDONTWRITEBYTECODE=1, PYTEST_ADDOPTS='-p no:cacheprovider', after prewarming 469 ignored pyc files by direct writes (no rename). A separate initial unit run was interrupted by another agent's mistaken PID cancellation; successful retry above. No source/check changes for these workarounds.
 
 ## 2026-11-30 · review 03
 Deep code-reviewer: 0 blockers / 0 majors / 0 minors; no fixer needed. Parent confirmed full verification, repo-checks and frozen tests. Ready: yes. Docker API rebuild/health and demo are deferred to the main checkout after merge (worktrees must not run Compose); live Vapi is not exercised. Passing tests and static checks do not prove every production behavior.
+
+## 2026-11-30 · review 04
+25/25 rows green; 0 findings open; Ready: yes. Full verifier PASS: 732 tests, no skips, 73.85% coverage; unit suite 721 passed; owned/replay 29 passed; Redis integration 2 passed. Cache-write stalls resolved by direct ignored bytecode prewarm and no-cache environment; unchanged verifier rerun passed. Repo/frozen/diff guards pass. Main-only Docker rebuild/demo deferred until merge as specified.
 
 ## 2026-11-30 · merged 03
 03 · 23/23 green · findings 0 open · Ready: yes · merge 9915eedb3f6deb9f9957d5dc4b40dd784231007c
@@ -89,3 +106,6 @@ worktree 05 · .claude/worktrees/001-architecture-revamp-05 · feat/001-architec
 - T05 execute checks: all unit tests passed (730 passed, no skips; one Starlette/AnyIO deprecation warning). Initial verifier attempts interrupted during filesystem cache rename stalls (Mypy, then compileall), not counted as passes; retry redirects Python bytecode caches and coverage data to /tmp, disables Mypy/pytest caches. Mypy passed for its configured eight modules; coverage verifier still running.
 - T05 execute/review complete: 34/34 rows green, 0 findings open, Ready: yes. Full verifier passed: 741 tests, no skips, 74.45% coverage; all static stages passed. Review confirmed complete diff/spec coverage; repo-checks and frozen guard OK. Full unit suite 730 passed; 108 owned/related passed. Post-merge Compose/demo pending.
 - T05 merge · 7e138c3c4e760d723e76115c6c3475251b666e60 · BASE integrate/001-architecture-revamp · source 3c711c6 · 34/34 rows green · findings open 0 · Ready: yes · --no-ff merge; docs/CONTRACTS.md conflicts resolved by retaining both T03/T05 additions. Merged quick: ruff/structure pass, 108 tests pass/no skips. Main Compose rebuild pass; migrate completed; dispatcher/lifecycle/scheduler/billing healthy. Standard demo every check passed. Full worktree verify 741 pass/no skips, 74.45% coverage. Shared atomic merge lock held through merge, checks and log commit; handoff next to04. Never pushed.
+
+## 2026-11-30 · merge 04
+merge 04 · ed9923e3f066f3147b77fb9b25be97f28aec64f2 · BASE integrate/001-architecture-revamp · source a806622a74ee40922c980bee5ce761d52bc51767 · 25/25 green · 0 findings open · Ready: yes · shared lock acquired after 05, handoff to 02 after log commit · contract conflict kept T03/T05/T04 · merged quick Ruff/structure pass, 29 tests pass/no skips · 10 consumer services rebuilt and healthy · demo all checks passed · no push.
