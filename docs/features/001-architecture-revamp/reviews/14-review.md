@@ -61,3 +61,9 @@ Initial findings: 1 blocker open / 1 major open / 0 minors. Ready pending fixes 
 - Real Anthropic API/model quality → not run; deterministic clients cover the tested behavior. LLM remains opt-in; documented masking limits and the single-worker deadline remain. Passing static/unit/local checks does not establish every production behavior.
 
 Ready: yes
+
+## Merged runtime verification
+
+Merged d6727b0954812fa5d5ebf03d7173c988f2c49ab4 into integrate/001-architecture-revamp under the shared queue lock. No conflicts. Merged quick checks pass: lint/format/structure,137 tests/no skips, repo/frozen/whitespace guards. Main-only Docker rebuild passed; post-call-processor healthy. Simulator demo completed every check with the keyword default; live Anthropic and model quality remain untested. Merge evidence recorded in progress.md; no push.
+
+Ready: yes
