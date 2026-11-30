@@ -52,4 +52,16 @@ Parent confirmation: F1 reproduced by inspecting the unscoped setup UPDATE at te
 - Runtime Compose rebuild/health and demo → not run yet; required main-only checks will run after serialized merge. Real Vapi → not run (local transport/simulator scope).
 - No static/unit check establishes every production behavior. No push.
 
+## Post-merge confirmation
+
+- Source 5916d7a; evidence 2ebf0cf; --no-ff merge 1641ca4433b90ee524475a5ad67a3ffbc4918e61 into BASE integrate/001-architecture-revamp.
+- Exclusive atomic .git/architecture-revamp-merge.lock acquired after explicit09→10 handoff and held through commits, conflict resolution, checks, runtime and final SHA-log commit; next handoff11.
+- Conflicts in .env.example, shared/config.py, docs/CONTRACTS.md: retained all BASE additions and complete T10 blocks. No unmerged paths. Initial merged format check flagged an extra blank line in shared/config.py; removed it and reran quick checks successfully.
+- Merged Ruff lint/format (521 files), structure, 71 owned/regression tests/no skips, added-line checks, frozen hashes and whitespace → pass.
+- Main `docker compose up -d --build call-dispatcher voice-simulator scheduler` → pass; migrate completed, dispatcher/simulator/scheduler and dependent billing healthy. Only this Compose project touched.
+- Main `scripts/demo_call.py` → pass: every check, including tenant isolation, synchronous tools, transfer, finalization, artifacts and billing.
+- Deployed simulator status probe → pass: known200/unknown404 and exact response keys. Initial ad hoc probe import typo corrected to DEFAULT_TENANT_ID before rerun; no source change.
+- Rebuilt-service logs since runtime start → zero ERROR/traceback lines.
+- Full premerge/post-fix verifier →1086 passed/no skips,79.34% coverage. Real Vapi not run; local simulation and tests do not prove every production behavior. No pushes.
+
 Ready: yes
