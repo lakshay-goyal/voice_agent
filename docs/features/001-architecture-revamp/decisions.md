@@ -135,3 +135,6 @@ Append-only. `decision · why · source`. `OPEN:` lines carry a default that sta
 - BASE: integrate/001-architecture-revamp
 
 - T03 red baseline: TP02/TP05/TP15/TP16/TP23 already pass as regression guards; transfer rows run under the intended tenant-scoped DDL inside rollback. TP12-14/TP17 fail because old repository conflict target no longer matches that schema. Throwaway tenants replace demo-row dependencies for repeatability. Edge-case agent added TP21-23 for non-string inputs and NULL transfer ids.
+
+- T05 TP33 uses a disposable, UUID-named schema with two minimal tables for the two-connection SKIP LOCKED test; only that isolated fixture is committed, then dropped in finally. All live-table tests keep the rollback/savepoint contract; no live calls or outbox fixtures are committed · two connections cannot see an uncommitted fixture · edge-case review R3/R5.
+- T05 TP05, TP08, TP26, TP27 are intentional baseline regression rows, as specified; they may pass before implementation.

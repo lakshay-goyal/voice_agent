@@ -234,7 +234,7 @@ report_grace_minutes: int = 10
 
 ## Test plan
 TDD order: contracts and pure logic first, then service, then entry point. One row = one test.
-- **TP01** (R7, E3, E4) `duration_from_ended_facts`: 10:00:00 → 10:01:35 = 95; 12.6 s → 13; `started_at` None → 0; `ended_at` before `started_at` → 0 · `tests/test_report_timeout.py`
+- **TP01** (R7, E3, E4) `duration_from_ended_facts`: 10:00:00 → 10:01:35 = 95; 12.6 s → 13; `started_at` None → 0; `ended_at` before `started_at` → 0; `ended_at` None → 0 · `tests/test_report_timeout.py`
 - **TP02** (R8, R9) `may_finalize_from_ended_facts`: (`ended`, False) True; (`ended`, True) False; `finalized`, `failed`, `in_progress`, `forwarding` with False → False · `tests/test_report_timeout.py`
 - **TP03** (R11) `is_late_report`: `finalized`, `failed` → True; `ended`, `forwarding`, `in_progress`, `queued` → False · `tests/test_report_timeout.py`
 - **TP04** (R11, E9) `build_report_enriched_payload("r-1", "finalized", {"summary": "Order late", "recording_url": "http://x/r.wav"})` → `{"call_report_id": "r-1", "previous_status": "finalized", "summary_present": True, "recording_present": True}`; with `summary: ""`, no `recording_url` → both False · `tests/test_report_timeout.py`
@@ -262,6 +262,13 @@ TDD order: contracts and pure logic first, then service, then entry point. One r
 - **TP26** (R13) Regression guard: `ended` call, report arrives in time → `finalized` with report duration, one `call.finalized`, no `call.report.enriched` (today's path) · `tests/test_call_lifecycle_consumer.py`
 - **TP27** (R16, E7) Regression guard: late `call.report.received` with globex `tenant_id` for an acme `finalized` call → raises `ValueError` (unknown call), acme row unchanged, no outbox event · `tests/test_call_lifecycle_consumer.py`
 - **TP28** (R7, E5) `ended` call with `ended_reason` `customer-did-not-answer`, 30 s → `failed`; another with `assistant-forwarded-call`, 40 s → `finalized` with `outcome: transferred`; one `call.finalized` each · `tests/test_call_lifecycle_consumer.py`
+
+- **TP29** (R7) Existing duration 7 on ended row with 95 s timestamps and conflicting event facts → duration and finalized payload stay 7; outcome uses stored row · `tests/test_call_lifecycle_consumer.py`
+- **TP30** (R11) Late report fills empty-string summary/reason but preserves populated timestamps/transcript/recording · `tests/test_call_lifecycle_consumer.py`
+- **TP31** (R12) Late report without duration enriches while histogram count and sum stay unchanged · `tests/test_call_lifecycle_consumer.py`
+- **TP32** (R3) More eligible calls than limit → at most limit marked, remaining rows untouched · `tests/test_call_repository.py`
+- **TP33** (R3, R5) A second transaction locks an eligible call → marking skips it, then marks it once after unlock · `tests/test_call_repository.py`
+- **TP34** (R4) Missing-report row increments report_missing repair metric once · `tests/test_dispatch_reconciliation.py`
 
 ## Out of scope
 - Asking the voice provider for the real call status before failing / timing out (P4) — T10 extends `reconcile_calls`.
