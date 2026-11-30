@@ -325,3 +325,20 @@ T13 reviewed source committed on isolated feat/001-architecture-revamp-13: c5cf5
 Full verifier used PYTHONDONTWRITEBYTECODE=1, MYPY_CACHE_DIR=/dev/null, PYTEST_ADDOPTS='-p no:cacheprovider', COVERAGE_FILE=/tmp/t11-execute.coverage; no source/verifier changes. One existing Starlette/AnyIO deprecation warning. Docker rebuild/health and demo not run in the worktree: explicitly post-merge, main checkout only. Passing these checks does not prove all production behavior.
 
 T13 merge queue update: T09 explicitly handed the unoccupied slot to reviewed T13; revised order13 → 09 → 10 → 11 → 12. T09 confirmed no BASE mutation until T13 release/handoff; T10/11/12 notified. T13 atomically acquired .git/architecture-revamp-merge.lock before any BASE commit and holds it through evidence, merge, verification/runtime checks and SHA-log commit. Older queue notes above remain historical.
+
+## 2026-11-30 · tdd 09 · review correction
+Reviewer F1 major confirmed as test isolation only; ambient non-alert expired row reproduced TP29 AssertionError. Test-author revisit: isolate TP29 scan to its alert-only candidate; keep all assertions, baseline red (missing stuck_sweep) and tests-only guard OK; refresh snapshot explicitly and restore unchanged production. Revised queue13 → 09 → 10 → 11 → 12 by explicit handoff09 to ready13 while correction/review runs. No BASE changes until13 hands back.
+
+- T10 deep review: 0 blockers / 1 confirmed major F1 (test isolation), no production defect. Review-fixer moved TP35 setup into private rolled-back schema, retained all assertions; corrected test red on archived BASE (missing candidate function), green WT. Full confirmation verifier now running. Queue revised by T09/T13 to13→09→10→11→12; no T10 BASE mutation before handoff.
+
+## 2026-11-30 · merge 13
+13 · 27/27 rows green · findings 0 open · Ready: yes · merge f67ee53989a7888e754ba3a093ee14b32f222929
+Source c5cf515da394696eb5b56f38d6211ee01c383a02 on feat/001-architecture-revamp-13; feature evidence commit f35a5c0; merged --no-ff into BASE integrate/001-architecture-revamp. No conflicts; no unmerged paths. Source worktree clean.
+Merged quick checks → pass: Ruff lint, structure, 41 owned+scheduler tests/no skips (2.14 s), added-line repo/frozen-test/whitespace guards. Pre-merge post-review full verifier1080 passed/no skips,79.15% coverage; standalone unit1069 passed/no skips; one existing Starlette/AnyIO deprecation warning.
+Main runtime → pass: docker compose up -d --build --no-deps scheduler (existing dependencies already running); scheduler running/healthy. Authenticated POST /jobs/retention_cleanup/run + GET /jobs history, real SeaweedFS/S3: expired present and previously missing objects' rows removed, present expired object's bytes removed, fresh row/object preserved; call_artifact_objects_failed=0, call_artifact_cleanup_aborted=false. Synthetic tenant/calls/artifacts and objects cleaned up. Demo call not run because no live-path change (per spec). Passing local checks does not prove every production behavior.
+Shared atomic merge lock acquired only after explicit09→13 handoff; held through BASE evidence commit, merge, merged quick/runtime checks and this merge-SHA log commit. Revised queue13→09→10→11→12; handoff back09 follows commit and lock release. Peer-owned pending feature docs were left unstaged; shared append-only log/decision snapshots retained. No pushes.
+
+## 2026-11-30 · review 11
+42/42 rows green; independent deep reviewer: 0 blockers / 0 majors / 0 minors. No fixes required. Confirmation full verifier → pass (1078 tests/no skips,79.22% coverage); lint/format/mypy-eight/structure/compileall/repo/frozen/whitespace checks pass. reviews/11-review.md ends Ready: yes. Source commit next; no BASE mutations before explicit10→11 queue handoff. Revised queue13 → 09 → 10 → 11 → 12; shared atomic lock held through all main-checkout commits, merge, quick/runtime checks and merge-SHA log commit.
+
+Source committed on feat/001-architecture-revamp-11 at 354012b; worktree clean. No BASE commit/merge before handoff.

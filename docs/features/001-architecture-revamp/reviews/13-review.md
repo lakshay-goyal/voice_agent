@@ -39,4 +39,14 @@ The explicit Contracts default makes the failure streak local to a helper call/t
 - Docker scheduler rebuild/health, authenticated POST/GET jobs and real SeaweedFS present/missing-object checks → not run before merge: spec explicitly schedules them from main after merge. They remain required post-merge validation.
 - `scripts/demo_call.py` → not run: no live-path change, explicitly excluded by this spec.
 
+## Post-merge verification
+
+Merged --no-ff into BASE integrate/001-architecture-revamp at f67ee53989a7888e754ba3a093ee14b32f222929; no conflicts or unmerged paths.
+
+- Merged quick verification: Ruff lint, repository structure, 41 owned+scheduler tests/no skips, added-line repo checks, frozen tests and whitespace checks → pass.
+- `docker compose up -d --build --no-deps scheduler` from main → pass; targeted scheduler rebuild with existing dependencies running. `docker compose ps scheduler` → running, healthy.
+- Authenticated `POST /jobs/retention_cleanup/run` and `GET /jobs` against the rebuilt scheduler → pass using real SeaweedFS/S3 and an isolated synthetic tenant. One expired object's bytes were deleted beforehand; another expired object's bytes were present. The job removed both expired rows, removed the present expired object, preserved the fresh row/object, and returned objects_failed=0 / cleanup_aborted=false. The history endpoint contained the same run and counters.
+- Synthetic tenant/calls/artifacts and storage objects cleaned up after the runtime check → pass.
+- Demo call → not run: no live-path change, per this spec. No tests skipped. These checks establish the exercised local paths, not every production behavior.
+
 Ready: yes
