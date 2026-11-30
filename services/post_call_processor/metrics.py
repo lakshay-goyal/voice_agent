@@ -24,7 +24,7 @@ POST_CALL_RECORDING_DOWNLOADS = Counter(
 
 POST_CALL_CRM_UPDATES = Counter(
     "post_call_crm_updates_total",
-    "CRM updates after a call, by result (updated / not_found / skipped_no_customer / skipped_no_store / disabled)",
+    "CRM updates after a call, by result (updated / not_updated / skipped_no_customer / skipped_no_store / already_synced)",
     ["result"],
 )
 
