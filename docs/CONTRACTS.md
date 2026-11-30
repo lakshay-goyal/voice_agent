@@ -583,3 +583,24 @@ only the CRM request and leave committed conclusions/notifications intact. False
 from CRM completes without a sync marker. CRM uses current DB customer/phone/store
 and payload conclusions. Every read/update is tenant-scoped. Duplicate event IDs
 skip preparation; new event IDs are absorbed by step-specific done markers.
+
+## LLM call analyzer (001 T14)
+
+| Interface | Factory | Implementations |
+|---|---|---|
+| Call analyzer | `create_call_analyzer(settings)` | `KeywordCallAnalyzer` (default), `LlmCallAnalyzer` (`CALL_ANALYZER_PROVIDER=llm`, uses `LLM_PROVIDER`, keyword fallback) |
+
+A8/A9: facts decide failed, transferred, callback_scheduled, created-ticket resolution and
+un-transferred `transfer_to_human` resolution. The LLM decides intent, resolved/unresolved,
+needs_callback and the summary only when the provider supplied none. Provider summaries
+stay stripped and uncapped. Model summaries are capped at 400 characters.
+Spoken customer/assistant lines and provider summary are PII-masked before delimiter
+neutralisation and shortening (500 characters per content line); transcript head and tail
+are capped at 12 000 characters plus an explicit omitted-line marker. Known masking limits:
+unprefixed formatted phones, spelled-out digits and names can remain in the prompt.
+Unavailable LLM, 45-second analyzer deadline and invalid replies fall back to keyword rules;
+other errors propagate. No conversation skips the LLM. Logs contain fallback categories
+and error class names only, never prompt/reply/exception contents.
+`CALL_ANALYZER_PROVIDER=llm` with `LLM_PROVIDER=fake` is tests/demos only: every call gets
+intent `refund`, resolution `resolved` (unless fact rules override), and `fake summary`
+when the provider supplied none. Model quality is unmeasured; LLM analysis remains opt-in.
