@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voice Agent Dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #f6f7f9; color: #1d2330; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    h2 { font-size: 17px; margin: 0 0 8px; }
+    section { background: #fff; border: 1px solid #dde1e7; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+    .table-wrapper { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eceff3; white-space: nowrap; }
+    th { background: #f0f2f5; }
+    td.wide { white-space: normal; min-width: 260px; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: #eef3ff; }
+    h3 { font-size: 15px; margin: 12px 0 6px; }
+    input[type=text], input[type=password], input[type=datetime-local], select { padding: 6px; border: 1px solid #c5cbd3; border-radius: 4px; }
+    input[type=text], input[type=password] { width: 280px; max-width: 100%; }
+    button { padding: 6px 12px; border: 0; border-radius: 4px; background: #2457c5; color: #fff; cursor: pointer; }
+    button:disabled { background: #9aa6bd; }
+    .muted { color: #6b7380; font-size: 13px; }
+    .error { color: #b42318; }
+    .ok { color: #157f3b; }
+    label { display: block; margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <h1>Voice Agent Dashboard</h1>
+
+  <section>
+    <h2>1. Connect</h2>
+    <p class="muted">
+      Log in with your user account (demo: tenant <code>acme</code>, <code>owner@acme.example</code>
+      or <code>viewer@acme.example</code>, password <code>change-me-now</code>), or paste a tenant API key
+      (<code>acme-dev-key</code> / <code>globex-dev-key</code>).
+      The token / key stays in this browser tab's memory only. Reloading the page forgets it.
+    </p>
+    <label>Tenant <input id="login-tenant" type="text" placeholder="acme" autocomplete="organization"></label>
+    <label>Email <input id="login-email" type="text" placeholder="owner@acme.example" autocomplete="username"></label>
+    <label>Password <input id="login-password" type="password" autocomplete="current-password"></label>
+    <button id="login-button">Log in &amp; load</button>
+    <p class="muted">or</p>
+    <input id="api-key" type="password" placeholder="X-Api-Key" autocomplete="off">
+    <button id="connect-button">Connect with API key &amp; load</button>
+    <p><span id="connect-status" class="muted"></span></p>
+  </section>
+
+  <section>
+    <h2>2. Create a campaign</h2>
+    <label>Name <input id="campaign-name" type="text" placeholder="Spring sale reminder"></label>
+    <label>Reason (what the agent calls about) <input id="campaign-reason" type="text" placeholder="Tell customers about the spring sale"></label>
+    <label>Start at (empty = now) <input id="campaign-start" type="datetime-local"></label>
+    <label><input id="campaign-all" type="checkbox" checked> Call all customers</label>
+    <label>Or choose customers (hold Ctrl / Cmd to pick several):<br>
+      <select id="campaign-customers" multiple size="5" style="min-width: 280px"></select>
+    </label>
+    <button id="campaign-button">Create campaign</button>
+    <span id="campaign-status" class="muted"></span>
+  </section>
+
+  <section>
+    <h2>Calls</h2>
+    <p class="muted">Click a call to see its conversation, tools, files and cost.</p>
+    <div id="calls" class="table-wrapper muted">Not loaded yet.</div>
+  </section>
+  <section>
+    <h2>Call details</h2>
+    <div id="call-detail-header" class="muted">Pick a call above.</div>
+    <h3>Conversation</h3><div id="call-messages" class="table-wrapper muted"></div>
+    <h3>Tools used</h3><div id="call-tools" class="table-wrapper muted"></div>
+    <h3>Usage and cost</h3><div id="call-usage" class="table-wrapper muted"></div>
+    <h3>Stored files</h3><div id="call-artifacts" class="table-wrapper muted"></div>
+  </section>
+  <section>
+    <h2>Accrued charges (this month)</h2>
+    <p id="accrued-total" class="muted">Not loaded yet.</p>
+    <h3>Usage this month</h3><div id="usage-this-period" class="table-wrapper muted"></div>
+    <h3>Open invoices</h3><div id="open-invoices" class="table-wrapper muted"></div>
+  </section>
+  <section><h2>Usage ledger</h2><div id="usage" class="table-wrapper muted">Not loaded yet.</div></section>
+  <section><h2>Campaigns</h2><div id="campaigns" class="table-wrapper muted">Not loaded yet.</div></section>
+  <section><h2>Call jobs</h2><div id="call-jobs" class="table-wrapper muted">Not loaded yet.</div></section>
+  <section><h2>Invoices</h2><div id="invoices" class="table-wrapper muted">Not loaded yet.</div></section>
+  <section><h2>Notifications</h2><div id="notifications" class="table-wrapper muted">Not loaded yet.</div></section>
+
+  <script>
+    // The API key / login token live ONLY in these variables (not in localStorage / cookies),
+    // so closing or reloading the tab logs you out. Only one of them is set at a time.
+    let apiKey = "";
+    let accessToken = "";
+
+    // Which columns each table shows. Keeping it here makes the page easy to change.
+    // wideColumns may wrap onto several lines; onRowClick runs when a row is clicked.
+    const TABLES = [
+      { elementId: "calls", path: "/api/calls?limit=20",
+        columns: ["started_at", "ended_at", "direction", "status", "customer_name", "customer_phone",
+                  "duration_seconds", "summary", "intent", "resolution_status", "tool_count",
+                  "usage_cost", "usage_currency"],
+        wideColumns: ["summary"],
+        onRowClick: function (call) { loadCallDetails(call.id); } },
+      { elementId: "campaigns", path: "/api/campaigns?limit=20",
+        columns: ["created_at", "name", "status", "audience_size", "scheduled_jobs", "start_at"] },
+      { elementId: "call-jobs", path: "/api/call-jobs?limit=20",
+        columns: ["scheduled_at", "status", "reason", "attempts", "campaign_id", "last_error"] },
+      { elementId: "usage", path: "/api/usage?limit=20",
+        columns: ["recorded_at", "usage_type", "quantity", "unit", "unit_cost", "total_cost", "currency", "call_id"] },
+      { elementId: "invoices", path: "/api/invoices",
+        columns: ["period_start", "period_end", "status", "line_count", "subtotal", "total_amount", "currency"] },
+      { elementId: "notifications", path: "/api/notifications?limit=20",
+        columns: ["created_at", "channel", "status", "subject"] },
+    ];
+
+    async function callApi(method, path, body) {
+      const headers = {};
+      if (accessToken) {
+        headers["Authorization"] = "Bearer " + accessToken;
+      } else {
+        headers["X-Api-Key"] = apiKey;
+      }
+      const options = { method: method, headers: headers };
+      if (body !== undefined) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+      }
+      const response = await fetch(path, options);
+      let data = null;
+      try { data = await response.json(); } catch (error) { data = null; }
+      return { status: response.status, ok: response.ok, data: data };
+    }
+
+    // Some list endpoints return a list, others {"items": [...]}. Accept both.
+    function asList(data) {
+      if (Array.isArray(data)) { return data; }
+      if (data && Array.isArray(data.items)) { return data.items; }
+      return [];
+    }
+
+    function showMessage(element, text, cssClass) {
+      element.textContent = text;
+      element.className = "table-wrapper " + cssClass;
+    }
+
+    // Build the table with textContent (never innerHTML) so data can never inject HTML / scripts.
+    // options (optional): { wideColumns: [...], onRowClick: function (row) {...} }
+    function renderTable(element, rows, columns, options) {
+      options = options || {};
+      const wideColumns = options.wideColumns || [];
+      if (rows.length === 0) {
+        showMessage(element, "Nothing here yet.", "muted");
+        return;
+      }
+      const table = document.createElement("table");
+      const headerRow = table.insertRow();
+      for (const column of columns) {
+        const headerCell = document.createElement("th");
+        headerCell.textContent = column;
+        headerRow.appendChild(headerCell);
+      }
+      for (const row of rows) {
+        const tableRow = table.insertRow();
+        for (const column of columns) {
+          const value = row[column];
+          const cell = tableRow.insertCell();
+          cell.textContent = (value === null || value === undefined) ? "" : String(value);
+          if (wideColumns.includes(column)) {
+            cell.className = "wide";
+          }
+        }
+        if (options.onRowClick) {
+          tableRow.className = "clickable";
+          tableRow.addEventListener("click", function () { options.onRowClick(row); });
+        }
+      }
+      element.textContent = "";
+      element.className = "table-wrapper";
+      element.appendChild(table);
+    }
+
+    async function loadTable(tableInfo) {
+      const element = document.getElementById(tableInfo.elementId);
+      const result = await callApi("GET", tableInfo.path);
+      if (result.status === 404) {
+        showMessage(element, "Not available on this server yet.", "muted");
+      } else if (!result.ok) {
+        showMessage(element, "Could not load (HTTP " + result.status + ").", "error");
+      } else {
+        renderTable(element, asList(result.data), tableInfo.columns, tableInfo);
+      }
+    }
+
+    // One call: header line + four small tables (all from GET /api/calls/{id}).
+    async function loadCallDetails(callId) {
+      const header = document.getElementById("call-detail-header");
+      const result = await callApi("GET", "/api/calls/" + encodeURIComponent(callId));
+      if (!result.ok) {
+        header.textContent = "Could not load the call (HTTP " + result.status + ").";
+        header.className = "error";
+        return;
+      }
+      const call = result.data;
+      header.className = "";
+      header.textContent = "Call " + call.id + " | " + call.direction + " | " + call.status
+        + " | intent: " + (call.intent || "-") + " | resolution: " + (call.resolution_status || "-")
+        + " | cost: " + call.usage_cost + " " + (call.usage_currency || "")
+        + " | summary: " + (call.summary || "-");
+      renderTable(document.getElementById("call-messages"), call.messages,
+        ["position", "role", "content", "spoken_at"], { wideColumns: ["content"] });
+      renderTable(document.getElementById("call-tools"), call.tool_invocations,
+        ["started_at", "tool_name", "status", "error_message", "finished_at"]);
+      renderTable(document.getElementById("call-usage"), call.usage,
+        ["recorded_at", "usage_type", "quantity", "unit", "unit_cost", "total_cost", "currency"]);
+      renderTable(document.getElementById("call-artifacts"), call.artifacts,
+        ["created_at", "kind", "content_type", "size_bytes", "storage_key"]);
+    }
+
+    // Accrued charges = subtotal of the open invoice(s), plus this month's usage per type.
+    async function loadAccruedCharges() {
+      const totalElement = document.getElementById("accrued-total");
+      const result = await callApi("GET", "/api/billing/accrued");
+      if (!result.ok) {
+        totalElement.textContent = "Could not load (HTTP " + result.status + ").";
+        totalElement.className = "error";
+        return;
+      }
+      const data = result.data;
+      const parts = data.accrued.map(function (item) { return item.amount + " " + item.currency; });
+      totalElement.className = "";
+      totalElement.textContent = "Accrued so far: " + (parts.length ? parts.join(", ") : "0")
+        + " (period " + data.period_start + " to " + data.period_end + ")";
+      renderTable(document.getElementById("usage-this-period"), data.usage_this_period,
+        ["usage_type", "records", "total_quantity", "total_cost", "currency"]);
+      renderTable(document.getElementById("open-invoices"), data.open_invoices,
+        ["period_start", "period_end", "line_count", "subtotal", "currency"]);
+    }
+
+    async function loadCustomersIntoSelect() {
+      const select = document.getElementById("campaign-customers");
+      const result = await callApi("GET", "/api/customers?limit=500");
+      select.textContent = "";
+      for (const customer of asList(result.data)) {
+        const option = document.createElement("option");
+        option.value = customer.id;
+        option.textContent = customer.full_name + (customer.do_not_call ? " (do not call)" : "");
+        select.appendChild(option);
+      }
+    }
+
+    function isConnected() {
+      return Boolean(apiKey || accessToken);
+    }
+
+    async function connectWithApiKey() {
+      const status = document.getElementById("connect-status");
+      accessToken = "";
+      apiKey = document.getElementById("api-key").value.trim();
+      if (!apiKey) {
+        status.textContent = "Please paste an API key first.";
+        status.className = "error";
+        return;
+      }
+      await loadEverything();
+    }
+
+    async function logIn() {
+      const status = document.getElementById("connect-status");
+      apiKey = "";
+      accessToken = "";
+      const passwordInput = document.getElementById("login-password");
+      const body = {
+        tenant_slug: document.getElementById("login-tenant").value.trim(),
+        email: document.getElementById("login-email").value.trim(),
+        password: passwordInput.value,
+      };
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      passwordInput.value = "";  // do not keep the password around
+      if (response.status === 429) {
+        status.textContent = "Too many failed logins. Wait a few minutes.";
+        status.className = "error";
+        return;
+      }
+      if (!response.ok) {
+        status.textContent = "Login failed (HTTP " + response.status + "). Check tenant, email and password.";
+        status.className = "error";
+        return;
+      }
+      const data = await response.json();
+      accessToken = data.access_token;
+      await loadEverything();
+    }
+
+    async function loadEverything() {
+      const status = document.getElementById("connect-status");
+      // Cheap request first, to tell "wrong key" apart from "no data".
+      const check = await callApi("GET", "/api/auth/me");
+      if (check.status === 401 || check.status === 404) {
+        status.textContent = "This API key / login is not valid (or has expired).";
+        status.className = "error";
+        return;
+      }
+      const role = check.data && check.data.role ? check.data.role : "?";
+      status.textContent = "Connected as " + role + ". Loading...";
+      status.className = "ok";
+      await loadCustomersIntoSelect();
+      for (const tableInfo of TABLES) {
+        await loadTable(tableInfo);
+      }
+      await loadAccruedCharges();
+      status.textContent = "Connected as " + role + ". Last refresh: " + new Date().toLocaleTimeString()
+        + (role === "viewer" ? " (read only: creating campaigns is not allowed)" : "");
+    }
+
+    async function createCampaign() {
+      const status = document.getElementById("campaign-status");
+      if (!isConnected()) {
+        status.textContent = "Connect first.";
+        status.className = "error";
+        return;
+      }
+      const body = {
+        name: document.getElementById("campaign-name").value.trim(),
+        reason: document.getElementById("campaign-reason").value.trim(),
+        all_customers: document.getElementById("campaign-all").checked,
+      };
+      const startValue = document.getElementById("campaign-start").value;
+      if (startValue) {
+        body.start_at = new Date(startValue).toISOString();
+      }
+      if (!body.all_customers) {
+        const selected = document.getElementById("campaign-customers").selectedOptions;
+        body.customer_ids = Array.from(selected).map(function (option) { return option.value; });
+      }
+
+      const button = document.getElementById("campaign-button");
+      button.disabled = true;
+      const result = await callApi("POST", "/api/campaigns", body);
+      button.disabled = false;
+
+      if (result.ok) {
+        status.textContent = "Campaign created for " + result.data.audience_size + " customer(s).";
+        status.className = "ok";
+        await loadEverything();
+      } else {
+        const detail = result.data && result.data.detail ? JSON.stringify(result.data.detail) : "";
+        status.textContent = "Failed (HTTP " + result.status + ") " + detail;
+        status.className = "error";
+      }
+    }
+
+    document.getElementById("login-button").addEventListener("click", logIn);
+    document.getElementById("connect-button").addEventListener("click", connectWithApiKey);
+    document.getElementById("campaign-button").addEventListener("click", createCampaign);
+  </script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+# No extra plugins. File exists so Grafana finds the folder.
+apiVersion: 1
+apps: []

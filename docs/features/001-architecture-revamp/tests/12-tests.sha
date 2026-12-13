@@ -1,0 +1,3 @@
+d97777337e8d77595c1a9e174f594f5674be1623  tests/test_crm_tool_permission_migration.py
+8c2dc3aa08bd18769f97e325f70aa2d261935058  tests/test_lookup_crm_contact.py
+c02d2b591550b3d8bd17b4cd075f9864436f3bdb  tests/test_voice_tool_catalog.py

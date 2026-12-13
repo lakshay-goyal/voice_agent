@@ -1,0 +1,22 @@
+# Grafana data sources (provisioned at start-up, no clicking needed).
+#   - Prometheus: metrics + alert state (uid "prometheus" is used by the dashboards)
+#   - Jaeger: traces (find a slow call or tool by trace id)
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 10s
+
+  - name: Jaeger
+    type: jaeger
+    uid: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    editable: false

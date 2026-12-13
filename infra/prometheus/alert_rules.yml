@@ -1,0 +1,145 @@
+# Prometheus alert rules (loaded by prometheus.yml -> /etc/prometheus-config/alert_rules.yml).
+#
+# Firing alerts go to Alertmanager (infra/alertmanager/alertmanager.yml), which posts
+# them to the API (POST /webhooks/alertmanager). The API turns each firing alert into
+# one `alert.raised` domain event, and the notification service e-mails it.
+#
+# Every rule has:
+#   labels.severity        -> "warning" or "critical" (the alert.raised contract allows only these)
+#   annotations.summary    -> one line, becomes alert.raised.payload.message
+#   annotations.description-> what to check first
+#
+# Validate:  docker run --rm -v $PWD/infra/prometheus:/cfg --entrypoint promtool \
+#              prom/prometheus:v2.55.1 check rules /cfg/alert_rules.yml
+
+groups:
+  # ---------------------------------------------------------------- platform health
+  - name: platform-health
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} target {{ $labels.instance }} is down"
+          description: "Prometheus could not scrape {{ $labels.instance }} for 1 minute. Check `docker compose ps` and the service logs."
+
+  # ---------------------------------------------------------------- event pipeline
+  - name: event-pipeline
+    rules:
+      - alert: OutboxBacklogHigh
+        expr: max(outbox_unpublished_rows) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox backlog is {{ $value }} rows"
+          description: "Events are saved but not published to Redis for 5 minutes. Check outbox-relay logs and Redis."
+
+      - alert: OutboxEventsQuarantined
+        expr: sum(increase(outbox_events_quarantined_total[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Poison outbox rows were quarantined"
+          description: "The outbox relay could not publish some rows and moved them to dead_letter_events. Inspect GET /api/dead-letters."
+
+      - alert: DeadLettersPresent
+        expr: max(scheduler_dead_letter_events_unreplayed) >= 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} dead-lettered events are waiting for replay"
+          description: "A consumer gave up on some events. Fix the cause, then POST /api/dead-letters/{id}/replay."
+
+      - alert: EventsDeadLettered
+        expr: sum by (consumer) (increase(events_consumed_total{outcome="dead_letter"}[10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Consumer {{ $labels.consumer }} dead-lettered events"
+          description: "Events failed every retry in {{ $labels.consumer }} in the last 10 minutes. Check its logs and dead_letter_events."
+
+      # Consumer lag + pending come from the scheduler job `event_stream_health` (every 15s).
+      # Lag = events a consumer group has not read yet. 500 = settings.consumer_lag_alert_threshold.
+      - alert: ConsumerLagHigh
+        expr: max by (group) (event_consumer_lag) > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer group {{ $labels.group }} is {{ $value }} events behind"
+          description: "The consumer is down or too slow. Its unread events are kept (stream trimming waits for it), but the stream keeps growing. Check `docker compose ps` and the consumer's logs."
+
+      - alert: ConsumerPendingStuck
+        expr: max by (group) (event_consumer_pending) > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer group {{ $labels.group }} has {{ $value }} unacknowledged events"
+          description: "Events keep failing and wait for retries (or a worker crashed). Check the consumer's logs for 'event handling failed' and the dependency it calls."
+
+      - alert: TaskQueueDeliveryFailures
+        expr: sum(increase(task_queue_tasks_failed_total{outcome=~"retry|dead_letter"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Task queue could not deliver dial commands"
+          description: "The task queue (Cloud Tasks twin) failed to deliver tasks to the call dispatcher. Check call-dispatcher health and the internal token."
+
+  # ---------------------------------------------------------------- business signals
+  # These use the event telemetry worker (services/event_telemetry) and the tool gateway.
+  - name: business-signals
+    rules:
+      - alert: HighCallFailureRate
+        # Every call ends with exactly one call.finalized - also a dial / webhook failure
+        # (call.failed is finalized with outcome "failed"), so call.finalized alone counts
+        # every call once. Adding calls_failed_observed_total would count those failures twice.
+        # Needs at least 5 calls in 15 minutes so one missed call at night does not page anyone.
+        expr: |
+          sum(increase(calls_finalized_observed_total{outcome="failed"}[15m]))
+          /
+          sum(increase(calls_finalized_observed_total[15m])) > 0.5
+          and
+          sum(increase(calls_finalized_observed_total[15m])) >= 5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than half of the calls failed in the last 15 minutes"
+          description: "Check the voice provider (simulator / Vapi), call-dispatcher logs and the call.failed reasons in the audit log."
+
+      - alert: ToolFailureRateHigh
+        expr: |
+          sum by (tool_name) (rate(tool_calls_total{outcome="failed"}[10m]))
+          /
+          sum by (tool_name) (rate(tool_calls_total{outcome=~"succeeded|failed"}[10m]))
+          > 0.25
+          and
+          sum by (tool_name) (increase(tool_calls_total{outcome=~"succeeded|failed"}[10m])) >= 4
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Tool {{ $labels.tool_name }} fails for more than 25% of calls"
+          description: "Callers are waiting on the phone while this tool fails. Check the api logs and the tool's dependency (DB, commerce provider)."
+
+      - alert: CallJobsDeferredForQuota
+        expr: sum(increase(call_jobs_deferred_observed_total{reason="daily_quota_reached"}[30m])) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "Call jobs are being deferred because a tenant hit its daily quota"
+          description: "{{ $value }} call jobs were deferred for quota in 30 minutes. The tenant may need a higher daily_call_quota."
+
+      - alert: PaymentFailures
+        expr: sum by (tenant_id) (increase(payments_failed_observed_total[30m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payment failed for tenant {{ $labels.tenant_id }}"
+          description: "A payment.failed event was seen. Billing will retry via reconcile_payments; check the invoice and payment provider."
