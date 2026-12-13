@@ -1,0 +1,2 @@
+# Alerting lives in Prometheus + Alertmanager (infra/prometheus/alert_rules.yml).
+apiVersion: 1

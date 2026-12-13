@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "voiceagent",
+      "credentials": [{ "accessKey": "voiceagent", "secretKey": "voiceagent-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# Optional Google Cloud adapters (not needed for the local docker-compose stack).
+#   pip install -r requirements-gcp.txt
+# Used by EVENT_BUS_PROVIDER=pubsub (shared/events/pubsub_event_bus.py) and the
+# GCS storage provider, and by tests/integration against the emulators
+# (docker compose --profile emulators up -d).
+google-cloud-pubsub==2.30.0
+google-cloud-storage==2.19.0
+# Keep protobuf inside what opentelemetry-proto 1.29 (requirements.txt) accepts.
+protobuf>=5.29,<6

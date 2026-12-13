@@ -1,0 +1,1024 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Voice Agent Workflow Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky tab bar over one centred column; each tab is a view of the same review (routed on #hash). */
+:root {
+  --bg: #F2F3F7; --surface: #FFFFFF; --raised: #F7F8FB; --ink: #151A26; --muted: #596175; --line: #D8DBE4;
+  --accent: #3346D3; --accent-soft: #E3E6FB;
+  --ok: #1D7349; --ok-soft: #DCF0E4; --warn: #9A5A06; --warn-soft: #FAEBD2;
+  --bad: #B0222E; --bad-soft: #F8DDDF; --vapi: #6553A6; --vapi-soft: #ECE8F7;
+  --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1119; --surface: #161A25; --raised: #1C2130; --ink: #E6E9F1; --muted: #99A1B4; --line: #2A3041;
+    --accent: #8E9CFF; --accent-soft: #232A4C;
+    --ok: #5CC991; --ok-soft: #153023; --warn: #E8AB5A; --warn-soft: #3A2A12;
+    --bad: #F27D86; --bad-soft: #3E1A1F; --vapi: #B5A8EA; --vapi-soft: #2A2443;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1119; --surface: #161A25; --raised: #1C2130; --ink: #E6E9F1; --muted: #99A1B4; --line: #2A3041;
+  --accent: #8E9CFF; --accent-soft: #232A4C;
+  --ok: #5CC991; --ok-soft: #153023; --warn: #E8AB5A; --warn-soft: #3A2A12;
+  --bad: #F27D86; --bad-soft: #3E1A1F; --vapi: #B5A8EA; --vapi-soft: #2A2443;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-body); -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(1.7rem, 3.6vw, 2.5rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.35rem; font-weight: 700; }
+h3 { font-size: 1.02rem; font-weight: 700; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+code { background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.eyebrow { font: 500 0.72rem/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+/* header */
+header.top { padding-block: 28px 18px; }
+header.top .wrap { display: grid; gap: 10px; }
+header.top p { color: var(--muted); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+nav.tabs .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+nav.tabs a { flex: none; padding: 12px 12px 10px; color: var(--muted); text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; white-space: nowrap; }
+nav.tabs a:hover { color: var(--ink); }
+nav.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+main { padding-block: 26px 60px; }
+section.view { display: grid; gap: 22px; }
+.intro { display: grid; gap: 6px; }
+.intro p { color: var(--muted); }
+
+/* panels and chips */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.grid { display: grid; gap: 16px; }
+.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font: 500 0.75rem/1.6 var(--font-mono); white-space: nowrap; }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.s-ok { color: var(--ok); background: var(--ok-soft); }
+.s-partial { color: var(--warn); background: var(--warn-soft); }
+.s-gap { color: var(--bad); background: var(--bad-soft); }
+.s-vapi { color: var(--vapi); background: var(--vapi-soft); }
+.s-neutral { color: var(--muted); background: var(--raised); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filters .label { font-size: 0.8rem; color: var(--muted); margin-right: 2px; }
+.fbtn { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 0.85rem; }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+input.search { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 6px 10px; font: inherit; min-width: 0; width: min(280px, 100%); }
+
+/* overview */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 4px; align-content: start; }
+.kpi .num { font: 700 2rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.kpi .num small { font-size: 0.95rem; color: var(--muted); font-weight: 500; }
+.kpi .cap { color: var(--muted); font-size: 0.86rem; }
+.strip { display: grid; gap: 14px; }
+.strip-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; }
+.cells { display: flex; flex-wrap: wrap; gap: 4px; }
+.cell { width: 30px; height: 30px; border-radius: 5px; border: 0; cursor: pointer; font: 500 0.62rem/1 var(--font-mono); display: grid; place-items: center; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; }
+svg text { fill: var(--ink); font-family: var(--font-body); }
+svg .muted { fill: var(--muted); }
+
+/* flow */
+.phase-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.flow-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; align-items: start; }
+.step-list { display: grid; gap: 6px; }
+.step { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+.step:hover { border-color: var(--accent); }
+.step[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.step .sid { font: 500 0.8rem var(--font-mono); color: var(--muted); }
+.step .stitle { font-weight: 500; min-width: 0; }
+.detail { position: sticky; top: 64px; display: grid; gap: 14px; }
+.detail .where { display: grid; gap: 6px; }
+.detail .where code { display: block; padding: 6px 8px; }
+.detail .navrow { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-weight: 500; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+
+/* diagrams */
+.scroll-x { overflow-x: auto; }
+.seq-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.seq-caption { color: var(--muted); font-size: 0.9rem; min-height: 1.5em; }
+svg .lane-line { stroke: var(--line); stroke-dasharray: 3 4; }
+svg .lane-box { fill: var(--raised); stroke: var(--line); }
+svg .msg line, svg .msg path { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+svg .msg .head { fill: var(--muted); stroke: none; }
+svg .msg text { font-size: 12px; fill: var(--muted); }
+svg .msg .hit { fill: transparent; stroke: none; cursor: pointer; }
+svg .msg.on line, svg .msg.on path { stroke: var(--accent); stroke-width: 2.4; }
+svg .msg.on .head { fill: var(--accent); }
+svg .msg.on text { fill: var(--ink); font-weight: 600; }
+svg .msg.async line, svg .msg.async path { stroke-dasharray: 5 4; }
+svg .phase-band { fill: var(--raised); }
+svg .phase-label { font: 500 10px var(--font-mono); letter-spacing: 0.08em; fill: var(--muted); }
+svg .edge { fill: none; stroke: var(--line); stroke-width: 1.3; }
+svg .edge.on { stroke: var(--accent); stroke-width: 2.2; }
+svg .node rect { fill: var(--surface); stroke: var(--line); }
+svg .node { cursor: pointer; }
+svg .node text { font-size: 12px; }
+svg .node.ev text { font-family: var(--font-mono); font-size: 11.5px; }
+svg .node.on rect { fill: var(--accent-soft); stroke: var(--accent); }
+svg .node.dim { opacity: 0.35; }
+svg .col-title { font: 500 11px var(--font-mono); letter-spacing: 0.08em; fill: var(--muted); }
+
+/* architecture lanes */
+.lanes { display: grid; gap: 14px; }
+.lane { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 14px; display: grid; gap: 10px; }
+.lane-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+.box { text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 10px 12px; cursor: pointer; display: grid; gap: 4px; align-content: start; }
+.box:hover, .box[aria-pressed="true"] { border-color: var(--accent); }
+.box[aria-pressed="true"] { background: var(--accent-soft); }
+.box.ellipse { border-radius: 22px; }
+.box.diamond { border-style: dashed; }
+.box.new { border-style: double; border-width: 3px; }
+.box .bname { font-weight: 600; }
+.box .bsub { font-size: 0.8rem; color: var(--muted); }
+
+/* tables */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font: 500 0.72rem var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--raised); position: sticky; top: 0; }
+tr:last-child td { border-bottom: 0; }
+td.id { font-family: var(--font-mono); white-space: nowrap; }
+td .fix { color: var(--muted); margin-top: 4px; font-size: 0.86rem; }
+tr.expandable { cursor: pointer; }
+tr.expandable:hover td { background: var(--raised); }
+
+/* gap cards */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 8px; align-content: start; }
+.card .head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.card .fixline { color: var(--muted); font-size: 0.88rem; }
+.steplinks { display: flex; flex-wrap: wrap; gap: 6px; }
+.steplinks button { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 1px 8px; font: 500 0.75rem var(--font-mono); cursor: pointer; }
+.steplinks button:hover { border-color: var(--accent); }
+.muted { color: var(--muted); }
+
+@media (max-width: 860px) {
+  .flow-layout { grid-template-columns: 1fr; }
+  .detail { position: static; }
+  .strip-row { grid-template-columns: 1fr; gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <span class="eyebrow">Voice agent · branch feat/workflow-alignment · reviewed 27 Nov 2026</span>
+    <h1>Voice Agent Workflow Map</h1>
+    <p>How the codebase lines up with the architecture diagram and with the 32-step call workflow: what each step does, where it lives in the code, what was fixed, and what is still open.</p>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <div class="wrap" id="tabbar"></div>
+</nav>
+
+<main class="wrap">
+  <section class="view" id="view-overview"></section>
+  <section class="view" id="view-flow" hidden></section>
+  <section class="view" id="view-sequence" hidden></section>
+  <section class="view" id="view-events" hidden></section>
+  <section class="view" id="view-architecture" hidden></section>
+  <section class="view" id="view-findings" hidden></section>
+  <section class="view" id="view-structure" hidden></section>
+  <section class="view" id="view-gaps" hidden></section>
+</main>
+
+<script>
+/* ------------------------------------------------------------------ */
+/* Data (from docs/ARCHITECTURE_REVIEW.md and docs/CONTRACTS.md)       */
+/* ------------------------------------------------------------------ */
+const PHASES = [
+  { id: "start", label: "Call start", range: "Steps 1–11" },
+  { id: "during", label: "During the call", range: "Steps 12–28 (11–26 repeat per question)" },
+  { id: "end", label: "Call end", range: "Steps E1–E11" },
+  { id: "after", label: "After the call", range: "Steps A1–A17" },
+];
+// status: ok | partial | vapi (happens inside Vapi)
+const STEPS = [
+  ["1","start","Customer calls the business","A real caller dials through Vapi and the phone network. Locally, POST /simulate/inbound starts a fake inbound call.",["voice_simulator/routes.py · simulate_inbound_call"],"ok","Simulated locally"],
+  ["2","start","Customer dials the business phone number","The dialled business line arrives in message.call.phoneNumber / phoneNumberId. The simulator fills it from its line table.",["voice_simulator/call_session.py · to_vapi_call","api_service/webhooks/normalizer.py · read_tenant_line"],"ok"],
+  ["3","start","Vapi sends a request to our backend","Vapi sends assistant-request to POST /webhooks/vapi (shared secret checked). The handler classifies it: the diagram's “Request type?” diamond.",["api_service/webhooks/routes.py · receive_vapi_webhook","api_service/webhooks/handlers.py · handle","api_service/webhooks/classifier.py"],"ok"],
+  ["4","start","Backend identifies the business","The tenant comes from trusted data only: our calls row, then metadata.call_id, then tenant_phone_numbers. Only active tenants. An unknown line gets HTTP 403.",["api_service/webhooks/tenant_resolver.py · resolve_tenant"],"ok"],
+  ["5","start","Backend loads agent config, prompt and tools","Config loaded through the cache before the call row (gap G2 fixed, T01)",["api_service/webhooks/handlers.py · _handle_assistant_request","api_service/webhooks/live_lookup.py · load_default_config","api_service/webhooks/call_resolver.py · get_or_create_call","shared/voice/assistant_builder.py · build_assistant"],"ok","Config loaded through the cache before the call row (gap G2 fixed, T01)",["G2"]],
+  ["6","start","Backend registers the call in PostgreSQL","Inbox row, then a calls row (status queued, tenant, line, customer matched by tenant + phone) in one transaction. A duplicate webhook reuses the row.",["api_service/webhooks/call_resolver.py · get_or_create_call","api_service/webhooks/repository.py · insert_call","api_service/webhooks/inbox.py · save_to_inbox"],"ok"],
+  ["7","start","Fires call.received","Outbox row in the same transaction as the new calls row. Inbound calls only; outbound calls start from the call dispatcher.",["api_service/webhooks/call_resolver.py · _create_call"],"ok"],
+  ["8","start","Vapi connects the customer with the AI agent","We answer {assistant}. Vapi plays the first message and starts the conversation. The simulator sends ringing, then in-progress.",["api_service/webhooks/handlers.py","voice_simulator/scenarios/happy_path.py"],"vapi","Inside Vapi"],
+  ["9","start","Fires call.started","status-update in-progress becomes call.started in the same transaction as the inbox row. The API does not write the status. A marker row makes it fire at most once per call.",["api_service/webhooks/call_envelope.py · _handle_status_update","api_service/webhooks/call_envelope.py · _save_event_once","api_service/webhooks/normalizer.py · build_call_event_key"],"ok"],
+  ["10","start","Call Lifecycle Manager updates the call status","The lifecycle consumer locks the row and sets in_progress only if that is a step forward. A duplicate or late event changes nothing.",["call_lifecycle/consumer.py · handle_call_started","call_lifecycle/call_status.py · can_move_to","call_lifecycle/repository.py · mark_call_in_progress"],"ok","Gap G1 fixed",["G1"]],
+  ["11","start","Audit Logger registers the events","The audit writer consumes every event and stores one masked audit_log row each. It is terminal: it emits nothing.",["audit_writer/consumer.py · AuditWriterConsumer","audit_writer/repository.py · insert_audit_entry"],"ok"],
+  ["12","during","Customer starts talking","Happens inside Vapi. The simulator adds the line as text with user_says.",["voice_simulator/call_session.py · user_says"],"vapi","Inside Vapi"],
+  ["13","during","Vapi converts speech to text","Vapi speech-to-text. No code of ours; the simulator writes text directly.",["(no code of ours)"],"vapi","Inside Vapi"],
+  ["14","during","LLM understands the query","Vapi runs the model we put in assistant.model, reading the tool JSON schemas from TOOL_DEFINITIONS.",["shared/voice/assistant_builder.py · build_assistant","shared/voice/assistant_builder.py · TOOL_DEFINITIONS"],"vapi","Inside Vapi"],
+  ["15","during","No tool needed: agent responds directly","Vapi answers without calling us. The simulator uses assistant_says.",["voice_simulator/call_session.py · assistant_says"],"vapi","Inside Vapi"],
+  ["16","during","Tool needed: Vapi sends a tool request","tool-calls webhook takes the TOOL_ENVELOPE path and becomes ToolCallRequest objects.",["api_service/webhooks/handlers.py · _handle_tool_envelope","api_service/webhooks/tool_envelope.py · read_tool_calls"],"ok"],
+  ["17","during","Backend registers the tool invocation","One inbox row per tool call, then a tool_invocations row with status requested. A repeated tool call id stops here and gets the stored answer.",["api_service/tools/gateway.py · run_tool_call","api_service/tools/gateway.py · _save_requested"],"ok"],
+  ["18","during","Fires tool.requested","Outbox row in the same transaction as the requested row, before the tool runs.",["api_service/tools/gateway.py · _save_requested"],"ok"],
+  ["19","during","Backend validates permissions and executes the tool","Allowed only if the tenant has the permission (fail closed) and the call's agent config enables the tool. Runs with an 8-second timeout and the trusted tenant_id + tool_invocation_id.",["api_service/tools/gateway.py · _execute","api_service/tools/authorization.py · decide_tool_access"],"ok"],
+  ["20","during","Tool reads RAG, commerce, CRM or another API","CRM read through CrmProvider (gap G7 fixed, T06/T12)",["api_service/tools/lookup_crm_contact.py · LookupCrmContactTool","shared/crm/base.py · CrmProvider","shared/crm/factory.py · create_crm_provider"],"ok","CRM read through CrmProvider (gap G7 fixed, T06/T12)",["G7"]],
+  ["21","during","Backend saves the tool result","tool_invocations becomes succeeded (with result) or failed (with error), unless the stuck-tool sweep already closed it.",["api_service/tools/gateway.py · _save_succeeded","api_service/tools/gateway.py · _save_failed"],"ok"],
+  ["22","during","Fires tool.succeeded or tool.failed","Outbox row in the same transaction as step 21.",["api_service/tools/gateway.py"],"ok"],
+  ["23","during","Backend returns the result to Vapi","{\"results\": [{toolCallId, result}]} in the HTTP response. Never waits for the event bus.",["api_service/tools/gateway.py","api_service/webhooks/handlers.py"],"ok"],
+  ["24","during","Vapi responds to the customer","Vapi LLM plus text-to-speech with assistant.voice.",["shared/voice/assistant_builder.py"],"vapi","Inside Vapi"],
+  ["25","during","Audit Logger registers the tool execution","tool.requested / succeeded / failed reach the audit writer like every event.",["audit_writer/consumer.py"],"ok"],
+  ["26","during","Usage Metering records billable tool usage","tool.succeeded becomes a rated tool_call row with source_key tool:<invocation_id> (unique). Failed tools are not billed.",["usage_metering/consumer.py · handle_tool_succeeded","usage_metering/repository.py · insert_usage_record"],"ok"],
+  ["27","during","Fires usage.recorded","Only when the insert was new; same transaction; money sent as decimal strings.",["usage_metering/consumer.py · _record_usage"],"ok"],
+  ["28","during","Billing updates the accrued charges","Adds the cost to the tenant's open invoice, writes one billing_line_items row and fires billing.usage.accrued, all in one transaction.",["billing/consumer.py · handle_event","billing/repository.py · add_amount_to_open_invoice","billing/accrual.py · build_usage_accrued_payload"],"ok"],
+  ["E1","end","Customer hangs up","The simulator's end_call sends the hang-up, waits, then sends the report.",["voice_simulator/scenarios/base.py · end_call"],"ok"],
+  ["E2","end","Vapi sends the call-ended webhook","status-update ended takes the CALL_ENVELOPE path.",["api_service/webhooks/handlers.py · _handle_call_envelope"],"ok"],
+  ["E3","end","Backend registers the webhook","Inbox row (unique per provider event, secrets redacted). A duplicate stops here. {ok: true} only after commit.",["api_service/webhooks/inbox.py · save_to_inbox","api_service/webhooks/normalizer.py · build_dedupe_key"],"ok"],
+  ["E4","end","Fires call.ended","Hang-up facts (reason, time) in the same transaction as the inbox row. The API does not write the status. At most once per call.",["api_service/webhooks/call_envelope.py · _handle_hang_up","api_service/webhooks/call_envelope.py · _save_event_once"],"ok"],
+  ["E5","end","Lifecycle sets status to ENDED","Locks the row and sets ended, ended_at, ended_reason, only as a forward move (never after finalized or failed).",["call_lifecycle/consumer.py · handle_call_ended","call_lifecycle/repository.py · mark_call_ended"],"ok","Gap G1 fixed",["G1"]],
+  ["E6","end","Audit Logger registers the event","call.ended is written to audit_log.",["audit_writer/consumer.py"],"ok"],
+  ["E7","end","Vapi sends the end-of-call report","Reason, times, duration, summary, transcript, recording URL and messages.",["voice_simulator/scenarios/base.py · send_end_of_call_report"],"ok"],
+  ["E8","end","Backend saves the report","Closes an open transfer first, then inserts call_reports (unique per tenant + call). A second report emits nothing.",["api_service/webhooks/call_envelope.py · _handle_end_of_call_report","api_service/webhooks/repository.py · insert_call_report","db/migrations/015_post_call_processing.sql"],"ok"],
+  ["E9","end","Fires call.report.received","Payload is the report plus call_report_id, same transaction.",["api_service/webhooks/call_envelope.py"],"ok"],
+  ["E10","end","Lifecycle finalizes when the report is there","Missing report finalized from call.ended facts; forwarding reconciled; late report enriches (G3, G4 fixed; T05/T10/T15)",["call_dispatcher/reconciliation.py · reconcile_calls","call_dispatcher/call_repository.py · mark_reports_missing","call_dispatcher/voice_providers/status_poll.py · poll_call_status","call_lifecycle/consumer.py · handle_call_report_missing","call_lifecycle/report_timeout.py · duration_from_ended_facts","post_call_processor/late_report.py · LateReportStep"],"ok","Missing report finalized from call.ended facts; forwarding reconciled; late report enriches (G3, G4 fixed; T05/T10/T15)",["G3","G4"]],
+  ["E11","end","Fires call.finalized","Follow-up event in the same transaction: customer, job, direction, outcome, duration, reason, summary, tool count.",["call_lifecycle/finalizer.py"],"ok"],
+  ["A1","after","Final call consumption, no double counting","call.finalized becomes ONE voice row voice:<call_id>. tool_call_count is ignored on purpose: tools were billed one by one in step 26.",["usage_metering/consumer.py · handle_call_finalized","tests/test_usage_metering_no_double_count.py"],"ok"],
+  ["A2","after","Registers usage in PostgreSQL","usage_records insert with ON CONFLICT (source_key) DO NOTHING.",["usage_metering/repository.py"],"ok"],
+  ["A3","after","Fires usage.recorded","Same as step 27.",["usage_metering/consumer.py"],"ok"],
+  ["A4","after","Billing calculates the charges","Usage metering prices with the tenant's rate card; billing never re-prices, it only adds the cost (diagram rule: billing consumes only rated usage).",["usage_metering/pricing.py","usage_metering/rate_card.py","billing/consumer.py"],"ok","Pricing lives in metering by design"],
+  ["A5","after","Updates the billing ledger for the next invoice","Open-invoice subtotal plus a line item. The scheduler's close_billing_period finalizes and charges the invoice later.",["billing/repository.py","billing/invoicing.py · close_billing_period"],"ok"],
+  ["A6","after","Fires billing.usage.accrued","Once per new line item.",["billing/consumer.py","billing/accrual.py"],"ok"],
+  ["A7","after","Post-call processor stores transcript and recording references","Own follow-up event and short transaction (gap G9 fixed, T11)",["post_call_processor/finalized.py · handle_call_finalized","post_call_processor/artifacts/archive_step.py · ArtifactArchiveStep"],"ok","Own follow-up event and short transaction (gap G9 fixed, T11)",["G9"]],
+  ["A8","after","Generates or registers the summary","LLM analyzer selectable, keyword fallback (gap G8 fixed, T07/T14)",["post_call_processor/analysis/llm_analyzer.py · LlmCallAnalyzer","post_call_processor/analysis/factory.py · create_call_analyzer","shared/llm/factory.py · create_llm_client"],"ok","LLM analyzer selectable, keyword fallback (gap G8 fixed, T07/T14)",["G8"]],
+  ["A9","after","Identifies intent and resolution status","Analysis in prepare(), outside the transaction (G8, G9 fixed; T11/T14)",["post_call_processor/processor.py · PostCallProcessor","post_call_processor/analysis/llm_analyzer.py · LlmCallAnalyzer"],"ok","Analysis in prepare(), outside the transaction (G8, G9 fixed; T11/T14)",["G8","G9"]],
+  ["A10","after","Updates the CRM if required","CrmProvider called outside the transaction (G7, G9 fixed; T06/T11)",["post_call_processor/crm_update.py · CrmUpdateStep","shared/crm/mock_http_provider.py · MockHttpCrmProvider"],"ok","CrmProvider called outside the transaction (G7, G9 fixed; T06/T11)",["G7","G9"]],
+  ["A11","after","Fires notification.requested if required","A pure planning function: failed call alerts support; transferred call notes support and sends the summary; otherwise summary by e-mail, else SMS.",["post_call_processor/notifications.py · plan_notifications","post_call_processor/notifications.py · request_notifications"],"ok"],
+  ["A12","after","Notification Module sends the notification","pending → sending → sent/failed outside the transaction (gap G6 fixed, T09)",["notification_service/consumer.py · NotificationConsumer","notification_service/repository.py · claim_notification_for_sending","notification_service/stuck_sweep.py · StuckNotificationSweeper","db/migrations/019_notification_delivery_state.sql"],"ok","pending → sending → sent/failed outside the transaction (gap G6 fixed, T09)",["G6"]],
+  ["A13","after","Fires notification.sent or notification.failed","Status update and follow-up event in the same transaction.",["notification_service/consumer.py · _record_result"],"ok"],
+  ["A14","after","Callback required: scheduled call via Cloud Tasks","Only completed calls that need a callback and were not already booked: schedule_call_job (key callback:<call_id>), then call_job.scheduled, the task queue and, at the due time, the dispatcher.",["post_call_processor/callbacks.py · decide_callback","shared/scheduling/call_scheduler.py","task_queue/delivery.py · deliver_one"],"ok","Cloud Tasks simplified to Redis"],
+  ["A15","after","Observability records metrics and errors","One trace span per event, consumed/processing/age metrics, dead letter on final failure, event telemetry for every event, 12 Prometheus alert rules.",["shared/events/base_consumer.py · _handle_once","event_telemetry/consumer.py","infra/prometheus/alert_rules.yml"],"ok"],
+  ["A16","after","Audit Logger registers all material events","Including call.finalized, usage.recorded, billing.usage.accrued, artifact.stored, notification.*, call.post_processed.",["audit_writer/consumer.py","api_service/calls/routes.py · get_call_timeline"],"ok"],
+  ["A17","after","Dashboard shows history, summary, usage and charges","Calls table with summary, intent, resolution, tool count and cost; call details; usage ledger; invoices; accrued charges for the open period.",["api_service/dashboard/static/dashboard.html","api_service/calls/repository.py · CALL_OVERVIEW_SELECT","api_service/billing/routes.py · accrued_charges"],"ok"],
+].map(([id, phase, title, what, where, status, note, gaps]) => ({ id, phase, title, what, where, status, note: note || "", gaps: gaps || [] }));
+
+const STATUS_LABEL = { ok: "matches", partial: "partial", vapi: "inside Vapi", gap: "gap" };
+const STATUS_CLASS = { ok: "s-ok", partial: "s-partial", vapi: "s-vapi", gap: "s-gap" };
+
+// Sequence diagram: lanes and messages
+const LANES = ["Customer", "Vapi", "API", "Postgres", "Event bus", "Consumers"];
+const MESSAGES = [
+  ["start", 0, 1, "dials the business line", ["1","2"]],
+  ["start", 1, 2, "assistant-request", ["3","4"]],
+  ["start", 2, 3, "inbox + calls row + call.received", ["6","7"]],
+  ["start", 2, 1, "assistant: prompt, tools, voice", ["5","8"]],
+  ["start", 1, 2, "status-update in-progress", ["9"]],
+  ["start", 2, 3, "call.started (once per call)", ["9"]],
+  ["start", 3, 4, "outbox relay publishes", ["9"], true],
+  ["start", 4, 5, "lifecycle: in_progress · audit", ["10","11"], true],
+  ["during", 0, 1, "talks (speech to text, LLM)", ["12","13","14","15"]],
+  ["during", 1, 2, "tool-calls", ["16"]],
+  ["during", 2, 3, "invocation requested + tool.requested", ["17","18"]],
+  ["during", 2, 2, "authorize + run tool", ["19","20"]],
+  ["during", 2, 3, "result + tool.succeeded", ["21","22"]],
+  ["during", 2, 1, "{results: [...]}", ["23"]],
+  ["during", 1, 0, "spoken answer (text to speech)", ["24"]],
+  ["during", 4, 5, "audit · metering · billing.usage.accrued", ["25","26","27","28"], true],
+  ["end", 0, 1, "hangs up", ["E1"]],
+  ["end", 1, 2, "status-update ended", ["E2"]],
+  ["end", 2, 3, "inbox + call.ended", ["E3","E4"]],
+  ["end", 4, 5, "lifecycle: ENDED · audit", ["E5","E6"], true],
+  ["end", 1, 2, "end-of-call-report", ["E7"]],
+  ["end", 2, 3, "call_reports + call.report.received", ["E8","E9"]],
+  ["end", 4, 5, "lifecycle finalizes: call.finalized", ["E10","E11"], true],
+  ["after", 4, 5, "metering voice row: usage.recorded: billing", ["A1","A2","A3","A4","A5","A6"], true],
+  ["after", 4, 5, "post-call: artifacts, summary, intent, CRM", ["A7","A8","A9","A10"], true],
+  ["after", 5, 0, "summary e-mail / SMS", ["A11","A12","A13"], true],
+  ["after", 5, 3, "callback: call_job.scheduled (Cloud Tasks)", ["A14"], true],
+  ["after", 3, 5, "dashboard reads calls, usage, charges", ["A15","A16","A17"], true],
+].map(([phase, from, to, label, steps, async]) => ({ phase, from, to, label, steps, async: !!async }));
+
+// Event map: event -> producers / consumers (audit-writer and event-telemetry read everything)
+const EVENTS = [
+  ["call.received",["api"],["call-lifecycle"]],
+  ["call.started",["api"],["call-lifecycle"]],
+  ["call.ended",["api","call-dispatcher"],["call-lifecycle"]],
+  ["call.report.received",["api"],["call-lifecycle"]],
+  ["call.failed",["call-dispatcher"],["call-lifecycle"]],
+  ["call.transfer_requested",["api"],["call-lifecycle","post-call-processor"]],
+  ["call.transferred",["api"],["call-lifecycle"]],
+  ["tool.requested",["api"],[]],
+  ["tool.succeeded",["api"],["usage-metering"]],
+  ["tool.failed",["api","scheduler"],["usage-metering"]],
+  ["call.finalized",["call-lifecycle"],["usage-metering","post-call-processor","workflow-engine"]],
+  ["call.post_processed",["post-call-processor"],[]],
+  ["usage.recorded",["usage-metering"],["billing"]],
+  ["billing.usage.accrued",["billing"],[]],
+  ["notification.requested",["post-call-processor","workflow-engine"],["notification"]],
+  ["notification.sent / failed",["notification"],[]],
+  ["artifact.stored",["post-call-processor","api"],[]],
+  ["call_job.scheduled",["api","workflow-engine","post-call-processor"],["task-queue"]],
+  ["call_job.deferred / failed",["call-dispatcher"],["task-queue"]],
+  ["call_job.dialed / blocked / reconciled",["call-dispatcher"],[]],
+  ["commerce.*",["api"],["workflow-engine"]],
+  ["campaign.created",["api"],["workflow-engine"]],
+  ["campaign.launched",["workflow-engine"],[]],
+  ["invoice.finalized · payment.initiated",["billing"],[]],
+  ["payment.succeeded / failed",["billing","api"],["workflow-engine"]],
+  ["config.*",["api"],[]],
+  ["alert.raised",["scheduler","call-dispatcher","api","notification"],["notification"]],
+  ["call.report.missing",["call-dispatcher"],["call-lifecycle"]],
+  ["call.report.enriched",["call-lifecycle"],["post-call-processor"]],
+  ["post_call.artifacts_requested",["post-call-processor"],["post-call-processor"]],
+  ["post_call.analysis_requested",["post-call-processor"],["post-call-processor"]],
+  ["post_call.crm_update_requested",["post-call-processor"],["post-call-processor"]],
+].map(([name, producers, consumers]) => ({ name, producers, consumers }));
+const PRODUCERS = ["api", "call-dispatcher", "scheduler", "call-lifecycle", "post-call-processor", "usage-metering", "billing", "workflow-engine", "notification"];
+const CONSUMERS = ["call-lifecycle", "post-call-processor", "usage-metering", "billing", "workflow-engine", "notification", "task-queue"];
+
+// Architecture diagram boxes (lane, kind, name, sub, before, after files, note)
+const BOXES = [
+  [1,"box","Business dashboard","Campaigns / tenant admin","partial","api_service/dashboard/, api_service/campaigns/, api_service/tenants/, m003","One static page; API key or user login (JWT)"],
+  [1,"box","Cloud Scheduler","Cron / recovery","partial","scheduler/ (runner.py, routes.py, jobs/registry.py, jobs/*.py), m007","Simplified: asyncio service with 12 named jobs"],
+  [1,"box","Cloud Tasks","Delayed outbound commands","missing","shared/task_queue/ (base, redis_queue, in_memory_queue, factory), task_queue/","Simplified: Redis sorted set; idempotent task ids"],
+  [1,"box","Call Dispatcher","Eligibility / atomic claim","partial","call_dispatcher/ (dispatcher.py, eligibility.py, repository.py, reconciliation.py), m006","Consent, calling hours, quotas, dial idempotency"],
+  [1,"ellipse","Customer","Phone / voice","implemented","voice_simulator/ (routes.py, phone_lines.py, scenarios/)","Simulated caller"],
+  [1,"ellipse","Human support","Approved destination","missing","api_service/transfers/, webhooks/live_lookup.py, m009","Only numbers on the tenant's approved list"],
+  [1,"box","Vapi Voice Runtime","Inbound / outbound · assistant + telephony","partial","call_dispatcher/voice_providers/, shared/voice/assistant_builder.py, m002","Simulator by default, VOICE_PROVIDER=vapi for real calls"],
+  [1,"box","Application API","Tenant auth / Vapi ingress · live response","partial","api_service/dependencies.py, api_service/tenants/, shared/security/secret_guard.py, m002","Tenant authentication; startup secret guard outside local/test"],
+  [1,"diamond","Request type?","Routing decision","partial","api_service/webhooks/classifier.py","Tool / live lookup / call envelope"],
+  [1,"box","Agent Configuration","Prompts / tools / voice","partial","api_service/agent_configs/ (service.py, cache.py, routes.py), m003, m018","Versioned, cached, configurable LLM and voice providers"],
+  [1,"box","Secure Tool Gateway","RAG / commerce / actions · authorize + execute","partial","api_service/tools/ (gateway.py, authorization.py, registry.py, lookup_crm_contact.py), shared/voice/tool_catalog.py, m004, m016, m021","Tenant-scoped tool ids; shared catalog; CRM read permission"],
+  [1,"box","Commerce / CRM APIs","Orders / products / customers","missing","shared/commerce/, shared/crm/, commerce_mock/","One CrmProvider for contact reads and outcome writes"],
+  [2,"box","Webhook / Event Normalizer","Verify, map tenant, correlate · dedupe / redact","partial","api_service/webhooks/ (normalizer, tenant_resolver, call_resolver, call_envelope, tool_envelope, inbox), shared/security/signatures.py","Semantic dedupe key without timestamp; tenant-resolved direction"],
+  [2,"box","PostgreSQL + pgvector","Inbox / outbox · audit, calls, usage, billing","partial","pgvector/pgvector:pg16, migrations m002–m015","tenant_id on every row"],
+  [2,"box","Cloud Storage","Knowledge / call artifacts","missing","shared/storage/ (base, local, minio = S3 client, gcs, factory), m011","Artifact references; retention deletes stored objects before rows"],
+  [2,"box","Event Processing","Outbox relay / workflow handlers · retries / reconciliation","partial","outbox_relay/, call_dispatcher/reconciliation.py, call_dispatcher/voice_providers/status_poll.py, m017, m022","Provider status poll before timeout decisions; recovery reset cap"],
+  [2,"box","Cloud Pub/Sub","Domain events / subscriptions · dead-letter routing","implemented","shared/events/event_bus.py, base_consumer.py, pubsub_event_bus.py","Simplified: Redis Streams; Pub/Sub adapter tested on emulator"],
+  [3,"box","Audit Log Writer","All accepted domain events","implemented","audit_writer/, scheduler/jobs/retention_cleanup.py","Terminal consumer, PII masked"],
+  [3,"box","Call Lifecycle Manager","State / finalization","implemented","call_lifecycle/ (consumer.py, call_status.py, finalizer.py, outcome.py)","Only owner of the call status"],
+  [3,"new","Post-call processor","Artifacts, summary, intent, CRM, follow-ups","new","post_call_processor/ (finalized.py, processor.py, crm_update.py, late_report.py, artifacts/archive_step.py, analysis/llm_analyzer.py), m015, m020","call.finalized DB-only; follow-up events prepare external I/O outside transactions"],
+  [3,"box","Usage Metering","Voice + tool usage ledger","implemented","usage_metering/ (consumer.py, rate_card.py, pricing.py), m008","Unique source_key: voice:<call>, tool:<invocation>"],
+  [3,"box","Billing","Rated usage / invoices","missing","billing/ (consumer.py, accrual.py, invoicing.py, periods.py), api_service/billing/, m008","Consumes only usage.recorded; emits billing.usage.accrued"],
+  [3,"box","Notification Module","Summaries / alerts","partial","notification_service/ (consumer.py, repository.py, stuck_sweep.py), m019","Two-phase send outside transactions; stuck sending becomes unknown"],
+  [3,"box","Observability","Logs / traces / alerts","partial","infra/prometheus/, infra/alertmanager/, infra/grafana/, event_telemetry/, api_service/alerts/","12 alert rules, Grafana dashboard"],
+  [3,"box","Shared DB commit","Idempotent consumer transaction · state + outbox","implemented","shared/events/base_consumer.py, shared/events/outbox.py","prepare() before the transaction; business state and outbox commit together"],
+  [3,"ellipse","Payment provider","Provider TBD","missing","billing/payments/ (base, fake_provider, stripe_provider, factory), api_service/payments/","Stripe adapter runs against stripe-mock"],
+  [3,"ellipse","Email / SMS provider","Provider TBD","partial","notification_service/senders/, notification_service/sms/","SMTP to Mailpit, Twilio adapter to sms-gateway-mock"],
+].map(([lane, kind, name, sub, before, after, note]) => ({ lane, kind, name, sub, before, after, note }));
+const LANE_INFO = {
+  1: ["Lane 01", "Call initiation & live requests"],
+  2: ["Lane 02", "Capture every material call, tool & business event"],
+  3: ["Lane 03", "Event subscribers: independent consumer transactions"],
+};
+
+// Code-quality findings F1–F30
+const FINDINGS = [
+  ["F1","critical","Duplicate dial between the provider call and saving provider_call_id","fixed","dialing status + dial_idempotency_key before dialling; reconcile_dials; simulator dedupes the key"],
+  ["F2","critical","No tenant isolation anywhere","fixed","m002, require_tenant, tenant_id in every repository, MissingTenantError, isolation test"],
+  ["F3","critical","One shared admin key and insecure default secrets","fixed","T02: shared/security/secret_guard.py refuses change-me strings outside local/test before API and worker startup; tenant hashed keys remain. See §6 for the local-twin exceptions."],
+  ["F4","high","Tenant, customer and config matched by phone or “default” globally","fixed","tenant_resolver.py; customer by (tenant_id, phone)"],
+  ["F5","high","Correlation trusted metadata.call_id and invented calls","fixed","metadata_match_is_trusted; unknown calls raise UnknownTenantError"],
+  ["F6","high","Tool rows stuck in requested","fixed","scheduler sweep_stuck_tools closes them with tool.failed"],
+  ["F7","high","Side-effect tools repeat on retry","fixed","Unique tool_invocation_id on tickets; callback idempotency key"],
+  ["F8","high","Tool side effects committed outside the gateway transaction","fixed","Mitigated: every side effect keyed by tool_invocation_id"],
+  ["F9","high","Event lost when saving the dead letter fails","fixed","Consumer no longer ACKs when the dead-letter insert fails"],
+  ["F10","high","Poison outbox rows skipped silently","fixed","Back-off, quarantine into dead_letter_events, alert rule"],
+  ["F11","high","No real transfer; transfer-destination-request ignored","fixed","api_service/transfers/, live_lookup.py, m009"],
+  ["F12","high","Tool gateway had no authorization","fixed","tools/authorization.py, tenant_tool_permissions"],
+  ["F13","high","No eligibility (consent, hours, quota)","fixed","call_dispatcher/eligibility.py, m006"],
+  ["F14","high","PII in logs, events and dead letters","fixed","T04: consumer and relay mask dead-letter envelopes while preserving envelope headers and UUID identity; existing audit/inbox masking remains. Raw errors and masked replay limits are in §6."],
+  ["F15","medium","In-process consumer retry blocked the stream","fixed","Pending + back-off reclaim; new events keep flowing"],
+  ["F16","medium","Stream trimming could drop unread events","fixed","Trim only what every group acked; lag alerts; Redis noeviction"],
+  ["F17","medium","No-answer outbound jobs marked completed","fixed","Workflow redial policy, migration 013"],
+  ["F18","medium","Stuck-job recovery: no cap, no event, wrong home","fixed","T16: recovery_resets is capped by max_stuck_job_resets; recovery gives up with call_job.failed and fails only undialed queued/ringing calls."],
+  ["F19","medium","Missed-webhook timeout is blunt and loses late reports","fixed","T05/T10/T15: provider status poll precedes timeout decisions; ended facts finalize missing reports; late reports enrich without rebilling. Late call.ended alone still obeys forward-only status."],
+  ["F20","medium","Agent config global, edited in place, not cached","fixed","Versions + config.* events + cache"],
+  ["F21","medium","Call-job API had no idempotency key","fixed","idempotency_key through schedule_call_job"],
+  ["F22","medium","No retention controls","fixed","T13: retention deletes the stored object before removing its call_artifacts row; missing objects are safe and failed deletes keep the row for retry."],
+  ["F23","medium","No alert rules, Alertmanager, Grafana or worker health","fixed","infra/prometheus, alertmanager, grafana, health endpoints"],
+  ["F24","medium","Notifications sent inside the DB transaction, never retried","fixed","T09: two-phase delivery sends outside the DB transaction with retries; stuck sending becomes unknown and is never resent automatically."],
+  ["F25","medium","Missing interfaces and factories","fixed","commerce, payments, sms, storage, task queue, embeddings: base.py + factory.py"],
+  ["F26","medium","Global rate card; thin usage.recorded","fixed","Per-tenant rate cards, full rated payload"],
+  ["F27","low","Webhook handler and tools mixed responsibilities","fixed","webhooks/ split into classifier, resolver, envelopes, live lookup"],
+  ["F28","low","Normalizer edge cases","fixed","T03: only outboundPhoneCall creates an outbound call; timestamp-free semantic dedupe keys and tenant-scoped tool ids prevent cross-tenant collisions."],
+  ["F29","low","Too clever / leaky code","fixed","Scenario selection has one rule; shared tool catalog and registry validation prevent contract drift"],
+  ["F30","low","Knowledge search: unescaped wildcard, no tenant","fixed","Tenant-filtered pgvector search"],
+].map(([id, severity, title, status, detail]) => ({ id, severity, title, status, detail }));
+
+// Structure audit S1–S18
+const AUDIT = [
+  ["S1","High","calls.status had two writers (API and lifecycle)","fixed","Lifecycle owns every live status; API status writers deleted"],
+  ["S2","Medium","13-branch if/elif chain in event_telemetry","fixed","13 small count_* functions + EXTRA_COUNTERS table"],
+  ["S3","Medium","Three different dispatch styles across consumers","fixed","One convention: a dispatch table (dict) per consumer"],
+  ["S4","Medium","Dispatcher persistence mixed several concerns","fixed","Named call-job, call, dial-attempt, and eligibility repositories; explicit compatibility facade preserves callers"],
+  ["S5","Medium","outbox_relay mixed SQL with logic","fixed","New outbox_relay/repository.py; dead-letter INSERTs kept separate on purpose"],
+  ["S6","Medium","Scenario choice duplicated with different results","fixed","One rule: voice_simulator/scenarios/factory.py::scenario_for_reason"],
+  ["S7","Medium","Post-call processor does network I/O inside its transaction","fixed","T11: follow-up events and prepare outside the short transaction"],
+  ["S8","Medium","Four functions over 60 lines","fixed","Extracted helpers; all now under 50 lines, same transaction boundaries"],
+  ["S9","Low","Dead code ToolGateway.already_recorded","fixed","Deleted"],
+  ["S10","Low","Lifecycle subscribed to tool events only to log","fixed","Subscription and handler removed"],
+  ["S11","Low","Stale producer comments in event_types.py","fixed","Now name the post-call processor"],
+  ["S12","Low","Conflicting step numbers in code comments","fixed","All use the workflow ids (26–28, A1–A14)"],
+  ["S13","Low","SQL inside the require_tenant auth dependency","fixed","Authentication queries now live in tenants/repository.py; shared API-key hashing removes HTTP coupling"],
+  ["S14","Low","Billing consumer also builds the HTTP jobs API","fixed","main.create_billing_worker composes HTTP jobs; InvoiceCloser and PaymentCharger own separate operations"],
+  ["S15","Low","EventBus interface, implementation and factory in one file","fixed","base.py, redis_stream_event_bus.py, factory.py; old imports remain compatible"],
+  ["S16","Low","Tool contract drift fixed; provider names remain hard-coded","fixed","T08: provider fields and shared tool catalog parity validation"],
+  ["S17","Low","Five levels of nesting in update_config","fixed","Named content/default steps retain one transaction; regression tests cover no-op, activation, tenant guards, and rollback"],
+  ["S18","Low","find_first_article guesses four result shapes","fixed","T08: read result[\"articles\"] only"],
+].map(([id, priority, title, status, fix]) => ({ id, priority, title, status, fix }));
+
+// Remaining gaps G1–G9
+const GAPS = [
+  ["G1","fixed","Call status had two writers","The lifecycle is now the only writer of in_progress, forwarding, ended and finalized, moving forward only. The API records the webhook and emits call.started / call.ended once per call.","Done: call_lifecycle/call_status.py can_move_to, marker rows in the inbox.",["10","E5"]],
+  ["G2","fixed","Inbound order is 4 → 6 → 7 → 5","Fixed (T01): The default configuration is loaded once through the cache before registering the inbound call; the call stores the same config id offered to Vapi.","The default configuration is loaded once through the cache before registering the inbound call; the call stores the same config id offered to Vapi.",["5"]],
+  ["G3","fixed","Hang-up without a report is finalized as failed","Fixed (T05/T10/T15): The provider is polled, ended calls without reports emit call.report.missing and finalize from locked ended facts; a late report enriches without another finalization or voice charge.","The provider is polled, ended calls without reports emit call.report.missing and finalize from locked ended facts; a late report enriches without another finalization or voice charge.",["E10"]],
+  ["G4","fixed","Calls stuck in forwarding are never reconciled","Fixed (T05): Silent forwarding calls use the same reconciliation window as in_progress calls.","Silent forwarding calls use the same reconciliation window as in_progress calls.",["E10"]],
+  ["G5","fixed","Steps 12–15 and 24 never run locally","Fixed (T08): Agent configs carry model and voice provider fields. The README manual Vapi checklist covers steps 12–15 and 24; the local simulator still scripts the conversation.","Agent configs carry model and voice provider fields. The README manual Vapi checklist covers steps 12–15 and 24; the local simulator still scripts the conversation.",["12","13","14","15","24"]],
+  ["G6","fixed","Notifications are sent inside the consumer transaction","Fixed (T09): Notifications commit pending, claim sending, perform delivery outside transactions and record the result in a second short transaction. Stuck sending is marked unknown without resending.","Notifications commit pending, claim sending, perform delivery outside transactions and record the result in a second short transaction. Stuck sending is marked unknown without resending.",["A12"]],
+  ["G7","fixed","No separate CRM read during the call","Fixed (T06/T11/T12): One shared CrmProvider supports the in-call lookup_crm_contact tool and post-call outcome writes.","One shared CrmProvider supports the in-call lookup_crm_contact tool and post-call outcome writes.",["20"]],
+  ["G8","fixed","Summary, intent and resolution use keyword rules","Fixed (T07/T14): CALL_ANALYZER_PROVIDER=llm selects LlmCallAnalyzer with a masked prompt, bounded structured response and keyword fallback; keyword remains the default.","CALL_ANALYZER_PROVIDER=llm selects LlmCallAnalyzer with a masked prompt, bounded structured response and keyword fallback; keyword remains the default.",["A8","A9"]],
+  ["G9","fixed","Post-call processor does network I/O while holding the row lock","Fixed (T04/T11): call.finalized performs database-only fan-out; artifacts, analysis and CRM each prepare network work outside the consumer transaction and commit under short locks.","call.finalized performs database-only fan-out; artifacts, analysis and CRM each prepare network work outside the consumer transaction and commit under short locks.",["A7","A10"]],
+].map(([id, status, title, problem, fix, steps]) => ({ id, status, title, problem, fix, steps }));
+
+const TEST_HISTORY = [
+  ["First build", 283], ["Second round", 432], ["Branch start", 408], ["Builders done", 512], ["Bug fixes", 523], ["Structure pass", 579],
+  ["Revamp", 1376],
+];
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c);
+  return node;
+}
+function svg(tag, attrs = {}, text) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text != null) node.textContent = text;
+  return node;
+}
+function chip(text, cls) { return el("span", { class: "chip " + cls, text }); }
+function stepChip(step) { return chip(STATUS_LABEL[step.status], STATUS_CLASS[step.status]); }
+function storeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function storeSet(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* storage blocked: fine */ } }
+
+/* ------------------------------------------------------------------ */
+/* Routing                                                             */
+/* ------------------------------------------------------------------ */
+const VIEWS = [
+  ["overview", "Overview"], ["flow", "Call workflow"], ["sequence", "Sequence diagram"], ["events", "Event map"],
+  ["architecture", "Architecture"], ["findings", "Findings"], ["structure", "Structure audit"], ["gaps", "Open gaps"],
+];
+const tabbar = document.getElementById("tabbar");
+for (const [id, label] of VIEWS) tabbar.append(el("a", { href: "#" + id, "data-view": id, text: label }));
+
+function currentView() {
+  const name = location.hash.replace("#", "");
+  return VIEWS.some(([id]) => id === name) ? name : "overview";
+}
+function showView() {
+  const active = currentView();
+  for (const [id] of VIEWS) {
+    document.getElementById("view-" + id).hidden = id !== active;
+    const link = tabbar.querySelector(`[data-view="${id}"]`);
+    if (id === active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("hashchange", () => { showView(); window.scrollTo({ top: 0 }); });
+
+function openStep(stepId) {
+  flowState.phase = STEPS.find(s => s.id === stepId).phase;
+  flowState.selected = stepId;
+  renderFlow();
+  location.hash = "flow";
+}
+
+/* ------------------------------------------------------------------ */
+/* Overview                                                            */
+/* ------------------------------------------------------------------ */
+function renderOverview() {
+  const view = document.getElementById("view-overview");
+  const counts = { ok: 0, partial: 0, vapi: 0 };
+  STEPS.forEach(s => counts[s.status]++);
+  const openGaps = GAPS.filter(g => g.status === "open").length;
+  const fixedFindings = FINDINGS.filter(f => f.status === "fixed").length;
+
+  view.append(
+    el("div", { class: "kpis" },
+      kpi(`${counts.ok + counts.vapi}`, `/ ${STEPS.length}`, "Workflow steps that match (including the ones Vapi runs itself)"),
+      kpi(`${counts.partial}`, "", "Steps done differently or in part, each tied to an open gap"),
+      kpi("124", "/ 124", "Architecture-diagram labels implemented (47 were before the work)"),
+      kpi("1376", "", "Unit tests passing, up from 408 at the start of this branch"),
+      kpi(`${openGaps}`, `/ ${GAPS.length}`, "Gaps still open (G1–G9 are fixed)"),
+    ),
+  );
+
+  // workflow strip
+  const strip = el("div", { class: "strip" });
+  for (const phase of PHASES) {
+    const cells = el("div", { class: "cells" });
+    for (const s of STEPS.filter(x => x.phase === phase.id)) {
+      const b = el("button", { class: "cell " + STATUS_CLASS[s.status], title: `${s.id} · ${s.title} (${STATUS_LABEL[s.status]})`, "aria-label": `Step ${s.id}: ${s.title}, ${STATUS_LABEL[s.status]}`, text: s.id, onclick: () => openStep(s.id) });
+      cells.append(b);
+    }
+    strip.append(el("div", { class: "strip-row" }, el("div", {}, el("div", { class: "eyebrow", text: phase.range.split(" (")[0] }), el("div", { text: phase.label, style: "font-weight:600" })), cells));
+  }
+  view.append(el("div", { class: "panel", style: "display:grid;gap:14px" },
+    el("div", { style: "display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline" },
+      el("h2", { text: "Every step of the call, at a glance" }),
+      el("div", { class: "legend" }, chip("matches", "s-ok"), chip("partial", "s-partial"), chip("inside Vapi", "s-vapi"))),
+    el("p", { class: "muted", text: "Each square is one step of the owner's workflow. Select one to see what the code does and where." }),
+    strip));
+
+  // charts
+  view.append(el("div", { class: "grid cols-2" },
+    el("div", { class: "panel", style: "display:grid;gap:10px" },
+      el("h3", { text: "Architecture diagram coverage" }),
+      el("p", { class: "muted", text: "124 rows: one per box, arrow label and note rule in the diagram." }),
+      el("div", { class: "scroll-x" }, coverageChart())),
+    el("div", { class: "panel", style: "display:grid;gap:10px" },
+      el("h3", { text: "Unit tests over the project" }),
+      el("p", { class: "muted", text: "Passing unit tests at each milestone. The branch count excludes Docker-backed tests." }),
+      el("div", { class: "scroll-x" }, testsChart())),
+  ));
+
+  view.append(el("div", { class: "grid cols-2" },
+    el("div", { class: "panel", style: "display:grid;gap:10px" },
+      el("h3", { text: "What changed on this branch" }),
+      list([
+        "Call end now takes two steps, like real Vapi: call.ended on hang-up, then call.report.received once the report is saved in call_reports.",
+        "New post-call processor: artifacts, summary, intent and resolution, CRM update, notifications and Cloud Tasks callbacks.",
+        "Billing fires billing.usage.accrued for every new charge; the dashboard shows summary, intent, cost, usage and accrued charges.",
+        "The Call Lifecycle Manager is the only writer of call status and never moves it backwards.",
+        "Five real bugs fixed, including failed dials that never produced call.finalized.",
+      ])),
+    el("div", { class: "panel", style: "display:grid;gap:10px" },
+      el("h3", { text: "Code-quality findings from the original snapshot" }),
+      el("p", { class: "muted", text: `${fixedFindings} of ${FINDINGS.length} fixed; the other ${FINDINGS.length - fixedFindings} are partly fixed with a known remainder.` }),
+      el("div", { class: "scroll-x" }, findingsChart())),
+  ));
+}
+function kpi(num, small, cap) {
+  return el("div", { class: "kpi" }, el("div", { class: "num" }, document.createTextNode(num), small ? el("small", { text: " " + small }) : null), el("div", { class: "cap", text: cap }));
+}
+function list(items) { const ul = el("ul", { style: "margin:0;padding-left:18px;display:grid;gap:6px" }); items.forEach(t => ul.append(el("li", { text: t }))); return ul; }
+
+function stackedBar(rows, width = 460) {
+  // rows: [{label, parts:[{value, cls, name}]}], total scale = max sum
+  const total = Math.max(...rows.map(r => r.parts.reduce((a, p) => a + p.value, 0)));
+  const left = 96, right = 16, barH = 26, gap = 18, top = 8;
+  const height = top + rows.length * (barH + gap) + 26;
+  const plotW = width - left - right;
+  const s = svg("svg", { viewBox: `0 0 ${width} ${height}`, width: "100%", style: `min-width:${width}px;max-width:${width}px`, role: "img" });
+  rows.forEach((row, i) => {
+    const y = top + i * (barH + gap);
+    s.append(svg("text", { x: 0, y: y + barH / 2 + 4, "font-size": 12 }, row.label));
+    let x = left;
+    row.parts.forEach(p => {
+      if (!p.value) return;
+      const w = (p.value / total) * plotW;
+      const r = svg("rect", { x, y, width: Math.max(w - 1, 1), height: barH, rx: 3, style: `fill:var(${p.color})` });
+      r.append(svg("title", {}, `${p.name}: ${p.value}`));
+      s.append(r);
+      if (w > 26) s.append(svg("text", { x: x + w / 2, y: y + barH / 2 + 4, "text-anchor": "middle", "font-size": 11, style: "fill:var(--surface);font-weight:600" }, p.value));
+      x += w;
+    });
+  });
+  return s;
+}
+function coverageChart() {
+  const wrap = el("div", { style: "display:grid;gap:8px" });
+  wrap.append(stackedBar([
+    { label: "Before", parts: [
+      { value: 47, color: "--ok", name: "implemented" }, { value: 44, color: "--warn", name: "partial" },
+      { value: 32, color: "--bad", name: "missing" }, { value: 1, color: "--muted", name: "n/a (legend)" }] },
+    { label: "After", parts: [{ value: 124, color: "--ok", name: "implemented" }] },
+  ]));
+  wrap.append(el("div", { class: "legend" }, chip("implemented", "s-ok"), chip("partial", "s-partial"), chip("missing", "s-gap"), chip("n/a", "s-neutral")));
+  return wrap;
+}
+function findingsChart() {
+  const by = sev => ({
+    label: sev[0].toUpperCase() + sev.slice(1),
+    parts: [
+      { value: FINDINGS.filter(f => f.severity === sev && f.status === "fixed").length, color: "--ok", name: "fixed" },
+      { value: FINDINGS.filter(f => f.severity === sev && f.status === "partly").length, color: "--warn", name: "partly fixed" },
+    ],
+  });
+  const wrap = el("div", { style: "display:grid;gap:8px" });
+  wrap.append(stackedBar(["critical", "high", "medium", "low"].map(by)));
+  wrap.append(el("div", { class: "legend" }, chip("fixed", "s-ok"), chip("partly fixed", "s-partial")));
+  return wrap;
+}
+function testsChart() {
+  const width = 460, height = 210, left = 40, right = 16, top = 22, bottom = 44;
+  const maxY = 600;
+  const plotW = width - left - right, plotH = height - top - bottom;
+  const s = svg("svg", { viewBox: `0 0 ${width} ${height}`, width: "100%", style: `min-width:${width}px;max-width:${width}px`, role: "img" });
+  const yOf = v => top + plotH - (v / maxY) * plotH;
+  const xOf = i => left + (i / (TEST_HISTORY.length - 1)) * plotW;
+  [0, 200, 400, 600].forEach(v => {
+    s.append(svg("line", { x1: left, x2: width - right, y1: yOf(v), y2: yOf(v), style: "stroke:var(--line)" }));
+    s.append(svg("text", { x: left - 6, y: yOf(v) + 4, "text-anchor": "end", "font-size": 10, class: "muted" }, v));
+  });
+  const pts = TEST_HISTORY.map(([, v], i) => [xOf(i), yOf(v)]);
+  const area = `M${pts[0][0]},${yOf(0)} ` + pts.map(p => `L${p[0]},${p[1]}`).join(" ") + ` L${pts[pts.length - 1][0]},${yOf(0)} Z`;
+  s.append(svg("path", { d: area, style: "fill:var(--accent-soft)" }));
+  s.append(svg("path", { d: "M" + pts.map(p => p.join(",")).join(" L"), style: "fill:none;stroke:var(--accent);stroke-width:2" }));
+  TEST_HISTORY.forEach(([label, v], i) => {
+    const last = i === TEST_HISTORY.length - 1;
+    s.append(svg("circle", { cx: pts[i][0], cy: pts[i][1], r: last ? 5 : 3.5, style: `fill:${last ? "var(--accent)" : "var(--surface)"};stroke:var(--accent);stroke-width:2` }));
+    s.append(svg("text", { x: pts[i][0], y: pts[i][1] - 10, "text-anchor": "middle", "font-size": 11, style: last ? "font-weight:600" : "" }, v));
+    const words = label.split(" ");
+    words.forEach((w, j) => s.append(svg("text", { x: pts[i][0], y: height - bottom + 16 + j * 12, "text-anchor": i === 0 ? "start" : last ? "end" : "middle", "font-size": 10, class: "muted" }, w)));
+  });
+  return s;
+}
+
+/* ------------------------------------------------------------------ */
+/* Call workflow                                                       */
+/* ------------------------------------------------------------------ */
+const flowState = { phase: storeGet("vamap-phase") || "start", selected: null, filter: "all" };
+function renderFlow() {
+  const view = document.getElementById("view-flow");
+  view.replaceChildren();
+  view.append(el("div", { class: "intro" },
+    el("h2", { text: "The call workflow, step by step" }),
+    el("p", { text: "One inbound call through the owner's 32-step flow. Pick a phase, then a step, to see what the code does and which files do it." })));
+
+  const phaseTabs = el("div", { class: "phase-tabs", role: "tablist" });
+  for (const p of PHASES) {
+    phaseTabs.append(el("button", { class: "fbtn", role: "tab", "aria-pressed": String(p.id === flowState.phase), text: `${p.label} · ${STEPS.filter(s => s.phase === p.id).length}`,
+      onclick: () => { flowState.phase = p.id; flowState.selected = null; storeSet("vamap-phase", p.id); renderFlow(); } }));
+  }
+  const filters = el("div", { class: "filters" }, el("span", { class: "label", text: "Show" }));
+  for (const [key, label] of [["all", "All"], ["ok", "Matches"], ["partial", "Partial"], ["vapi", "Inside Vapi"]]) {
+    filters.append(el("button", { class: "fbtn", "aria-pressed": String(flowState.filter === key), text: label, onclick: () => { flowState.filter = key; renderFlow(); } }));
+  }
+  const phaseInfo = PHASES.find(p => p.id === flowState.phase);
+  view.append(el("div", { style: "display:grid;gap:10px" }, phaseTabs, el("div", { class: "eyebrow", text: phaseInfo.range }), filters));
+
+  const steps = STEPS.filter(s => s.phase === flowState.phase && (flowState.filter === "all" || s.status === flowState.filter));
+  if (!flowState.selected || !steps.some(s => s.id === flowState.selected)) flowState.selected = steps[0] ? steps[0].id : null;
+
+  const listEl = el("div", { class: "step-list", role: "listbox", "aria-label": "Steps" });
+  for (const s of steps) {
+    listEl.append(el("button", { class: "step", role: "option", "aria-selected": String(s.id === flowState.selected),
+      onclick: () => { flowState.selected = s.id; renderFlow(); } },
+      el("span", { class: "sid", text: s.id }), el("span", { class: "stitle", text: s.title }), stepChip(s)));
+  }
+  if (!steps.length) listEl.append(el("p", { class: "muted", text: "No steps in this phase have that status." }));
+
+  const detail = el("div", { class: "panel detail" });
+  const step = STEPS.find(s => s.id === flowState.selected);
+  if (step) {
+    const idx = STEPS.indexOf(step);
+    const prev = STEPS[idx - 1], next = STEPS[idx + 1];
+    const where = el("div", { class: "where" }, el("div", { class: "eyebrow", text: "Where in the code" }));
+    step.where.forEach(w => where.append(el("code", { text: w })));
+    detail.append(
+      el("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, el("span", { class: "eyebrow", text: `Step ${step.id} · ${phaseInfo.label}` }), stepChip(step)),
+      el("h3", { text: step.title, style: "font-size:1.25rem" }),
+      el("p", { text: step.what }),
+      step.note ? el("p", { class: "muted", text: step.note }) : null,
+      where,
+      step.gaps.length ? el("div", { class: "steplinks" }, el("span", { class: "label muted", style: "font-size:0.8rem", text: "Related gaps" }), ...step.gaps.map(g => el("button", { text: g, onclick: () => { location.hash = "gaps"; } }))) : null,
+      el("div", { class: "navrow" },
+        el("button", { class: "btn", disabled: prev ? null : "true", text: prev ? `← ${prev.id}` : "Start", onclick: () => prev && openStep(prev.id) }),
+        el("button", { class: "btn", text: "Show in sequence diagram", onclick: () => { seqState.index = MESSAGES.findIndex(m => m.steps.includes(step.id)); renderSequence(); location.hash = "sequence"; } }),
+        el("button", { class: "btn primary", disabled: next ? null : "true", text: next ? `${next.id} →` : "End", onclick: () => next && openStep(next.id) })),
+    );
+  }
+  view.append(el("div", { class: "flow-layout" }, listEl, detail));
+}
+
+/* ------------------------------------------------------------------ */
+/* Sequence diagram                                                    */
+/* ------------------------------------------------------------------ */
+const seqState = { index: -1, timer: null };
+function renderSequence() {
+  const view = document.getElementById("view-sequence");
+  view.replaceChildren();
+  view.append(el("div", { class: "intro" },
+    el("h2", { text: "Sequence diagram" }),
+    el("p", { text: "Who talks to whom during one call. Solid arrows are live HTTP or database writes; dashed arrows go through the outbox and the event bus. Play it, step through it, or select any arrow." })));
+
+  const caption = el("div", { class: "seq-caption", "aria-live": "polite" });
+  const playBtn = el("button", { class: "btn primary", text: seqState.timer ? "Pause" : "Play the call", onclick: togglePlay });
+  view.append(el("div", { class: "seq-controls" },
+    playBtn,
+    el("button", { class: "btn", text: "← Back", onclick: () => setSeq(Math.max(0, seqState.index - 1)) }),
+    el("button", { class: "btn", text: "Next →", onclick: () => setSeq(Math.min(MESSAGES.length - 1, seqState.index + 1)) }),
+    el("button", { class: "btn", text: "Reset", onclick: () => { stopPlay(); setSeq(-1); } })));
+  view.append(caption);
+
+  const colW = 172, left = 20, headH = 44, rowH = 38, phaseGap = 26;
+  const width = left * 2 + colW * LANES.length;
+  // y positions with phase bands
+  let y = headH + 20; const ys = []; const bands = [];
+  PHASES.forEach(p => {
+    const msgs = MESSAGES.map((m, i) => [m, i]).filter(([m]) => m.phase === p.id);
+    const startY = y; y += phaseGap;
+    msgs.forEach(([, i]) => { ys[i] = y; y += rowH; });
+    bands.push({ label: p.label.toUpperCase(), y: startY, h: y - startY });
+    y += 6;
+  });
+  const height = y + 10;
+  const cx = i => left + colW * i + colW / 2;
+  const s = svg("svg", { viewBox: `0 0 ${width} ${height}`, width, height, style: "display:block", role: "img", "aria-label": "Sequence diagram of one call" });
+  const defs = svg("defs");
+  s.append(defs);
+  bands.forEach((b, i) => {
+    if (i % 2 === 0) s.append(svg("rect", { x: 0, y: b.y, width, height: b.h, class: "phase-band" }));
+    s.append(svg("text", { x: 8, y: b.y + 16, class: "phase-label" }, b.label));
+  });
+  LANES.forEach((name, i) => {
+    s.append(svg("line", { x1: cx(i), x2: cx(i), y1: headH, y2: height - 6, class: "lane-line" }));
+    s.append(svg("rect", { x: cx(i) - colW / 2 + 10, y: 6, width: colW - 20, height: headH - 12, rx: 6, class: "lane-box" }));
+    s.append(svg("text", { x: cx(i), y: headH / 2 + 4, "text-anchor": "middle", "font-size": 13, style: "font-weight:600" }, name));
+  });
+  MESSAGES.forEach((m, i) => {
+    const g = svg("g", { class: "msg" + (m.async ? " async" : "") + (i === seqState.index ? " on" : ""), "data-i": i, tabindex: 0, role: "button", "aria-label": `${LANES[m.from]} to ${LANES[m.to]}: ${m.label}` });
+    const yy = ys[i];
+    if (m.from === m.to) {
+      const x = cx(m.from);
+      g.append(svg("path", { d: `M${x},${yy - 8} h34 v16 h-30` }));
+      g.append(svg("path", { d: `M${x + 4},${yy + 8} l7,-4 v8 z`, class: "head" }));
+      g.append(svg("text", { x: x + 40, y: yy + 4 }, m.label));
+      g.append(svg("rect", { x: x, y: yy - 14, width: colW, height: 28, class: "hit" }));
+    } else {
+      const x1 = cx(m.from), x2 = cx(m.to), dir = Math.sign(x2 - x1);
+      g.append(svg("line", { x1, x2: x2 - dir * 8, y1: yy, y2: yy }));
+      g.append(svg("path", { d: `M${x2},${yy} l${-dir * 9},-5 v10 z`, class: "head" }));
+      g.append(svg("text", { x: (x1 + x2) / 2, y: yy - 7, "text-anchor": "middle" }, m.label));
+      g.append(svg("rect", { x: Math.min(x1, x2), y: yy - 20, width: Math.abs(x2 - x1), height: 28, class: "hit" }));
+    }
+    g.addEventListener("click", () => { stopPlay(); setSeq(i); });
+    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); stopPlay(); setSeq(i); } });
+    s.append(g);
+  });
+  view.append(el("div", { class: "panel scroll-x", style: "padding:8px" }, s));
+
+  const stepRow = el("div", { class: "steplinks" });
+  view.append(el("div", { class: "panel", style: "display:grid;gap:8px" }, el("div", { class: "eyebrow", text: "Steps on the selected arrow" }), stepRow));
+
+  function setSeq(i) {
+    seqState.index = i;
+    s.querySelectorAll(".msg").forEach(g => g.classList.toggle("on", Number(g.dataset.i) === i));
+    stepRow.replaceChildren();
+    if (i < 0) { caption.textContent = "Select an arrow, or play the call from the start."; stepRow.append(el("span", { class: "muted", text: "None selected." })); return; }
+    const m = MESSAGES[i];
+    caption.textContent = `${i + 1} / ${MESSAGES.length} · ${LANES[m.from]} → ${LANES[m.to]}: ${m.label}`;
+    m.steps.forEach(id => { const st = STEPS.find(x => x.id === id); stepRow.append(el("button", { text: `${id} · ${st.title}`, onclick: () => openStep(id) })); });
+    const target = s.querySelector(`.msg[data-i="${i}"]`);
+    if (target && seqState.timer) target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }
+  function stopPlay() { if (seqState.timer) { clearInterval(seqState.timer); seqState.timer = null; playBtn.textContent = "Play the call"; } }
+  function togglePlay() {
+    if (seqState.timer) { stopPlay(); return; }
+    if (seqState.index >= MESSAGES.length - 1) setSeq(-1);
+    playBtn.textContent = "Pause";
+    seqState.timer = setInterval(() => {
+      if (seqState.index >= MESSAGES.length - 1) { stopPlay(); return; }
+      setSeq(seqState.index + 1);
+    }, 1100);
+    setSeq(seqState.index + 1);
+  }
+  setSeq(seqState.index);
+}
+
+/* ------------------------------------------------------------------ */
+/* Event map                                                           */
+/* ------------------------------------------------------------------ */
+function renderEvents() {
+  const view = document.getElementById("view-events");
+  view.append(el("div", { class: "intro" },
+    el("h2", { text: "Event map" }),
+    el("p", { text: "Which service emits each domain event and which consumer groups react to it. Select an event, a producer or a consumer to trace its connections. The audit writer and event telemetry read every event, so they are left off the lines." })));
+
+  const info = el("div", { class: "panel", "aria-live": "polite", style: "display:grid;gap:6px" });
+  const colX = [10, 330, 740], nodeW = [200, 300, 200], rowH = 28, top = 40;
+  const height = top + EVENTS.length * rowH + 10;
+  const width = colX[2] + nodeW[2] + 10;
+  const s = svg("svg", { viewBox: `0 0 ${width} ${height}`, width, height, style: "display:block", role: "img", "aria-label": "Producers, events and consumers" });
+  ["PRODUCERS", "EVENTS", "CONSUMER GROUPS"].forEach((t, i) => s.append(svg("text", { x: colX[i], y: 18, class: "col-title" }, t)));
+
+  const spread = (n, i) => top + ((EVENTS.length * rowH) / n) * (i + 0.5) - rowH / 2;
+  const pos = {};
+  PRODUCERS.forEach((p, i) => pos["p:" + p] = { x: colX[0], y: spread(PRODUCERS.length, i), w: nodeW[0] });
+  EVENTS.forEach((e, i) => pos["e:" + e.name] = { x: colX[1], y: top + i * rowH, w: nodeW[1] });
+  CONSUMERS.forEach((c, i) => pos["c:" + c] = { x: colX[2], y: spread(CONSUMERS.length, i), w: nodeW[2] });
+
+  const edges = [];
+  const edgeLayer = svg("g"); s.append(edgeLayer);
+  const curve = (a, b) => { const x1 = a.x + a.w, y1 = a.y + 11, x2 = b.x, y2 = b.y + 11, mx = (x1 + x2) / 2; return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`; };
+  EVENTS.forEach(e => {
+    e.producers.forEach(p => { const path = svg("path", { d: curve(pos["p:" + p], pos["e:" + e.name]), class: "edge" }); edgeLayer.append(path); edges.push({ a: "p:" + p, b: "e:" + e.name, path }); });
+    e.consumers.forEach(c => { const path = svg("path", { d: curve(pos["e:" + e.name], pos["c:" + c]), class: "edge" }); edgeLayer.append(path); edges.push({ a: "e:" + e.name, b: "c:" + c, path }); });
+  });
+  const nodes = {};
+  const addNode = (key, label, cls) => {
+    const p = pos[key];
+    const g = svg("g", { class: "node " + cls, tabindex: 0, role: "button", "aria-label": label });
+    g.append(svg("rect", { x: p.x, y: p.y, width: p.w, height: 22, rx: 5 }));
+    g.append(svg("text", { x: p.x + 9, y: p.y + 15 }, label));
+    g.addEventListener("click", () => select(key));
+    g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(key); } });
+    s.append(g); nodes[key] = g;
+  };
+  PRODUCERS.forEach(p => addNode("p:" + p, p, "pr"));
+  EVENTS.forEach(e => addNode("e:" + e.name, e.name, "ev"));
+  CONSUMERS.forEach(c => addNode("c:" + c, c, "co"));
+
+  function select(key) {
+    const active = new Set([key]);
+    const kind = key.slice(0, 1), name = key.slice(2);
+    if (kind === "e") {
+      const ev = EVENTS.find(x => x.name === name);
+      ev.producers.forEach(p => active.add("p:" + p)); ev.consumers.forEach(c => active.add("c:" + c));
+      info.replaceChildren(el("div", { class: "eyebrow", text: "Event" }), el("h3", { class: "mono", text: name }),
+        el("p", { text: `Emitted by ${ev.producers.join(", ")}. ${ev.consumers.length ? "Consumed by " + ev.consumers.join(", ") : "No business consumer"}, plus audit-writer and event-telemetry.` }));
+    } else {
+      const evs = EVENTS.filter(x => (kind === "p" ? x.producers : x.consumers).includes(name));
+      evs.forEach(x => { active.add("e:" + x.name); });
+      info.replaceChildren(el("div", { class: "eyebrow", text: kind === "p" ? "Producer" : "Consumer group" }), el("h3", { text: name }),
+        el("p", { text: `${kind === "p" ? "Emits" : "Reacts to"} ${evs.length} event${evs.length === 1 ? "" : "s"}: ${evs.map(x => x.name).join(", ")}.` }));
+    }
+    for (const [k, g] of Object.entries(nodes)) { g.classList.toggle("on", k === key); g.classList.toggle("dim", !active.has(k)); }
+    edges.forEach(e => e.path.classList.toggle("on", active.has(e.a) && active.has(e.b) && (e.a === key || e.b === key || kind === "e")));
+  }
+  view.append(info);
+  view.append(el("div", { class: "panel scroll-x", style: "padding:10px" }, s));
+  select("e:call.finalized");
+}
+
+/* ------------------------------------------------------------------ */
+/* Architecture lanes                                                  */
+/* ------------------------------------------------------------------ */
+function renderArchitecture() {
+  const view = document.getElementById("view-architecture");
+  view.append(el("div", { class: "intro" },
+    el("h2", { text: "Architecture diagram, box by box" }),
+    el("p", { text: "The three lanes of the “AI Commerce Agent Platform: Event-driven HLD” diagram. Select a box to see its state before the work and the files that implement it now. Rounded boxes are external actors, the dashed one is the routing diamond, the double-bordered one was added on this branch." })));
+  const detail = el("div", { class: "panel", "aria-live": "polite", style: "display:grid;gap:8px" });
+  const lanes = el("div", { class: "lanes" });
+  const buttons = [];
+  for (const lane of [1, 2, 3]) {
+    const boxes = el("div", { class: "boxes" });
+    BOXES.filter(b => b.lane === lane).forEach(b => {
+      const btn = el("button", { class: "box " + (b.kind === "box" ? "" : b.kind), "aria-pressed": "false", onclick: () => pick(b, btn) },
+        el("span", { class: "bname", text: b.name }), el("span", { class: "bsub", text: b.sub }));
+      buttons.push(btn); boxes.append(btn);
+    });
+    lanes.append(el("div", { class: "lane" }, el("div", { class: "lane-head" }, el("span", { class: "eyebrow", text: LANE_INFO[lane][0] }), el("h3", { text: LANE_INFO[lane][1] })), boxes));
+  }
+  const beforeClass = { implemented: "s-ok", partial: "s-partial", missing: "s-gap", new: "s-vapi" };
+  function pick(b, btn) {
+    buttons.forEach(x => x.setAttribute("aria-pressed", String(x === btn)));
+    const files = el("div", { class: "where", style: "display:grid;gap:6px" });
+    b.after.split(/,\s(?![^()]*\))/).forEach(f => files.append(el("code", { text: f.trim(), style: "display:block;padding:6px 8px" })));
+    detail.replaceChildren(
+      el("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, el("span", { class: "eyebrow", text: LANE_INFO[b.lane][0] }),
+        el("span", { class: "muted", style: "font-size:0.8rem", text: "Before:" }), chip(b.before === "new" ? "new box" : b.before, beforeClass[b.before]),
+        el("span", { class: "muted", style: "font-size:0.8rem", text: "Now:" }), chip("implemented", "s-ok")),
+      el("h3", { text: b.name, style: "font-size:1.2rem" }),
+      el("p", { class: "muted", text: b.sub }),
+      b.note ? el("p", { text: b.note }) : null,
+      el("div", { class: "eyebrow", text: "Implemented in" }), files);
+  }
+  view.append(detail, lanes);
+  pick(BOXES.find(b => b.name === "Post-call processor"), buttons[BOXES.findIndex(b => b.name === "Post-call processor")]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Findings + structure audit tables                                   */
+/* ------------------------------------------------------------------ */
+function filterTable({ view, title, intro, rows, groups, columns, searchKeys }) {
+  view.append(el("div", { class: "intro" }, el("h2", { text: title }), el("p", { text: intro })));
+  const state = Object.fromEntries(groups.map(g => [g.key, "all"]));
+  let query = "";
+  const bar = el("div", { style: "display:grid;gap:8px" });
+  groups.forEach(g => {
+    const f = el("div", { class: "filters" }, el("span", { class: "label", text: g.label }));
+    ["all", ...g.values].forEach(v => f.append(el("button", { class: "fbtn", "aria-pressed": String(v === "all"), "data-g": g.key, "data-v": v, text: v === "all" ? "All" : v,
+      onclick: () => { state[g.key] = v; f.querySelectorAll(".fbtn").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v))); draw(); } })));
+    bar.append(f);
+  });
+  const searchId = "search-" + title.replace(/\W+/g, "-").toLowerCase();
+  const search = el("input", { class: "search", id: searchId, type: "search", placeholder: "Search titles and fixes", "aria-label": "Search", oninput: e => { query = e.target.value.toLowerCase(); draw(); } });
+  bar.append(search);
+  const count = el("div", { class: "muted", style: "font-size:0.85rem" });
+  const tbody = el("tbody");
+  const table = el("table", {}, el("thead", {}, el("tr", {}, ...columns.map(c => el("th", { text: c.head })))), tbody);
+  view.append(bar, count, el("div", { class: "table-wrap" }, table));
+  function draw() {
+    tbody.replaceChildren();
+    const shown = rows.filter(r => groups.every(g => state[g.key] === "all" || r[g.key] === state[g.key]) && (!query || searchKeys.some(k => r[k].toLowerCase().includes(query))));
+    shown.forEach(r => tbody.append(el("tr", {}, ...columns.map(c => c.render(r)))));
+    count.textContent = `${shown.length} of ${rows.length} shown`;
+  }
+  draw();
+}
+const SEV_CLASS = { critical: "s-gap", high: "s-partial", medium: "s-neutral", low: "s-neutral", High: "s-gap", Medium: "s-partial", Low: "s-neutral" };
+const FIX_CLASS = { fixed: "s-ok", partly: "s-partial", deferred: "s-vapi", open: "s-gap" };
+function renderFindings() {
+  filterTable({
+    view: document.getElementById("view-findings"),
+    title: "Code-quality findings",
+    intro: "The 30 findings from the review of the original one-hour snapshot, with their status today. Partly fixed means the main risk is gone but a named remainder is still open.",
+    rows: FINDINGS,
+    groups: [{ key: "severity", label: "Severity", values: ["critical", "high", "medium", "low"] }, { key: "status", label: "Status", values: ["fixed", "partly"] }],
+    searchKeys: ["title", "detail"],
+    columns: [
+      { head: "#", render: r => el("td", { class: "id", text: r.id }) },
+      { head: "Severity", render: r => el("td", {}, chip(r.severity, SEV_CLASS[r.severity])) },
+      { head: "Finding", render: r => el("td", {}, el("div", { text: r.title }), el("div", { class: "fix", text: r.detail })) },
+      { head: "Status", render: r => el("td", {}, chip(r.status === "partly" ? "partly fixed" : r.status, FIX_CLASS[r.status])) },
+    ],
+  });
+}
+function renderStructure() {
+  const view = document.getElementById("view-structure");
+  filterTable({
+    view,
+    title: "Structure audit",
+    intro: "Where one part of the code breaks the pattern the rest follows (SOLID, interface + factory, beginner readability). High = confuses who owns data; Medium = a clear consistency break; Low = fix when the file is next touched.",
+    rows: AUDIT,
+    groups: [{ key: "priority", label: "Priority", values: ["High", "Medium", "Low"] }, { key: "status", label: "Status", values: ["fixed", "open", "deferred"] }],
+    searchKeys: ["title", "fix"],
+    columns: [
+      { head: "#", render: r => el("td", { class: "id", text: r.id }) },
+      { head: "Priority", render: r => el("td", {}, chip(r.priority, SEV_CLASS[r.priority])) },
+      { head: "Issue", render: r => el("td", {}, el("div", { text: r.title }), el("div", { class: "fix", text: r.fix })) },
+      { head: "Status", render: r => el("td", {}, chip(r.status, FIX_CLASS[r.status])) },
+    ],
+  });
+  view.append(el("div", { class: "grid cols-2" },
+    el("div", { class: "panel", style: "display:grid;gap:8px" },
+      el("h3", { text: "The dispatch-table convention" }),
+      el("p", { text: "Every consumer that handles more than one event picks its handler from a plain dict of event type to one small handler. Handlers that need state live in self.handlers, built in __init__; stateless functions sit in a module-level table. Adding an event is one handler plus one line in the table." })),
+    el("div", { class: "panel", style: "display:grid;gap:8px" },
+      el("h3", { text: "Every external system sits behind an interface" }),
+      el("p", { text: "Voice, commerce, payment, e-mail, SMS, storage, task queue, event bus, embeddings, call analyzer and CRM updater each have a base.py interface, a create_* factory that reads Settings, and a local twin, so docker compose up runs with no accounts." })),
+  ));
+}
+
+/* ------------------------------------------------------------------ */
+/* Gaps                                                                */
+/* ------------------------------------------------------------------ */
+function renderGaps() {
+  const view = document.getElementById("view-gaps");
+  view.append(el("div", { class: "intro" },
+    el("h2", { text: "Where the code still differs from the workflow" }),
+    el("p", { text: "Nine gaps found while tracing the workflow. Each card names the problem, the simplest fix and the steps it touches." })));
+  const cards = el("div", { class: "cards" });
+  GAPS.forEach(g => cards.append(el("article", { class: "card" },
+    el("div", { class: "head" }, el("span", { class: "eyebrow", text: g.id }), chip(g.status, g.status === "fixed" ? "s-ok" : "s-partial")),
+    el("h3", { text: g.title }),
+    el("p", { text: g.problem }),
+    el("p", { class: "fixline", text: (g.status === "fixed" ? "" : "Fix: ") + g.fix }),
+    el("div", { class: "steplinks" }, ...g.steps.map(id => el("button", { text: "Step " + id, onclick: () => openStep(id) }))))));
+  view.append(cards);
+}
+
+/* ------------------------------------------------------------------ */
+renderOverview();
+renderFlow();
+renderSequence();
+renderEvents();
+renderArchitecture();
+renderFindings();
+renderStructure();
+renderGaps();
+showView();
+</script>
+</body>
+</html>
