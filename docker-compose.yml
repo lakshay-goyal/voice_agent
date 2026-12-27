@@ -173,6 +173,7 @@ services:
       <<: *common-env
       SERVICE_NAME: api-service
       CRM_BASE_URL: http://commerce-mock:8130
+      CONTEXT_AGENT_URL: ${CONTEXT_AGENT_URL:-http://context-agent:2000}
     command: ["python", "-m", "services.api_service.main"]
     ports: ["8010:8010"]
     depends_on:     # knowledge is embedded at start-up, so the embedding service must be ready
@@ -187,6 +188,21 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+  # Eve context agent, self-hosted for local use: docker compose --profile eve up -d
+  # In production it runs serverless on Vercel (context_agent/README.md).
+  # It gets only the variables listed here: never env_file, which holds MCP_TOKEN_SECRET.
+  context-agent:
+    build: ./context_agent
+    environment:
+      SUPPORT_MCP_URL: http://api:8010/mcp
+      CONTEXT_AGENT_SECRET: ${CONTEXT_AGENT_SECRET:-change-me-context-agent-secret-32-chars}
+      CONTEXT_AGENT_MODEL: ${CONTEXT_AGENT_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
+    ports: ["2000:2000"]
+    profiles: ["eve"]
+    restart: unless-stopped
 
   scheduler:            # "Cloud Scheduler": named cron jobs, triggered by timer or HTTP
     <<: *python-service

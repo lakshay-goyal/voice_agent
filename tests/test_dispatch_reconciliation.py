@@ -19,6 +19,7 @@ from tests.test_call_repository import (
 from shared.config import Settings
 from services.call_dispatcher.job_events import DispatchEvents
 from services.call_dispatcher.reconciliation import DispatchReconciler
+from services.call_dispatcher.repository import DispatchRepository
 
 
 class FakeDatabase:
@@ -37,6 +38,11 @@ class FakeDatabase:
     async def execute(self, sql, *args):
         assert self.active
         self.events.append(args[3])
+
+    async def fetchval(self, sql, *args):
+        """The only single-value query here finishes the timed-out call's job."""
+        assert self.active and "UPDATE call_jobs" in sql
+        return args[0]
 
 
 class FakeRepository:
@@ -938,3 +944,67 @@ def test_t16_tp20_nonpositive_cap_gives_up_on_first_detection():
         assert database.jobs[row["id"]]["status"] == "failed"
         assert database.jobs[row["id"]]["recovery_resets"] == 0
         assert database.events[0]["payload"]["will_retry"] is False
+
+
+async def dialed_call_with_job(connection):
+    """A silent call and its 'dialed' job, linked in both directions like start_dialing does it."""
+    call = await insert_call(connection, status="in_progress", age=61, job=True)
+    await connection.execute(
+        "UPDATE call_jobs SET call_id=$2 WHERE id=$1 AND tenant_id=$3", call["call_job_id"], call["id"], ACME
+    )
+    return call
+
+
+async def stored_job(connection, job_id):
+    return await connection.fetchrow("SELECT * FROM call_jobs WHERE id=$1 AND tenant_id=$2", job_id, ACME)
+
+
+@database_test
+async def test_missed_webhook_timeout_finishes_the_dialed_job(connection):
+    import pytest
+
+    with pytest.MonkeyPatch.context() as patch:
+        for polling in [True, False]:
+            call = await dialed_call_with_job(connection)
+            worker = postgres_worker(connection, patch, answers={})
+            worker.settings.provider_status_poll_enabled = polling
+            worker.repository = DispatchRepository(worker.database)
+            await worker.reconcile_calls()
+            assert (await stored_call(connection, call))["status"] == "failed"
+            job = await stored_job(connection, call["call_job_id"])
+            assert (job["status"], job["last_error"]) == ("failed", "missed_webhook_timeout")
+            events = await call_events(connection, call)
+            assert [row["envelope"]["event_type"] for row in events] == ["call.failed"]
+
+
+@database_test
+async def test_timeout_of_an_older_call_leaves_the_jobs_newer_dial_alone(connection):
+    import pytest
+
+    with pytest.MonkeyPatch.context() as patch:
+        old_call = await dialed_call_with_job(connection)
+        new_call = await insert_call(connection, status="in_progress", age=0)
+        await connection.execute(
+            "UPDATE call_jobs SET call_id=$2 WHERE id=$1", old_call["call_job_id"], new_call["id"]
+        )
+        await postgres_worker(connection, patch, answers={}).reconcile_calls()
+        assert (await stored_call(connection, old_call))["status"] == "failed"
+        assert (await stored_job(connection, old_call["call_job_id"]))["status"] == "dialed"
+
+
+@database_test
+async def test_timeout_event_failure_leaves_call_and_job_unfinished(connection):
+    import asyncpg
+    import pytest
+    from services.call_dispatcher import reconciliation as module
+
+    async def broken_outbox(connection, event):
+        raise asyncpg.PostgresError("outbox failed")
+
+    with pytest.MonkeyPatch.context() as patch:
+        call = await dialed_call_with_job(connection)
+        patch.setattr(module, "save_event_to_outbox", broken_outbox)
+        with pytest.raises(asyncpg.PostgresError):
+            await postgres_worker(connection, patch, answers={}).reconcile_calls()
+        assert (await stored_call(connection, call))["status"] == "in_progress"
+        assert (await stored_job(connection, call["call_job_id"]))["status"] == "dialed"

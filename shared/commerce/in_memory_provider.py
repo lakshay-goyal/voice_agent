@@ -8,6 +8,7 @@ in a Python shell. Data is added with `add_order`, `add_product` and `add_custom
 from uuid import UUID
 
 from shared.commerce.base import CommerceProvider
+from shared.commerce.order_sorting import newest_orders_first
 
 
 class InMemoryCommerceProvider(CommerceProvider):
@@ -51,3 +52,8 @@ class InMemoryCommerceProvider(CommerceProvider):
 
     async def find_customer_by_phone(self, tenant_id: UUID, store_id: str, phone: str) -> dict | None:
         return self.customers_by_store.get(store_id, {}).get(phone)
+
+    async def list_orders(self, tenant_id: UUID, store_id: str, phone: str, limit: int) -> list[dict]:
+        orders = self.orders_by_store.get(store_id, {}).values()
+        customer_orders = [order for order in orders if order.get("customer_phone") == phone]
+        return newest_orders_first(customer_orders)[:limit]

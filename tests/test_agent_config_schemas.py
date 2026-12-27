@@ -17,6 +17,7 @@ def test_tp07_create_defaults_to_existing_providers():
     body = AgentConfigCreate(**BASE)
     assert body.llm_provider == "openai"
     assert body.voice_provider == "vapi"
+    assert body.voice_id == "Elliot"  # one of Vapi's built-in voices; the old "jennifer" is not
 
 
 @pytest.mark.parametrize("schema", [AgentConfigCreate, AgentConfigUpdate])

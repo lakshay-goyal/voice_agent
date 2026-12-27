@@ -17,6 +17,9 @@ waits for the event bus. For every tool call we:
      in ONE transaction.
   5. return the live result directly to Vapi.
 
+One webhook may carry several tool calls. They run at the same time, a few at once, and share
+one time budget, so the whole answer reaches Vapi before Vapi stops waiting.
+
 The `call` dict is our calls row (it carries the trusted tenant_id).
 """
 
@@ -39,8 +42,14 @@ from shared.config import Settings
 from shared.database.connection import Database
 from shared.events import DomainEvent, EventType, save_event_to_outbox
 from shared.telemetry import get_logger, get_tracer
+from shared.voice.tool_catalog import PRIVATE_RESULT, PRIVATE_RESULT_TOOL_NAMES
 
 TOOL_TIMEOUT_SECONDS = 8.0
+# Vapi waits 20 seconds for the whole webhook (its default); keep some of it for our database work.
+WEBHOOK_BUDGET_SECONDS = 15.0
+# The API has 10 database connections for ALL live calls, so one webhook must not use them all.
+MAX_PARALLEL_TOOL_CALLS = 4
+NO_TIME_LEFT_MESSAGE = "There was no time left to run this tool. Please try it again."
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
@@ -53,6 +62,7 @@ class ToolCallRequest:
     provider_tool_call_id: str
     tool_name: str
     arguments: dict
+    retry_failed: bool = False  # run again when an earlier try with this id failed
 
 
 @dataclass
@@ -73,6 +83,15 @@ def error_response(provider_tool_call_id: str, error_message: str) -> dict:
     return {"toolCallId": provider_tool_call_id, "error": error_message}
 
 
+def result_for_event(tool_name: str, result: dict) -> dict:
+    """
+    Events are copied into the stream, the audit log and metrics, where nobody can delete one
+    customer's text again. So e-mail and memory text stays in tool_invocations, which
+    retention_cleanup empties after a day.
+    """
+    return PRIVATE_RESULT if tool_name in PRIVATE_RESULT_TOOL_NAMES else result
+
+
 def _to_uuid(value) -> UUID | None:
     if value is None or isinstance(value, UUID):
         return value
@@ -89,13 +108,36 @@ class ToolGateway:
         self.authorizer = ToolAuthorizer(database)
 
     async def run_tool_calls(self, call: dict, requests: list[ToolCallRequest]) -> list[dict]:
-        """Run every tool call of one webhook, one after the other, and collect the answers."""
-        results = []
-        for request in requests:
-            results.append(await self.run_tool_call(call, request))
-        return results
+        """Run the tool calls of one webhook at the same time; answers are in request order."""
+        deadline = time.monotonic() + WEBHOOK_BUDGET_SECONDS
+        free_slots = asyncio.Semaphore(MAX_PARALLEL_TOOL_CALLS)
 
-    async def run_tool_call(self, call: dict, request: ToolCallRequest) -> dict:
+        async def run_in_slot(request: ToolCallRequest) -> dict:
+            async with free_slots:
+                return await self.run_tool_call(call, request, deadline)
+
+        # The same id twice in one webhook is one tool call: run it once, answer it twice.
+        unique_requests: dict[str, ToolCallRequest] = {}
+        for request in requests:
+            if request.provider_tool_call_id in unique_requests:
+                TOOL_CALLS_TOTAL.labels(tool_name=request.tool_name, outcome="duplicate").inc()
+            else:
+                unique_requests[request.provider_tool_call_id] = request
+
+        # return_exceptions: let every tool finish and record its result before we report a failure.
+        answers = await asyncio.gather(
+            *(run_in_slot(request) for request in unique_requests.values()), return_exceptions=True
+        )
+        for answer in answers:
+            if isinstance(answer, BaseException):
+                raise answer
+        answers_by_id = dict(zip(unique_requests, answers))
+        return [answers_by_id[request.provider_tool_call_id] for request in requests]
+
+    async def run_tool_call(
+        self, call: dict, request: ToolCallRequest, deadline: float | None = None
+    ) -> dict:
+        """Run one tool call. `deadline` (time.monotonic) can only shorten the normal tool timeout."""
         tenant_id = _to_uuid(call["tenant_id"])
         with tracer.start_as_current_span(f"tool {request.tool_name}") as span:
             span.set_attribute("tool.name", request.tool_name)
@@ -136,7 +178,7 @@ class ToolGateway:
 
             # 3. Execute (with a timeout).
             started = time.perf_counter()
-            execution = await self._execute(call, invocation_id, request)
+            execution = await self._execute(call, invocation_id, request, deadline)
             duration_seconds = time.perf_counter() - started
             duration_ms = int(duration_seconds * 1000)
 
@@ -173,12 +215,18 @@ class ToolGateway:
     # ------------------------------------------------------------------
 
     async def _execute(
-        self, call: dict, invocation_id: UUID, request: ToolCallRequest
+        self, call: dict, invocation_id: UUID, request: ToolCallRequest, deadline: float | None
     ) -> ToolExecutionResult:
         """Run the tool. Never raises: every problem becomes an error message for the agent."""
         tool = self.registry.get(request.tool_name)
         if tool is None:
             return ToolExecutionResult(None, f"Unknown tool '{request.tool_name}'", "failed")
+
+        timeout_seconds = TOOL_TIMEOUT_SECONDS
+        if deadline is not None:
+            timeout_seconds = min(timeout_seconds, deadline - time.monotonic())
+        if timeout_seconds <= 0:
+            return ToolExecutionResult(None, NO_TIME_LEFT_MESSAGE, "timed_out")
 
         context = ToolContext(
             database=self.database,
@@ -191,13 +239,11 @@ class ToolGateway:
             tool_invocation_id=invocation_id,
         )
         try:
-            result = await asyncio.wait_for(
-                tool.run(context, request.arguments), timeout=TOOL_TIMEOUT_SECONDS
-            )
+            result = await asyncio.wait_for(tool.run(context, request.arguments), timeout=timeout_seconds)
             return ToolExecutionResult(result, None, "succeeded")
         except asyncio.TimeoutError:
             return ToolExecutionResult(
-                None, f"Tool timed out after {TOOL_TIMEOUT_SECONDS:.0f} seconds", "timed_out"
+                None, f"Tool timed out after {timeout_seconds:.0f} seconds", "timed_out"
             )
         except ValueError as error:
             # Bad arguments from the LLM - the message is safe to show to the agent.
@@ -231,7 +277,12 @@ class ToolGateway:
                 request.arguments,
             )
             if row is None:
-                return None
+                if not request.retry_failed:
+                    return None
+                # No second tool.requested: it is still the same request.
+                return await repository.reopen_failed_invocation(
+                    connection, _to_uuid(call["tenant_id"]), request.provider_tool_call_id
+                )
             event = self._new_event(
                 call,
                 EventType.TOOL_REQUESTED,
@@ -265,7 +316,7 @@ class ToolGateway:
                 invocation_id,
                 {
                     "tool_name": request.tool_name,
-                    "result": result,
+                    "result": result_for_event(request.tool_name, result),
                     "duration_ms": duration_ms,
                 },
             )

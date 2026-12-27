@@ -1,10 +1,11 @@
 """
 API service - the only HTTP entry point of the system.
 
-It does three jobs:
+It does four jobs:
   1. Admin REST API          (/api/...)          -> manage customers, configs, calls, ...
   2. Vapi webhook ingress     (/webhooks/vapi)    -> turn provider webhooks into domain events
   3. Secure tool gateway      (tool-calls webhook) -> run the agent's tools during a live call
+  4. MCP server               (/mcp)              -> the same tools for the context agent (Eve)
 
 Run from the repo root:
     python -m services.api_service.main
@@ -32,9 +33,11 @@ from services.api_service.call_jobs.routes import router as call_jobs_router
 from services.api_service.commerce_webhooks.routes import router as commerce_webhooks_router
 from services.api_service.calls.routes import router as calls_router
 from services.api_service.customers.routes import router as customers_router
+from services.api_service.email_webhooks.routes import router as email_webhooks_router
 from services.api_service.health.routes import router as health_router
 from services.api_service.knowledge.routes import router as knowledge_router
 from services.api_service.knowledge.service import index_missing_knowledge_chunks
+from services.api_service.mcp_server.routes import add_mcp_endpoint, run_mcp_server
 from services.api_service.tools.gateway import ToolGateway
 from services.api_service.tool_permissions.routes import router as tool_permissions_router
 from services.api_service.tools.registry import create_tool_registry
@@ -70,8 +73,9 @@ async def lifespan(app: FastAPI):
     app.state.tool_gateway = ToolGateway(database, create_tool_registry(), settings)
     await index_missing_knowledge_chunks(database, settings)  # RAG: embed articles that have no chunks yet
 
-    logger.info("API service started", extra={"port": API_PORT})
-    yield
+    async with run_mcp_server(app):  # stopped before the database closes, its tools need it
+        logger.info("API service started", extra={"port": API_PORT})
+        yield
 
     await event_bus.close()
     await database.close()
@@ -92,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(webhooks_router)
     app.include_router(commerce_webhooks_router)
+    app.include_router(email_webhooks_router)
     app.include_router(customers_router)
     app.include_router(agent_configs_router)
     app.include_router(tenants_router)
@@ -108,6 +113,9 @@ def create_app() -> FastAPI:
     app.include_router(payment_webhooks_router)
     app.include_router(alerts_router)
     app.include_router(auth_router)
+
+    # The context agent (Eve) calls the live tools here
+    add_mcp_endpoint(app)
 
     # Prometheus scrapes http://api:8010/metrics
     app.mount("/metrics", make_asgi_app())

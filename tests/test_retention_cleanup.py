@@ -114,7 +114,14 @@ class FakeRetentionDatabase(FakeArtifactDatabase):
         self.tenants = (
             tenants
             if tenants is not None
-            else [{"id": TENANT_A, "audit_retention_days": 30, "artifact_retention_days": 30}]
+            else [
+                {
+                    "id": TENANT_A,
+                    "audit_retention_days": 30,
+                    "artifact_retention_days": 30,
+                    "memory_retention_days": 365,
+                }
+            ]
         )
         self.bookkeeping = {
             (table, tenant_id): 1
@@ -133,6 +140,8 @@ class FakeRetentionDatabase(FakeArtifactDatabase):
     async def execute(self, query, *args):
         if "DELETE FROM call_artifacts" in query:
             return await super().execute(query, *args)
+        if "UPDATE tool_invocations" in query:
+            return "UPDATE 0"
         table = query.split("DELETE FROM ")[1].split()[0]
         return f"DELETE {self.bookkeeping.pop((table, args[0]), 0)}"
 
@@ -445,7 +454,16 @@ async def postgres_job_scenario(failed=False):
         result = await cleanup.RetentionCleanupJob(storage).run(JobContext(database, Settings(), None))
         assert result["call_artifacts_checked"] is True
         assert result["call_artifact_cleanup_aborted"] is False
-        assert set(result["deleted"]) == {"audit_log", "inbox_events", "processed_events", "call_artifacts"}
+        assert set(result["deleted"]) == {
+            "audit_log",
+            "inbox_events",
+            "processed_events",
+            "call_artifacts",
+            "customer_emails",
+            "customer_memories",
+            "tool_results",
+            "scheduled_job_runs",
+        }
         assert result["tenants"] >= 2
         assert (
             result["call_artifact_objects_failed"] >= 1
@@ -498,7 +516,12 @@ def test_tp20_cutoff_bounds_hangs_and_success_resets_streak():
 def test_tp21_cutoff_skips_other_tenant_artifacts_but_finishes_bookkeeping(caplog):
     rows = [artifact(age=50 - index) for index in range(6)] + [artifact(TENANT_B)]
     tenants = [
-        {"id": tenant, "audit_retention_days": 30, "artifact_retention_days": 30}
+        {
+            "id": tenant,
+            "audit_retention_days": 30,
+            "artifact_retention_days": 30,
+            "memory_retention_days": 365,
+        }
         for tenant in [TENANT_A, TENANT_B]
     ]
     database, storage = FakeRetentionDatabase(rows, tenants, ready=True), FakeStorage(rows)
@@ -514,6 +537,10 @@ def test_tp21_cutoff_skips_other_tenant_artifacts_but_finishes_bookkeeping(caplo
         "inbox_events": 3,
         "processed_events": 3,
         "call_artifacts": 0,
+        "customer_emails": 0,
+        "customer_memories": 0,
+        "tool_results": 0,
+        "scheduled_job_runs": 0,
     }
     assert (
         sum(
@@ -597,3 +624,153 @@ def test_tp27_actual_delete_metric_matches_result():
     result = run_job(database, storage)
     assert result["deleted"]["call_artifacts"] == 1
     assert metric._value.get() - before == 1
+
+
+async def insert_customer(database, tenant_id):
+    return await database.fetchval(
+        "INSERT INTO customers (tenant_id, full_name, phone_number) VALUES ($1, 'R', $2) RETURNING id",
+        tenant_id,
+        "+1" + str(uuid4().int)[:10],
+    )
+
+
+async def insert_email(database, tenant_id, age, received_age=0):
+    return await database.fetchval(
+        """INSERT INTO customer_emails (tenant_id, provider_event_id, from_email, received_at, created_at)
+           VALUES ($1, $2, 'a@example.com', now() - make_interval(days => $3), now() - make_interval(days => $4))
+           RETURNING id""",
+        tenant_id,
+        str(uuid4()),
+        received_age,
+        age,
+    )
+
+
+async def insert_memory(database, tenant_id, customer_id, age):
+    return await database.fetchval(
+        """INSERT INTO customer_memories (tenant_id, customer_id, kind, content, source_key, occurred_at)
+           VALUES ($1, $2, 'note', 'x', $3, now() - make_interval(days => $4)) RETURNING id""",
+        tenant_id,
+        customer_id,
+        f"note:{uuid4()}",
+        age,
+    )
+
+
+async def remaining_ids(database, table, tenant_id):
+    rows = await database.fetch(f"SELECT id FROM {table} WHERE tenant_id = $1", tenant_id)
+    return {row["id"] for row in rows}
+
+
+def test_emails_and_memories_follow_each_tenants_own_retention():
+    async def scenario():
+        async with postgres_database() as database:
+            short, long = await insert_tenant(database), await insert_tenant(database)
+            await database.execute("UPDATE tenants SET memory_retention_days = 60 WHERE id = $1", short)
+            await database.execute(
+                "UPDATE tenants SET memory_retention_days = 300, artifact_retention_days = 90 WHERE id = $1",
+                long,
+            )
+            await insert_email(database, short, age=40)
+            fresh_email = await insert_email(database, short, age=5, received_age=400)
+            other_email = await insert_email(database, long, age=40)
+            short_customer = await insert_customer(database, short)
+            await insert_memory(database, short, short_customer, 100)
+            fresh_memory = await insert_memory(database, short, short_customer, 40)
+            other_memory = await insert_memory(database, long, await insert_customer(database, long), 100)
+            metrics = {
+                table: SCHEDULER_RETENTION_ROWS_DELETED.labels(table=table)
+                for table in ("customer_emails", "customer_memories")
+            }
+            before = {table: metric._value.get() for table, metric in metrics.items()}
+
+            job = cleanup.RetentionCleanupJob(FakeStorage())
+            result = await job.run(JobContext(database, Settings(), None))
+
+            assert await remaining_ids(database, "customer_emails", short) == {fresh_email}
+            assert await remaining_ids(database, "customer_emails", long) == {other_email}
+            assert await remaining_ids(database, "customer_memories", short) == {fresh_memory}
+            assert await remaining_ids(database, "customer_memories", long) == {other_memory}
+            for table, metric in metrics.items():
+                assert result["deleted"][table] >= 1
+                assert metric._value.get() - before[table] == result["deleted"][table]
+
+    asyncio.run(scenario())
+
+
+def test_old_job_runs_are_pruned_but_the_rows_other_code_reads_survive():
+    async def scenario():
+        async with postgres_database() as database:
+            job_name = f"test-job-{uuid4()}"
+
+            async def insert_run(name, age, status="succeeded", details=None):
+                return await database.fetchval(
+                    """INSERT INTO scheduled_job_runs (job_name, status, details, started_at)
+                       VALUES ($1, $2, $3, now() - make_interval(days => $4)) RETURNING id""",
+                    name,
+                    status,
+                    details or {},
+                    age,
+                )
+
+            await database.execute("DELETE FROM scheduled_job_runs")  # rolled back with the test
+            pruned = [
+                await insert_run(job_name, 50),
+                await insert_run(job_name, 35, "failed"),
+                await insert_run("dead_letter_alerts", 90, details={"alerted_up_to_dead_letter_id": 3}),
+                await insert_run("dead_letter_alerts", 60),
+                # A failed run is never read back as "last alert", so it must not shadow the real one.
+                await insert_run("dead_letter_alerts", 55, "failed", {"alerted_up_to_dead_letter_id": 9}),
+            ]
+            newest_success = await insert_run(job_name, 40)
+            last_alert = await insert_run(
+                "dead_letter_alerts", 70, details={"alerted_up_to_dead_letter_id": 7}
+            )
+            recent = [
+                await insert_run("dead_letter_alerts", 1),
+                await insert_run("dead_letter_alerts", 29, "failed"),
+            ]
+
+            job = cleanup.RetentionCleanupJob(FakeStorage())
+            result = await job.run(JobContext(database, Settings(), None))
+
+            rows = await database.fetch("SELECT id FROM scheduled_job_runs")
+            assert {row["id"] for row in rows} == {newest_success, last_alert, *recent}
+            assert result["deleted"]["scheduled_job_runs"] == len(pruned)
+            assert await repository.fetch_last_alerted_dead_letter_id(database, "dead_letter_alerts") == 7
+
+    asyncio.run(scenario())
+
+
+def test_customer_text_in_tool_results_is_cleared_after_a_day():
+    async def add_result(database, tenant_id, tool_name, hours):
+        return await database.fetchval(
+            """INSERT INTO tool_invocations
+                   (tenant_id, provider_tool_call_id, tool_name, status, result, finished_at)
+               VALUES ($1, $2, $3, 'succeeded', '{"text": "KEEP"}', now() - make_interval(hours => $4))
+               RETURNING id""",
+            tenant_id,
+            str(uuid4()),
+            tool_name,
+            hours,
+        )
+
+    async def scenario():
+        async with postgres_database() as database:
+            tenant = await insert_tenant(database)
+            expired = await add_result(database, tenant, "get_email_context", 25)
+            fresh = await add_result(database, tenant, "get_email_context", 23)
+            harmless = await add_result(database, tenant, "get_order_history", 25)
+            job = cleanup.RetentionCleanupJob(FakeStorage())
+            await job.run(JobContext(database, Settings(), None))
+            second_run = await job.run(JobContext(database, Settings(), None))
+
+            rows = await database.fetch(
+                "SELECT id, result::text AS result FROM tool_invocations WHERE tenant_id = $1", tenant
+            )
+            kept = {row["id"] for row in rows if "KEEP" in row["result"]}
+            assert {row["id"] for row in rows} == {expired, fresh, harmless}
+            assert kept == {fresh, harmless}
+            assert second_run["deleted"]["tool_results"] == 0
+
+    asyncio.run(scenario())

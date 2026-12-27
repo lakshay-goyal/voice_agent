@@ -5,6 +5,7 @@ Proves (review findings F15/F16):
     - a failing event does NOT block the next event of the same consumer
     - the failing event is delivered 1 + consumer_max_retries times, then dead-lettered and acknowledged
     - trim_acknowledged never removes entries a group has not acknowledged
+    - a running consumer continues after its stream and group were deleted
 
 Uses unique stream names and deletes them afterwards. The database is a small
 fake (the processed_events / dead_letter_events SQL is not what we test here).
@@ -55,10 +56,14 @@ class FakeDatabase:
     async def execute(self, query: str, *args):
         self.dead_letters.append(args)
 
+    async def is_healthy(self) -> bool:
+        return True
+
 
 class FlakyConsumer(BaseEventConsumer):
     consumer_name = "retry-test-consumer"
     reclaim_interval_seconds = 0.1
+    error_pause_seconds = 0.1
     read_block_ms = 100
 
     def __init__(self, database, event_bus, settings):
@@ -160,6 +165,28 @@ def test_trim_keeps_unread_and_unacknowledged_entries():
             assert health["slow"].lag == 3 and health["slow"].pending == 2
             assert health["fast"].lag == 0 and health["fast"].pending == 0
         finally:
+            await bus.client.delete(bus.stream_name, bus.dead_letter_stream_name)
+            await bus.close()
+
+    asyncio.run(scenario())
+
+
+def test_consumer_continues_after_its_stream_and_group_are_deleted():
+    async def scenario():
+        suffix = uuid.uuid4().hex[:8]
+        bus = RedisStreamEventBus(REDIS_URL, f"test-events-{suffix}", f"test-events-{suffix}-dlq")
+        consumer = FlakyConsumer(FakeDatabase(), bus, Settings(consumer_max_retries=2))
+        runner = asyncio.create_task(consumer.run_forever())
+        try:
+            await bus.publish(make_event("before"))
+            assert await wait_for(lambda: "before" in consumer.handled_at_by_name, 3.0)
+
+            await bus.client.delete(bus.stream_name)  # what a Redis restart without its data does
+            await bus.publish(make_event("after"))
+            assert await wait_for(lambda: "after" in consumer.handled_at_by_name, 5.0)
+        finally:
+            consumer.stop()
+            await asyncio.wait_for(runner, 5)
             await bus.client.delete(bus.stream_name, bus.dead_letter_stream_name)
             await bus.close()
 

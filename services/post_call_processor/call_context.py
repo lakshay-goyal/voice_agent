@@ -8,6 +8,7 @@ unit tested with plain dicts (tests/test_post_call_context.py).
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from services.post_call_processor.analysis.base import (
@@ -50,6 +51,7 @@ class FinishedCall:
     call_job_redial_number: int | None = (
         None  # None = not dialed by a call job; 0 = original job, 1 = first redial ...
     )
+    ended_at: datetime | None = None
 
 
 def build_finished_call(call_row: Mapping[str, Any], finalized_payload: Mapping[str, Any]) -> FinishedCall:
@@ -78,6 +80,7 @@ def build_finished_call(call_row: Mapping[str, Any], finalized_payload: Mapping[
         dialed_by_post_call_callback=job_reason.startswith(POST_CALL_CALLBACK_REASON_PREFIX),
         direction=call_row["direction"],
         call_job_redial_number=call_row["call_job_redial_number"],
+        ended_at=call_row["ended_at"],
     )
 
 

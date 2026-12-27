@@ -31,6 +31,11 @@ Infrastructure examples: [event bus](test_redis_stream_event_bus.py),
 [repository boundaries](test_repository_structure.py), [retry rules](test_consumer_retry_policy.py),
 [tenant isolation](test_tenant_isolation.py), and [provider contracts](test_commerce_provider.py).
 
+Context agent and memory: [MCP server](test_mcp_server.py), [Eve client](test_eve_agent.py),
+[live context tool](test_get_company_context.py), [prompt context](test_company_context.py),
+[memory recall](test_customer_memory_recall.py), [inbound e-mail](test_email_webhook.py). The Eve
+project has its own tests: `npm test` in [`context_agent/`](../context_agent/README.md).
+
 Run all available tests with `python -m pytest tests -q -rs`, or use
 `python scripts/verify_repository.py --coverage` for the complete code checks.
 Tests requiring a missing service are reported as skipped. Some Postgres tests

@@ -13,6 +13,10 @@ the knowledge base code never cares which one is configured.
 from abc import ABC, abstractmethod
 
 
+class EmbeddingProviderError(RuntimeError):
+    """The provider could not give us vectors. Callers catch this to continue without them."""
+
+
 class EmbeddingProvider(ABC):
     """Turns texts into vectors of a fixed length (`dimensions`)."""
 

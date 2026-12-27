@@ -8,6 +8,7 @@ import asyncio
 import pytest
 from services.voice_simulator.scenarios.base import CallScenario, find_first_article
 from services.voice_simulator.call_session import CallSession
+from services.api_service.webhooks.call_envelope import build_call_report_payload
 
 
 @pytest.mark.parametrize("articles", [[{"title": "B"}], ["x", {"title": "B"}]])
@@ -67,3 +68,28 @@ def test_tp22_search_speaks_only_contract_articles(result, expected):
 @pytest.mark.parametrize("articles,expected", [([None, "x", 1], None), ([{}, {"title": "B"}], {})])
 def test_tp27_first_dictionary_includes_empty_dictionary(articles, expected):
     assert find_first_article({"articles": articles}) == expected
+
+
+class RecordingWebhookClient:
+    """Keep the webhooks a scenario sends, without a network."""
+
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, session, message_type, extra_fields=None):
+        self.sent.append({"type": message_type, "call": session.to_vapi_call(), **(extra_fields or {})})
+
+
+@pytest.mark.parametrize("duration_seconds", [0, 42.4])
+def test_final_report_has_no_duration_field_like_real_vapi(duration_seconds):
+    client = RecordingWebhookClient()
+    session = CallSession("sim-test", "inboundPhoneCall", "+15550000000")
+    asyncio.run(
+        Scenario().send_end_of_call_report(
+            session, client, "customer-ended-call", "Summary", duration_seconds, has_recording=False
+        )
+    )
+
+    report = client.sent[0]
+    assert "durationSeconds" not in report
+    assert build_call_report_payload(report)["duration_seconds"] == int(duration_seconds)

@@ -53,6 +53,9 @@ class EventType:
     COMMERCE_REFUND_REQUESTED = "commerce.refund_requested"
     COMMERCE_ORDER_SHIPPED = "commerce.order_shipped"
 
+    # --- inbound e-mail (002-context-agent) ---
+    EMAIL_RECEIVED = "email.received"  # API, from the e-mail webhook; the body stays in customer_emails
+
     # --- billing + payments ---
     INVOICE_FINALIZED = "invoice.finalized"  # billing
     PAYMENT_INITIATED = "payment.initiated"  # billing

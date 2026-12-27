@@ -775,3 +775,30 @@ now delegate read/business work to services, webhook inbox SQL and scheduler loc
 SQL live in repositories, all runtime classes have purpose documentation, and
 repository-wide lint/format/boundary checks plus incremental type checks run through
 one verification command. Existing runtime gaps are not marked fixed by these moves.
+
+## 11. Live-path audit and context agent (2026-12-22)
+
+New parts (contract: "Context agent, MCP tools and customer memory" in [CONTRACTS.md](CONTRACTS.md)): the serverless Eve
+agent `context_agent/`, the MCP server `services/api_service/mcp_server/`, six live tools, customer memory, policy
+articles, inbound e-mail, and policies plus memory in the system prompt of every call.
+
+Bugs found by reading the code against Vapi's published schema and by reproducing them, all fixed with a test:
+
+| Finding | Effect before the fix |
+|---|---|
+| Call duration was read only from `durationSeconds`, which Vapi does not document | a successful real call was `failed`, duration 0, not billed |
+| Webhook secret sent in the removed inline `server.secret` field | the API would refuse Vapi's webhooks with 401 |
+| No `transferCall` tool and no `transfer-destination-request` server message | the caller was told to hold and was never transferred |
+| No webhook retry plan | one failed end-of-call webhook lost the report |
+| Outbound correlation relied on `call.metadata`, which Vapi does not have | a fast webhook could create a second call row |
+| A failed dial kept its concurrency slot until its retry, which needed a slot itself | a tenant's outbound calls could stop for good |
+| Event deliveries were used up while the database was down | healthy events were dead-lettered after an outage |
+| `lookup_order` did not compare the order with the caller | any caller could hear another customer's order of that store |
+| An embedding failure ended the search before its full-text fallback | no policy answers during an embedding outage |
+| `POST /api/knowledge-articles/reindex` called a missing method | HTTP 500 |
+| A NUL character in one tool argument or transcript | the whole webhook failed |
+| A lost Redis consumer group was only created at start-up | the worker stood still until a restart |
+
+Known and not changed: recordings are downloaded without Vapi credentials, so a private `recordingUrl` is probably not
+archived; an invoice period allows only one currency; `VapiVoiceProvider.find_call_by_idempotency_key` reads only the latest
+100 calls. No real Vapi call was made to confirm any of this.

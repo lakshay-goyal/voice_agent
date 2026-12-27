@@ -207,7 +207,7 @@ def test_tp11_unknown_contact_avoids_outcomes_read(crm):
 
 def test_tp12_http_wrong_store_does_not_expose_or_write_contact(crm):
     provider, data = commerce()
-    phone = "+15550200001"
+    phone = "+15550001001"
     assert run(provider.find_contact(TENANT, STORE, phone)) is None
     assert not run(provider.record_call_outcome(TENANT, STORE, record(crm, customer_phone=phone)))
     assert data.list_call_outcomes(STORE, phone) == []
@@ -415,18 +415,18 @@ def test_tp26_same_call_id_is_independent_between_stores(crm):
     for provider in (memory(crm), commerce()[0]):
         if hasattr(provider, "add_contact"):
             provider.add_contact(
-                "globex-store", "+15550200001", replace(contact(crm), external_id="GX-CUST-1")
+                "globex-store", "+15550001001", replace(contact(crm), external_id="GX-CUST-1")
             )
         assert run(provider.record_call_outcome(TENANT, STORE, record(crm)))
         assert run(
             provider.record_call_outcome(
                 TENANT,
                 "globex-store",
-                record(crm, customer_phone="+15550200001", resolution_status="unresolved"),
+                record(crm, customer_phone="+15550001001", resolution_status="unresolved"),
             )
         )
         assert run(provider.find_contact(TENANT, STORE, PHONE)).last_outcome == "resolved"
-        assert run(provider.find_contact(TENANT, "globex-store", "+15550200001")).last_outcome == "unresolved"
+        assert run(provider.find_contact(TENANT, "globex-store", "+15550001001")).last_outcome == "unresolved"
 
 
 def test_tp27_outcomes_not_found_is_unavailable(crm):

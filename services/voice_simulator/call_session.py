@@ -67,8 +67,11 @@ class CallSession:
             "id": self.provider_call_id,
             "type": self.call_type,
             "customer": customer,
-            "metadata": dict(self.metadata),
         }
+        # Real Vapi has no call.metadata: outbound metadata comes back on the assistant. For an
+        # inbound call the provider knows nothing of ours (our order_id is only for the script).
+        if self.call_type == OUTBOUND_CALL_TYPE:
+            vapi_call["assistant"] = {"metadata": dict(self.metadata)}
         if self.phone_number_id or self.tenant_phone_number:
             phone_number = {"id": self.phone_number_id}
             if self.tenant_phone_number:

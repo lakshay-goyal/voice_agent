@@ -14,10 +14,13 @@ Both return EMBEDDING_DIMENSIONS numbers (384 = knowledge_chunks.embedding vecto
 from shared.config import Settings
 from shared.embeddings.base import EmbeddingProvider
 from shared.embeddings.hashing_provider import HashingEmbeddingProvider
-from shared.embeddings.openai_provider import OpenAIEmbeddingProvider
+from shared.embeddings.openai_provider import DEFAULT_MAX_ATTEMPTS, OpenAIEmbeddingProvider
 
 
-def create_embedding_provider(settings: Settings) -> EmbeddingProvider:
+def create_embedding_provider(
+    settings: Settings, max_attempts: int = DEFAULT_MAX_ATTEMPTS
+) -> EmbeddingProvider:
+    """`max_attempts` is lowered to 1 for live questions (see live_query.py); indexing keeps the default."""
     provider_name = settings.embedding_provider.lower()
 
     if provider_name == "hashing":
@@ -29,6 +32,7 @@ def create_embedding_provider(settings: Settings) -> EmbeddingProvider:
             api_key=settings.openai_api_key,
             model=settings.embedding_model,
             dimensions=settings.embedding_dimensions,
+            max_attempts=max_attempts,
         )
 
     raise ValueError(

@@ -19,6 +19,7 @@ Read the [codebase guide](../../docs/CODEBASE_GUIDE.md) and
 | Path | Responsibility |
 | --- | --- |
 | [call_context.py](call_context.py) | Turns database rows into the small, plain objects the post-call steps work with. |
+| [call_memory.py](call_memory.py) | One PII-masked memory per real conversation of a known customer. |
 | [callbacks.py](callbacks.py) | Automatic callback for an unresolved call (after-call step A14). |
 | [consumer.py](consumer.py) | PostCallProcessorConsumer - consumer group "post-call-processor". |
 | [handoff.py](handoff.py) | Live human-handoff heads-up: call.transfer_requested -> e-mail to the tenant's support team. |

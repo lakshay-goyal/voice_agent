@@ -11,6 +11,7 @@ os.environ.setdefault("TELEMETRY_ENABLED", "false")
 import asyncpg
 import pytest
 
+from services.api_service.tools import gateway
 from services.api_service.tools.gateway import ToolGateway
 from services.api_service.tools.registry import create_tool_registry
 from services.api_service.webhooks.handlers import VapiWebhookHandler
@@ -168,5 +169,62 @@ def test_tp17_two_tenants_execute_same_tool_id_and_retry_own_answer():
                 )
                 == 2
             )
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "bad_arguments",
+    [
+        {"limit": "5\x00"},
+        '{"limit": "5\\u0000"}',  # Vapi may send the arguments as JSON text
+        {"limit\x00": "5"},
+        {"limit": "5\ud800"},  # half of an emoji: Postgres refuses it like a NUL
+    ],
+)
+def test_text_postgres_cannot_store_does_not_fail_the_batch(bad_arguments, monkeypatch):
+    # This test has one connection, and one connection cannot run two transactions side by side.
+    monkeypatch.setattr(gateway, "MAX_PARALLEL_TOOL_CALLS", 1)
+
+    async def run():
+        async with scenario() as connection:
+            tenant_id, call = await tenant_line(connection)
+            bad_id, good_id = f"bad-{uuid4()}", f"good-{uuid4()}"
+            tool_calls = [
+                {"id": bad_id, "function": {"name": "get_call_history", "arguments": bad_arguments}},
+                {"id": good_id, "function": {"name": "get_call_history", "arguments": {"limit": 2}}},
+            ]
+            message = {"type": "tool-calls", "call": call, "toolCallList": tool_calls}
+
+            answer = await handler_for(connection).handle({"message": message})
+
+            assert [result["toolCallId"] for result in answer["results"]] == [bad_id, good_id]
+            assert all("result" in result for result in answer["results"])
+            rows = await connection.fetch(
+                "SELECT provider_tool_call_id, arguments FROM tool_invocations WHERE tenant_id = $1",
+                tenant_id,
+            )
+            stored = {row["provider_tool_call_id"]: row["arguments"] for row in rows}
+            assert stored == {bad_id: {"limit": "5"}, good_id: {"limit": 2}}
+            inbox_count = await connection.fetchval(
+                "SELECT count(*) FROM inbox_events WHERE tenant_id = $1 AND message_type = 'tool-calls'",
+                tenant_id,
+            )
+            assert inbox_count == 2
+
+    asyncio.run(run())
+
+
+def test_call_report_with_a_nul_character_is_still_saved():
+    async def run():
+        async with scenario() as connection:
+            tenant_id, call = await tenant_line(connection)
+            message = {"type": "end-of-call-report", "call": call, "transcript": "AI: Hi\x00 there"}
+
+            assert await handler_for(connection).handle({"message": message}) == {"ok": True}
+            transcript = await connection.fetchval(
+                "SELECT transcript FROM call_reports WHERE tenant_id = $1", tenant_id
+            )
+            assert transcript == "AI: Hi there"
 
     asyncio.run(run())

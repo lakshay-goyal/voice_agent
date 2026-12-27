@@ -15,6 +15,9 @@ This class takes care of the hard "production" parts:
       later with back-off, while new events keep flowing; after
       1 + consumer_max_retries deliveries it goes to the DEAD-LETTER (table + stream)
     - re-claiming messages a crashed worker never acknowledged
+    - DATABASE OUTAGES: while the database is down we read and retry nothing, so a
+      healthy event does not use up its deliveries on an outage
+    - a LOST consumer group (Redis restarted empty, stream deleted) is created again
     - tracing (continues the producer's trace) + metrics
 
 The retry decisions themselves are pure functions in
@@ -33,6 +36,7 @@ from uuid import UUID
 
 import asyncpg
 from opentelemetry.trace import SpanKind, Status, StatusCode
+from redis.exceptions import ResponseError
 
 from shared.config import Settings
 from shared.database.connection import Database
@@ -121,6 +125,11 @@ def known_tenant_uuid(event: DomainEvent | None) -> UUID | None:
         return None
 
 
+def is_missing_group_error(error: Exception) -> bool:
+    """Redis answers "NOGROUP ..." when the stream or our consumer group does not exist (any more)."""
+    return isinstance(error, ResponseError) and str(error).startswith("NOGROUP")
+
+
 class BaseEventConsumer(ABC):
     """Handle event delivery, transactions, retries, and dead letters for workers."""
 
@@ -132,6 +141,8 @@ class BaseEventConsumer(ABC):
     read_block_ms: int = 2000
     # How many pending entries one reclaim step looks at (oldest first).
     pending_batch_size: int = 100
+    # Pause after a loop error, and between two looks at a database that is down.
+    error_pause_seconds: float = 2.0
 
     def __init__(self, database: Database, event_bus: EventBus, settings: Settings):
         self.database = database
@@ -192,6 +203,17 @@ class BaseEventConsumer(ABC):
         last_reclaim_time = 0.0
         while self._running:
             try:
+                # Every delivery counts towards the dead letter. While the database is down
+                # no event can succeed, so we deliver nothing and wait. Poison events still
+                # reach the dead letter: they fail while the database is healthy.
+                if not await self.database.is_healthy():
+                    logger.warning(
+                        "database is down, waiting before handling events",
+                        extra={"consumer": self.consumer_name},
+                    )
+                    await asyncio.sleep(self.error_pause_seconds)
+                    continue
+
                 # Every couple of seconds: retry failed messages whose back-off is over,
                 # dead-letter the ones out of retries, and take over a crashed worker's messages.
                 if time.monotonic() - last_reclaim_time >= self.reclaim_interval_seconds:
@@ -205,13 +227,26 @@ class BaseEventConsumer(ABC):
                     await self._process_message(message)
             except asyncio.CancelledError:
                 break
-            except Exception:
-                logger.exception(
-                    "consumer loop error, retrying in 2s", extra={"consumer": self.consumer_name}
-                )
-                await asyncio.sleep(2)
+            except Exception as error:
+                logger.exception("consumer loop error, retrying soon", extra={"consumer": self.consumer_name})
+                if is_missing_group_error(error):
+                    await self._recreate_consumer_group()
+                await asyncio.sleep(self.error_pause_seconds)
 
         logger.info("consumer stopped", extra={"consumer": self.consumer_name})
+
+    async def _recreate_consumer_group(self) -> None:
+        """
+        Create our group again after Redis lost it. It starts at the oldest entry of the
+        stream; events we already handled are skipped by the `processed_events` check.
+        """
+        try:
+            await self.event_bus.create_consumer_group(self.consumer_name)
+        except Exception:
+            # Redis may still be starting. The next loop round gets NOGROUP again and retries.
+            logger.exception(
+                "could not create the lost consumer group", extra={"consumer": self.consumer_name}
+            )
 
     # ------------------------------------------------------------------
     # Reclaim step: pending messages (failed earlier, or left by a crashed worker)

@@ -2,7 +2,7 @@
 
 from prometheus_client import Counter
 
-# Every API lookup, split by kind (order/product/search/customer) and outcome (found/not_found).
+# Every API lookup, split by kind (order/order list/product/search/customer) and outcome (found/not_found).
 COMMERCE_MOCK_LOOKUPS = Counter(
     "commerce_mock_lookups_total",
     "Lookups answered by the fake commerce store",

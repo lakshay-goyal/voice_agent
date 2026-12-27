@@ -26,3 +26,16 @@ def test_tp13_common_env_passes_guard_and_llm_selection():
 def test_tp14_scheduler_waits_for_notification_health():
     block = TEXT.split("\n  scheduler:", 1)[1].split("\n  task-queue:", 1)[0]
     assert "notification:\n        condition: service_healthy" in block
+
+
+def test_context_agent_container_never_receives_the_mcp_token_secret():
+    block = TEXT.split("\n  context-agent:", 1)[1].split("\n  scheduler:", 1)[0]
+    assert "CONTEXT_AGENT_SECRET" in block
+    assert "MCP_TOKEN_SECRET" not in block
+    assert "env_file" not in block
+
+
+def test_real_providers_need_an_explicit_second_compose_file():
+    override = (Path(__file__).resolve().parents[1] / "docker-compose.real-providers.yml").read_text()
+    assert "SMTP_HOST: mailpit" in TEXT
+    assert "${SMTP_HOST:?" in override

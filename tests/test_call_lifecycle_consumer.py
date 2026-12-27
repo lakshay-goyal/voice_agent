@@ -15,6 +15,7 @@ from shared.database.connection import _setup_connection
 from prometheus_client import REGISTRY
 from shared.events import DomainEvent
 from services.call_lifecycle.consumer import CallLifecycleConsumer
+from services.usage_metering.consumer import UsageMeteringConsumer
 
 ACME = "00000000-0000-0000-0000-000000000001"
 GLOBEX = "00000000-0000-0000-0000-000000000002"
@@ -391,3 +392,41 @@ async def test_tp31_absent_report_duration_does_not_observe_drift(connection):
     ] == before
     assert (await stored_call(connection, call))["duration_seconds"] == 95
     assert len(await outbox(connection, call, "call.report.enriched")) == 1
+
+
+@database_test
+async def test_unreadable_report_dates_do_not_stop_finalization(connection):
+    call = await insert_call(connection)
+    messages = [{"role": "user", "content": "help", "spoken_at": "yesterday"}]
+    report = report_event(call, started_at="not-a-date", ended_at="32.13.2026", messages=messages)
+    await consumer(connection).handle_event(report, connection)
+    stored = await stored_call(connection, call)
+    assert (stored["status"], stored["duration_seconds"]) == ("finalized", 120)
+    # The hang-up facts we already had are kept.
+    assert (stored["started_at"], stored["ended_at"]) == (call["started_at"], call["ended_at"])
+    assert len(await outbox(connection, call, "call.finalized")) == 1
+
+
+@database_test
+async def test_conversation_with_unknown_duration_is_completed_and_bills_no_talk_time(connection):
+    for unknown in [None, "", "a while"]:
+        call = await insert_call(connection)
+        await consumer(connection).handle_event(report_event(call, duration_seconds=unknown), connection)
+        stored = await stored_call(connection, call)
+        assert (stored["status"], stored["duration_seconds"]) == ("finalized", None)
+        (finalized,) = await outbox(connection, call, "call.finalized")
+        assert finalized["payload"]["outcome"] == "completed"
+
+        metering = UsageMeteringConsumer(SavepointDatabase(connection), None, Settings(_env_file=None))
+        await metering.handle_event(DomainEvent.from_dict(finalized), connection)
+        assert await outbox(connection, call, "usage.recorded") == []
+
+
+@database_test
+async def test_unknown_duration_without_any_conversation_is_failed(connection):
+    call = await insert_call(connection, started=None)
+    report = report_event(call, duration_seconds=None, transcript=None, messages=[])
+    await consumer(connection).handle_event(report, connection)
+    assert (await stored_call(connection, call))["status"] == "failed"
+    (finalized,) = await outbox(connection, call, "call.finalized")
+    assert finalized["payload"]["outcome"] == "failed"

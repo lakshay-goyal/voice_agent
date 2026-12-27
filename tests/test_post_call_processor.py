@@ -37,6 +37,7 @@ class FakeConnection:
         self.outbox_events: list[dict] = []
         self.call_updates: list[tuple] = []
         self.call_jobs: list[tuple] = []
+        self.memories: list[tuple] = []
 
     async def fetchrow(self, sql: str, *args):
         if "FROM calls" in sql:
@@ -44,6 +45,9 @@ class FakeConnection:
         if "INSERT INTO call_jobs" in sql:
             self.call_jobs.append(args)
             return {"id": uuid4(), "scheduled_at": datetime.now(timezone.utc)}
+        if "INSERT INTO customer_memories" in sql:
+            self.memories.append(args)
+            return {"id": uuid4()}
         raise AssertionError(f"unexpected fetchrow: {sql}")
 
     async def fetch(self, sql: str, *args):
@@ -97,6 +101,7 @@ def call_row(**overrides) -> dict:
         "post_processed_at": None,
         "direction": "inbound",
         "call_job_redial_number": None,
+        "ended_at": None,
     }
     row.update(overrides)
     return row
@@ -262,3 +267,23 @@ def test_tp38_commit_uses_current_consent_and_callback_tools(change):
         assert len(connection.events_of_type(EventType.CALL_POST_PROCESSED)) == 1
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "overrides,outcome,messages,remembered",
+    [
+        ({}, "completed", [("user", "Where is my order?")], True),
+        ({}, "transferred", [("user", "I want a human")], True),
+        ({"customer_id": None}, "completed", [("user", "Where is my order?")], False),
+        ({}, "failed", [("user", "Hello?")], False),
+        ({"ended_reason": "voicemail"}, "completed", [("user", "Leave a message after the tone")], False),
+        ({"ended_reason": "customer-did-not-answer"}, "completed", [("user", "x")], False),
+        ({}, "completed", [("assistant", "Hello, are you there?"), ("user", "  ")], False),
+        ({"transcript": None}, "completed", [], False),
+    ],
+)
+def test_only_a_real_conversation_of_a_known_customer_is_remembered(overrides, outcome, messages, remembered):
+    rows = [{"role": role, "content": content} for role, content in messages]
+    connection = FakeConnection(call_row(**overrides), rows, [])
+    asyncio.run(analyze(connection, outcome))
+    assert len(connection.memories) == (1 if remembered else 0)

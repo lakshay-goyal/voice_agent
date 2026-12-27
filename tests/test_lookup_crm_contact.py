@@ -123,10 +123,10 @@ def test_tp04_http_provider_returns_json_safe_contact(crm_tool):
 
 def test_tp05_untrusted_arguments_do_not_select_phone_or_store(crm_tool):
     provider = memory()
-    provider.add_contact("globex-store", "+15550200001", contact(name="Grace"))
+    provider.add_contact("globex-store", "+15550001001", contact(name="Grace"))
     result = asyncio.run(
         crm_tool.LookupCrmContactTool(provider).run(
-            context(), {"phone": "+15550200001", "store_id": "globex-store", "tenant_id": str(GLOBEX)}
+            context(), {"phone": "+15550001001", "store_id": "globex-store", "tenant_id": str(GLOBEX)}
         )
     )
     assert result["contact"]["name"] == "Alice Johnson"

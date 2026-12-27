@@ -10,6 +10,7 @@ Each attempt has a timeout. The caller sends with no database transaction open.
 
 import asyncio
 import smtplib
+import socket
 from dataclasses import dataclass
 
 from services.notification_service.channel_router import NotificationChannelRouter
@@ -52,11 +53,15 @@ def is_temporary_error(error: Exception) -> bool:
         return 400 <= error.smtp_code < 500  # 4xx = "try again later"
     if isinstance(error, smtplib.SMTPServerDisconnected):
         return True
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        # {address: (code, text)}. Greylisting servers refuse a new sender with 4xx at first.
+        # One permanent 5xx refusal is enough to give up.
+        codes = [code for code, _text in error.recipients.values()]
+        return bool(codes) and all(400 <= code < 500 for code in codes)
     if isinstance(error, smtplib.SMTPException):
-        return False  # e.g. recipients refused
-    if isinstance(error, (TimeoutError, ConnectionError)):
-        return True
-    return False
+        return False  # e.g. the server does not support what we need
+    # gaierror = the server's name could not be resolved (DNS is often only briefly away)
+    return isinstance(error, (TimeoutError, ConnectionError, socket.gaierror))
 
 
 async def deliver_with_retries(

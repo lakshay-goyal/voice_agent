@@ -19,13 +19,16 @@ for the same attempt (README §7 "duplicate-dial risk").
 """
 
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 
+from shared.company_context import load_company_context_or_none
 from shared.config import Settings
 from shared.database.connection import Database
 from shared.events.event_types import EventType
 from shared.events.outbox import save_event_to_outbox
 from shared.telemetry import get_logger, get_tracer
+from shared.voice.permitted_tools import keep_permitted_tools
 from services.call_dispatcher.dial_models import (
     DialOutcome,
     DialPlan,
@@ -57,7 +60,7 @@ from services.call_dispatcher.metrics import (
     UNCERTAIN_DIALS,
 )
 from services.call_dispatcher.repository import DispatchRepository
-from services.call_dispatcher.voice_providers.base import VoiceProvider
+from services.call_dispatcher.voice_providers.base import OutboundCallRequest, VoiceProvider
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
@@ -221,8 +224,25 @@ class CallDispatcher:
             return await self.handle_dial_error(plan, error)
         return await self.record_success(plan, provider_call_id)
 
+    async def prepare_request(self, plan: DialPlan) -> OutboundCallRequest:
+        """
+        Read what the assistant needs: permitted tools, policies and caller memory.
+
+        Here and not in check_and_prepare: that transaction locks the tenant row, and these reads
+        must not make its other dials wait. Without the permissions there is no dial (it is
+        retried, like any failed dial); without the company context the call still goes on.
+        """
+        tenant_id = plan.job["tenant_id"]
+        if plan.agent_config is not None:
+            permitted_config = await keep_permitted_tools(self.database, tenant_id, dict(plan.agent_config))
+            plan = replace(plan, agent_config=permitted_config)
+        company_context = await load_company_context_or_none(
+            self.database, tenant_id, plan.job["customer_id"], self.settings.company_context_max_chars
+        )
+        return build_outbound_request(self.settings, plan, company_context)
+
     async def dial(self, plan: DialPlan) -> str:
-        request = build_outbound_request(self.settings, plan)
+        request = await self.prepare_request(plan)
 
         started_at = time.perf_counter()
         with tracer.start_as_current_span(

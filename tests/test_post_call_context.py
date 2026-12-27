@@ -33,6 +33,7 @@ def call_row(**overrides) -> dict:
         "call_job_reason": None,
         "direction": "inbound",
         "call_job_redial_number": None,
+        "ended_at": None,
     }
     row.update(overrides)
     return row

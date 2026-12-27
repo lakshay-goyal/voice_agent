@@ -1,6 +1,6 @@
 """
 Factory: turns a scenario name ("happy", "needs_ticket", "no_answer", "transfer",
-"order_status", "crm_lookup") into a scenario object.
+"order_status", "crm_lookup", "policy_question") into a scenario object.
 
 Adding a new scenario = write a new class + add one line to SCENARIO_CLASSES.
 """
@@ -11,6 +11,7 @@ from services.voice_simulator.scenarios.happy_path import HappyPathScenario
 from services.voice_simulator.scenarios.needs_ticket import NeedsTicketScenario
 from services.voice_simulator.scenarios.no_answer import NoAnswerScenario
 from services.voice_simulator.scenarios.order_status import OrderStatusScenario
+from services.voice_simulator.scenarios.policy_question import PolicyQuestionScenario
 from services.voice_simulator.scenarios.transfer import TransferScenario
 from shared.telemetry import get_logger
 
@@ -25,6 +26,7 @@ SCENARIO_CLASSES: dict[str, type[CallScenario]] = {
     "transfer": TransferScenario,
     "order_status": OrderStatusScenario,
     "crm_lookup": CrmLookupScenario,
+    "policy_question": PolicyQuestionScenario,
 }
 
 SCENARIO_NAMES = list(SCENARIO_CLASSES.keys())
@@ -62,11 +64,12 @@ def scenario_for_reason(call_reason: str | None) -> str:
         "crm"                        -> crm_lookup
         "order" / "delay"             -> order_status
         "no-answer" (old spelling)    -> no_answer
+        "policy"                      -> policy_question
         anything else (e.g. refunds)  -> happy
 
     This is the ONLY copy of the rule (the dispatcher used to have its own).
-    "no-answer" is checked last on purpose: that keeps the exact results the
-    two old copies gave together.
+    "no-answer" is checked after the older words on purpose: that keeps the exact
+    results the two old copies gave together. "policy" came later, so it comes last.
     """
     reason = (call_reason or "").lower()
     if "no answer" in reason:
@@ -81,4 +84,6 @@ def scenario_for_reason(call_reason: str | None) -> str:
         return "order_status"
     if "no-answer" in reason:
         return "no_answer"
+    if "policy" in reason:
+        return "policy_question"
     return DEFAULT_SCENARIO

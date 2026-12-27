@@ -34,7 +34,7 @@ class AgentConfigCreate(BaseModel):
     name: str = Field(min_length=1)
     system_prompt: str = Field(min_length=1)
     first_message: str = Field(min_length=1)
-    voice_id: str = "jennifer"
+    voice_id: str = "Elliot"
     llm_model: str = "gpt-4o-mini"
     llm_provider: str = DEFAULT_LLM_PROVIDER
     voice_provider: str = DEFAULT_VOICE_PROVIDER

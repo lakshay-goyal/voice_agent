@@ -40,3 +40,7 @@ class CommerceProvider(ABC):
     @abstractmethod
     async def find_customer_by_phone(self, tenant_id: UUID, store_id: str, phone: str) -> dict | None:
         """The store's customer record for this phone number, or None."""
+
+    @abstractmethod
+    async def list_orders(self, tenant_id: UUID, store_id: str, phone: str, limit: int) -> list[dict]:
+        """At most `limit` orders placed with this phone number, newest first (may be empty)."""

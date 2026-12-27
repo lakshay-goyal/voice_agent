@@ -10,8 +10,10 @@ If the provider changes its format, these are the only files to fix.
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 from shared.telemetry import get_logger
 
@@ -26,6 +28,10 @@ CALL_TYPE_DIRECTIONS = {
 }
 
 
+# A NUL character, or half of an emoji: legal in JSON text, but Postgres refuses to store them.
+UNSTORABLE_CHARACTERS = re.compile("[\x00\ud800-\udfff]")
+
+
 @dataclass
 class ProviderCallInfo:
     """The `message.call` part of every webhook (plus the tenant line the call used)."""
@@ -34,9 +40,26 @@ class ProviderCallInfo:
     direction: str  # 'inbound' | 'outbound'
     customer_phone: str | None
     customer_name: str | None
-    our_call_id: str | None  # metadata.call_id, set by our dispatcher for outbound calls
+    our_call_id: str | None  # our calls.id, sent as metadata by our dispatcher for outbound calls
     tenant_phone_number: str | None  # the tenant line the customer dialled / was called from
     provider_phone_number_id: str | None  # Vapi's id for that line (phoneNumberId)
+
+
+def remove_unstorable_characters(data: Any) -> Any:
+    """
+    Clean every key and text of a webhook, also inside nested dicts and lists.
+    WHY: one such character makes the INSERT fail, and with it the whole webhook.
+    """
+    if isinstance(data, str):
+        return UNSTORABLE_CHARACTERS.sub("", data)
+    if isinstance(data, list):
+        return [remove_unstorable_characters(item) for item in data]
+    if isinstance(data, dict):
+        return {
+            remove_unstorable_characters(key): remove_unstorable_characters(value)
+            for key, value in data.items()
+        }
+    return data
 
 
 def _read_text(value) -> str | None:
@@ -71,10 +94,33 @@ def read_tenant_line(message: dict) -> tuple[str | None, str | None]:
     return number, phone_number_id
 
 
+def read_our_call_id(message: dict) -> str | None:
+    """
+    The call_id our dispatcher put into the metadata of an outbound call.
+
+    Vapi's call object has no metadata of its own: metadata belongs to the assistant, which
+    Vapi sends back inside the call and next to it. If two places disagree we trust neither.
+    """
+    call = message.get("call") or {}
+    found_ids = set()
+    for owner in (call, call.get("assistant"), call.get("assistantOverrides"), message.get("assistant")):
+        metadata = owner.get("metadata") if isinstance(owner, dict) else None
+        call_id = _read_text(metadata.get("call_id")) if isinstance(metadata, dict) else None
+        if call_id is not None:
+            found_ids.add(call_id)
+
+    if len(found_ids) > 1:
+        logger.warning(
+            "Webhook metadata names more than one call, ignored",
+            extra={"provider_call_id": str(call.get("id") or "")},
+        )
+        return None
+    return found_ids.pop() if found_ids else None
+
+
 def read_call_info(message: dict) -> ProviderCallInfo:
     call = message.get("call") or {}
     customer = call.get("customer") or {}
-    metadata = call.get("metadata") or {}
     tenant_phone_number, provider_phone_number_id = read_tenant_line(message)
     call_type = call.get("type")
     direction = CALL_TYPE_DIRECTIONS.get(call_type) if isinstance(call_type, str) else None
@@ -89,7 +135,7 @@ def read_call_info(message: dict) -> ProviderCallInfo:
         direction=direction,
         customer_phone=_read_text(customer.get("number")),
         customer_name=_read_text(customer.get("name")),
-        our_call_id=_read_text(metadata.get("call_id")) if isinstance(metadata, dict) else None,
+        our_call_id=read_our_call_id(message),
         tenant_phone_number=tenant_phone_number,
         provider_phone_number_id=provider_phone_number_id,
     )

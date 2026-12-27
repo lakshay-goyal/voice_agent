@@ -10,13 +10,19 @@ tool catalog. The factory checks that the implementations match that catalog.
 from services.api_service.tools.base_tool import Tool
 from services.api_service.tools.create_support_ticket import CreateSupportTicketTool
 from services.api_service.tools.get_call_history import GetCallHistoryTool
+from services.api_service.tools.get_company_context import GetCompanyContextTool
+from services.api_service.tools.get_customer_memory import GetCustomerMemoryTool
 from services.api_service.tools.get_customer_profile import GetCustomerProfileTool
+from services.api_service.tools.get_email_context import GetEmailContextTool
+from services.api_service.tools.get_order_history import GetOrderHistoryTool
 from services.api_service.tools.get_product_info import GetProductInfoTool
 from services.api_service.tools.lookup_commerce_customer import LookupCommerceCustomerTool
 from services.api_service.tools.lookup_crm_contact import LookupCrmContactTool
 from services.api_service.tools.lookup_order import LookupOrderTool
 from services.api_service.tools.schedule_callback import ScheduleCallbackTool
 from services.api_service.tools.search_knowledge_base import SearchKnowledgeBaseTool
+from services.api_service.tools.search_policies import SearchPoliciesTool
+from services.api_service.tools.send_email import SendEmailTool
 from services.api_service.tools.transfer_to_human import TransferToHumanTool
 from shared.voice.tool_catalog import ALL_TOOL_NAMES
 
@@ -32,6 +38,13 @@ TOOL_CLASSES: list[type[Tool]] = [
     GetProductInfoTool,
     LookupCommerceCustomerTool,
     LookupCrmContactTool,
+    # Company context, policies and customer memory (002-context-agent)
+    GetCompanyContextTool,
+    SearchPoliciesTool,
+    GetOrderHistoryTool,
+    GetCustomerMemoryTool,
+    GetEmailContextTool,
+    SendEmailTool,
 ]
 
 

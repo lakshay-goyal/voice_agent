@@ -20,6 +20,9 @@ The new idea is "leave it pending and come back later":
     3. Back-off doubles per delivery: base * 2^(deliveries - 1)
        (base 1s -> wait 1s, 2s, 4s, 8s ...).
 
+A database outage must not use up the deliveries of healthy events. That is not decided
+here: the consumer loop looks at nothing (new or pending) while the database is down.
+
 Messages owned by ANOTHER worker might still be in progress over there, so we
 only take those after `CRASHED_WORKER_IDLE_SECONDS` (that worker probably
 crashed). Our own pending messages are never in progress while we look at the

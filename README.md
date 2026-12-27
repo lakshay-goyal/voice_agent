@@ -78,10 +78,11 @@ improvements and remaining limits against the supplied engineering guide.
 | `voice_simulator` | Vapi Voice Runtime | Fake Vapi: inbound/outbound calls, tool calls, transfers |
 | `embedding_service` | Embeddings provider | OpenAI-compatible `/v1/embeddings` running all-MiniLM-L6-v2 (384 dims) |
 | `sms_gateway_mock` | SMS provider | Twilio-compatible Messages API (local twin) |
+| `context_agent/` (TypeScript) | - | Serverless Eve agent on Vercel: answers one question of a live call from our MCP tools (section 5a) |
 | infra | Postgres+pgvector, Redis, SeaweedFS (S3), Jaeger, Prometheus, Alertmanager, Grafana | |
 
 Swappable systems (interface `base.py` + `factory.py` + local implementation): voice, commerce, payment,
-email, SMS, storage, task queue, event bus (Pub/Sub adapter optional), embeddings, call analyzer, shared CRM provider, structured LLM client.
+email, SMS, storage, task queue, event bus (Pub/Sub adapter optional), embeddings, context agent (Eve), call analyzer, shared CRM provider, structured LLM client.
 The running stack uses the REAL adapters against local twins: Stripe -> `stripe-mock`, Twilio -> `sms-gateway-mock`,
 SMTP -> Mailpit (inbox http://localhost:8025), OpenAI embeddings -> `embedding-service` (all-MiniLM-L6-v2),
 S3 -> SeaweedFS. `docker compose --profile emulators up -d` adds the Pub/Sub and GCS emulators used by
@@ -93,6 +94,7 @@ S3 -> SeaweedFS. `docker compose --profile emulators up -d` adds the Pub/Sub and
 shared/        config, database, events (envelope, outbox, bus, base consumer), scheduling (the
                application scheduling interface), task_queue, commerce, storage, embeddings,
                security (redaction, signatures, internal auth), telemetry, voice, tenancy, worker_runner
+context_agent/     serverless Eve agent (TypeScript, own package.json and tests), deployed to Vercel
 services/<name>/   one folder per service, split by feature (repository.py = SQL, service/handler = logic);
                    e.g. call_lifecycle (state + finalization) -> post_call_processor (artifacts, summary,
                    intent/resolution, CRM, notifications, callback)
@@ -192,6 +194,35 @@ behavior. Keep the Vapi call log and `GET /api/calls/{id}` open for the same cal
    API. Inspect Vapi's call log error and the call's `ended_reason` / `status` in
    `GET /api/calls/{id}`; choose matching IDs and repeat the call.
 
+## 5a. Policies, customer memory and the Eve context agent
+
+The voice agent answers company questions only from the tenant's own data:
+
+1. **At call start** the tenant's policies and the caller's latest memories are written into the system prompt,
+   together with the rule to say "I do not have that information" when the answer is not there.
+2. **During the call** the voice model can use six more tools: `get_company_context`, `search_policies`,
+   `get_order_history`, `get_customer_memory`, `get_email_context` and `send_email`.
+3. `get_company_context` asks the **Eve agent** in [`context_agent/`](context_agent/README.md). Eve calls our MCP server
+   (`POST /mcp`), which offers the other five tools, and returns one short answer. If Eve is slow, down or switched off,
+   the same tool returns the evidence it collected itself, so a call never depends on Eve.
+
+After each call a PII-masked summary is stored as customer memory (Postgres + pgvector). Policies are knowledge articles
+with `category: "policy"`; set it when creating an article, or later with `PATCH /api/knowledge-articles/{id}`.
+
+| What | How |
+|---|---|
+| Without Eve (default) | `CONTEXT_AGENT_PROVIDER=disabled`; the tools and the prompt context still work |
+| Eve in a local container | set `CONTEXT_AGENT_PROVIDER=eve` and a model key in `.env`, then `docker compose --profile eve up -d --build` |
+| Eve on Vercel | follow [`context_agent/README.md`](context_agent/README.md), then set `CONTEXT_AGENT_URL`. Eve must reach `https://<your api>/mcp` |
+| Inbound e-mail | your mail vendor (through a small adapter) sends signed JSON to `POST /webhooks/email` |
+| Real e-mail, SMS, payments | `docker compose -f docker-compose.yml -f docker-compose.real-providers.yml up -d` |
+
+What is serverless: the Eve agent runs on Vercel and scales to zero. The policy and memory store is ordinary Postgres, so a
+serverless Postgres with pgvector 0.8 or newer works by changing `DATABASE_URL`. The Python API and workers are containers.
+
+Security: every question carries two short-lived tokens. Eve verifies one; the other is valid only for this one call on
+`/mcp`, and tenant and caller always come from it, never from the model. `MCP_TOKEN_SECRET` must never be given to Eve.
+
 ## 6. Production practices used
 
 - **Transactional outbox** - DB change + event in one transaction; only the relay publishes; poison rows quarantined to the DLQ and replayable.
@@ -220,6 +251,11 @@ See [the architecture review, section 6](docs/ARCHITECTURE_REVIEW.md#6-known-rem
 - mask_pii_text misses formatted phones and names; llm with the fake client returns deterministic classifications.
 - A slow dispatcher can dial after recovery has reset/failed its job; the separate dial give-up path also retains an unconditional failure event.
 - The demo ages only its driven calls by AGE_MINUTES=180. REPORT_GRACE_MINUTES and max(60, MISSED_WEBHOOK_MINUTES) must be smaller; host Postgres must be reachable.
+
+- The Eve agent has been tested with a scripted model only. Answer quality and response time with a real model are not measured, and it has not been deployed to Vercel.
+- A frozen (not refused) Eve connection costs the caller up to `CONTEXT_AGENT_TIMEOUT_SECONDS` before the local evidence is used.
+- Vapi payloads follow its published schema; no real Vapi call has been made with them.
+- The sender of an inbound e-mail can be forged; the text is shown to the agent as information, never as proof of identity.
 
 - Cloud adapters run against emulators and local mocks, not real cloud accounts (Pub/Sub, GCS, Stripe and OpenAI-compatible embeddings). Credentials, configuration and real provider behavior still need validation.
 - The local embedding model is small: all-MiniLM-L6-v2, 384 dimensions.

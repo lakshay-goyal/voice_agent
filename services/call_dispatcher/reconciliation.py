@@ -10,7 +10,7 @@ every minute over HTTP (see routes.py). Each returns how many rows it repaired.
 2. recover_stuck_jobs  jobs stuck in 'claimed' (dispatcher died before dialing)
                        -> counted reset to pending, then fail permanently at the cap
 3. reconcile_calls     poll silent calls without locks; active -> new timeout, ended -> call.ended
-                       unknown/unavailable -> timeout failure + call.failed
+                       unknown/unavailable -> timeout failure of call + job, call.failed
                        ended without a report -> marker + call.report.missing for lifecycle
 
 Architecture note (RELIABILITY): "reconciliation of uncertain dial outcomes".
@@ -25,7 +25,7 @@ from shared.database.connection import Database
 from shared.events.event_types import EventType
 from shared.events.outbox import save_event_to_outbox
 from shared.telemetry import get_logger, get_tracer
-from services.call_dispatcher import call_repository
+from services.call_dispatcher import call_job_repository, call_repository
 from services.call_dispatcher.voice_providers.status_poll import (
     POLL_ACTIVE,
     POLL_ENDED,
@@ -345,7 +345,7 @@ class DispatchReconciler:
                 call_id=call_id,
             )
             for row in rows:
-                await self._save_timeout_event(connection, row)
+                await self._settle_timed_out_call(connection, row)
         else:
             rows = await call_repository.mark_reports_missing(
                 connection,
@@ -358,9 +358,17 @@ class DispatchReconciler:
                 await self._save_report_missing_event(connection, row)
         return len(rows)
 
-    async def _save_timeout_event(self, connection, call) -> None:
-        """Save the same timeout event for bulk and per-candidate reconciliation."""
+    async def _settle_timed_out_call(self, connection, call) -> None:
+        """
+        Finish the job of a call that just timed out and save call.failed.
+        Used by bulk and per-candidate reconciliation, inside the transaction that failed the call.
+        No other webhook will come, so nothing else would ever finish the job.
+        """
         call_id = str(call["id"])
+        if call["call_job_id"] is not None:
+            await call_job_repository.fail_dialed_job(
+                call["tenant_id"], connection, call["call_job_id"], call["id"], MISSED_WEBHOOK_REASON
+            )
         event = self.events.new_event(
             EventType.CALL_FAILED,
             call["tenant_id"],
@@ -412,7 +420,7 @@ class DispatchReconciler:
                     limit=ROWS_PER_RUN,
                 )
                 for call in timed_out_calls:
-                    await self._save_timeout_event(connection, call)
+                    await self._settle_timed_out_call(connection, call)
                 missing_reports = await self.repository.mark_reports_missing(
                     connection, self.settings.report_grace_minutes, ROWS_PER_RUN
                 )

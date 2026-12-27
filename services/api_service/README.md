@@ -23,8 +23,10 @@ Read the [codebase guide](../../docs/CODEBASE_GUIDE.md) and
 | [commerce_webhooks/](commerce_webhooks/) | Feature endpoints, input/output schemas, business operations, and SQL |
 | [customers/](customers/) | Feature endpoints, input/output schemas, business operations, and SQL |
 | [dashboard/](dashboard/) | Feature endpoints, input/output schemas, business operations, and SQL |
+| [email_webhooks/](email_webhooks/) | Signed inbound e-mail, matched to a customer and stored as context |
 | [health/](health/) | Feature endpoints, input/output schemas, business operations, and SQL |
 | [knowledge/](knowledge/) | Feature endpoints, input/output schemas, business operations, and SQL |
+| [mcp_server/](mcp_server/) | `POST /mcp`: the live tools for the Eve context agent, one short-lived token per call |
 | [payments/](payments/) | Feature endpoints, input/output schemas, business operations, and SQL |
 | [tenants/](tenants/) | Feature endpoints, input/output schemas, business operations, and SQL |
 | [tool_permissions/](tool_permissions/) | Feature endpoints, input/output schemas, business operations, and SQL |

@@ -63,6 +63,7 @@ class VapiWebhookHandler:
         self.call_envelope = CallEnvelopeProcessor(settings.service_name)
 
     async def handle(self, body: dict) -> dict:
+        body = normalizer.remove_unstorable_characters(body)
         message = body.get("message")
         if not isinstance(message, dict) or not message.get("type"):
             raise InvalidWebhookError("Body must look like {'message': {'type': ...}}")
@@ -170,11 +171,19 @@ class VapiWebhookHandler:
             agent_config = await self.live_lookup.load_config_for_call(
                 self.database, resolution.tenant_id, call
             )
+        agent_config = await self.live_lookup.keep_permitted_tools(
+            self.database, resolution.tenant_id, agent_config
+        )
+        # After the transaction: a slow or failing lookup must not hold or break the call's row.
+        company_context = await self.live_lookup.load_company_context(
+            self.database, resolution.tenant_id, call
+        )
         assistant = build_assistant(
             agent_config,
             server_url=f"{self.settings.public_webhook_url}/webhooks/vapi",
             webhook_secret=self.settings.vapi_webhook_secret,
             customer_name=customer_name,
+            company_context=company_context,
         )
         return {"assistant": assistant}
 

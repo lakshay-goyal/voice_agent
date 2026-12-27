@@ -4,6 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from services.api_service.webhooks.normalizer import read_call_info
 from services.voice_simulator import routes
 from services.voice_simulator.call_registry import CallRegistry
 from services.voice_simulator.call_session import OUTBOUND_CALL_TYPE, CallSession
@@ -47,6 +48,18 @@ def test_same_dial_key_returns_the_same_call(client_and_started):
     }
 
 
+def test_outbound_webhooks_carry_metadata_on_the_assistant_like_real_vapi(client_and_started):
+    client, started_calls = client_and_started
+    metadata = {"call_id": "c-1", "dial_idempotency_key": "dial-1"}
+    client.post("/calls", json={"customer_phone": "+15551234567", "metadata": metadata})
+
+    vapi_call = started_calls[0].to_vapi_call()
+    assert "metadata" not in vapi_call
+    assert vapi_call["assistant"]["metadata"] == metadata
+    # The api must still find its call from this shape.
+    assert read_call_info({"call": vapi_call}).our_call_id == "c-1"
+
+
 def test_different_dial_keys_make_different_calls(client_and_started):
     client, started_calls = client_and_started
     first = client.post(
@@ -79,7 +92,8 @@ def test_inbound_sends_the_dialled_tenant_line(client_and_started):
     vapi_call = started_calls[0].to_vapi_call()
     assert vapi_call["phoneNumber"] == {"id": "sim-phone-globex", "number": "+15550000002"}
     assert vapi_call["phoneNumberId"] == "sim-phone-globex"
-    assert vapi_call["metadata"] == {}
+    # Real Vapi has no call.metadata, and it knows nothing of ours about an inbound call.
+    assert "metadata" not in vapi_call and "assistant" not in vapi_call
 
 
 def test_inbound_defaults_to_the_acme_line(client_and_started):

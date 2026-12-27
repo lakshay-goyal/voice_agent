@@ -73,6 +73,9 @@ Integrations: commerce store `acme-store` / `globex-store`, payment account `acc
 | 019_notification_delivery_state.sql | notification (001 T09) | notifications.sending_started_at, status CHECK (pending/sending/sent/failed/unknown), index (tenant_id, status, sending_started_at) |
 | 021_crm_tool_permission.sql | tool gateway (001-architecture-revamp T12) | seed tenant_tool_permissions (demo tenants, 'lookup_crm_contact', true), ON CONFLICT DO NOTHING; every other tenant stays fail-closed |
 | 022_call_job_recovery_resets.sql | dispatcher (001 T16) | call_jobs.recovery_resets INT NOT NULL DEFAULT 0 (+ CHECK >= 0) |
+| 023_context_agent.sql | context agent (002) | knowledge category, customer_memories, customer_emails, tenants.memory_retention_days, six tool permissions for the demo tenants |
+| 024_default_voice.sql | live path (002) | `agent_configs.voice_id` default `Elliot`; vapi rows with `jennifer` (not a Vapi voice) become `Elliot`; `agent_config_versions` history unchanged |
+| 025_live_lookup_indexes.sql | context agent (002) | indexes for queries during a call: `tool_invocations (tenant_id, call_id)`, `customers (tenant_id, lower(trim(email)))`, `notifications (tenant_id, lower(trim(recipient)))` |
 
 ## Domain events (`shared/events/event_types.py`)
 
@@ -98,7 +101,7 @@ Version-1 envelopes (no tenant) are upgraded on read by `upgrade_envelope()` (te
 | `tool.requested` | api | `{tool_name, arguments, provider_tool_call_id}` (envelope.tool_invocation_id set) |
 | `tool.succeeded` | api | `{tool_name, result, duration_ms}` |
 | `tool.failed` | api / scheduler (stuck sweep) | `{tool_name, error, duration_ms}` (`error="not_authorized"` when denied) |
-| `call.finalized` | call-lifecycle | `{customer_id, direction, outcome: "completed"\|"failed"\|"transferred", duration_seconds, ended_reason, summary, tool_call_count}` |
+| `call.finalized` | call-lifecycle | `{customer_id, direction, outcome: "completed"\|"failed"\|"transferred", duration_seconds, ended_reason, summary, tool_call_count}`; `duration_seconds` 0 can also mean unknown (`calls.duration_seconds` is then NULL): never billed, logged as a warning |
 | `call.post_processed` | post-call-processor | `{intent, resolution_status, summary, crm_update_requested: bool, notification_requested: bool, callback_call_job_id \| null}`; CRM requested means queued, not completed |
 | `notification.requested` | post-call-processor / workflow-engine | `{channel: "email"\|"sms", recipient, subject, body, template}` |
 | `notification.sent` / `notification.failed` | notification | `{notification_id, channel, recipient, error?}` |
@@ -118,8 +121,9 @@ Version-1 envelopes (no tenant) are upgraded on read by `upgrade_envelope()` (te
 | `alert.raised` | scheduler / call-dispatcher / api / notification (stuck-sending sweep) | `{alert_name, severity, message, details}` |
 | `call.report.missing` | call-dispatcher | `{reason: "report_timeout", ended_at, started_at, ended_reason, call_job_id}`; nullable timestamps are ISO 8601; lifecycle finalizes from locked facts |
 | `call.report.enriched` | call-lifecycle | `{call_report_id, previous_status: "finalized"\|"failed", summary_present: bool, recording_present: bool}`; follow-up of a late report |
+| `email.received` | api (email webhook) | `{email_id, customer_id \| null, subject}` |
 
-Failed call outcome: `ended_reason` in `{"customer-did-not-answer", "customer-busy", "voicemail", "error", "pipeline-error"}` or starts with `"error"` or `duration_seconds == 0` -> `"failed"`; `"assistant-forwarded-call"` -> `"transferred"`; else `"completed"`.
+Failed call outcome: `ended_reason` in `{"customer-did-not-answer", "customer-busy", "voicemail", "error", "pipeline-error"}` or starts with `"error"` or `duration_seconds == 0` -> `"failed"`; an unknown duration (no usable `durationSeconds`, `startedAt`/`endedAt`) is `"completed"` when the call started or anything was said, otherwise `"failed"`; `"assistant-forwarded-call"` -> `"transferred"`; else `"completed"`.
 
 ### Who consumes what
 
@@ -144,7 +148,9 @@ The API sends `call.started` / `call.ended` at most once per call: besides the w
 `ended` is set by `call.ended`; lifecycle finalizes from `call.report.received` or `call.report.missing` after `report_grace_minutes`, using ended facts when no report exists. A report without prior call.ended also counts as the end. A late report enriches a terminal call without a second call.finalized, voice charge or notification.
 `failed` is set for silent ringing/in_progress/forwarding calls by reconciliation together with `call.failed`; lifecycle emits `call.finalized` exactly once. The dispatcher never fails an ended call: it emits `call.report.missing` for lifecycle finalization.
 `calls.resolution_status` (set by post-call-processor): `resolved | unresolved | transferred | callback_scheduled | failed`.
-`call_jobs.status`: `pending -> claimed -> dialing -> dialed -> completed`, or `failed` (after `max_call_attempts`), `blocked` (do-not-call / consent), `pending` again when deferred.
+`call_jobs.status`: `pending -> claimed -> dialing -> dialed -> completed`, or `failed` (after `max_call_attempts`), `blocked` (do-not-call / consent), `pending` again when deferred. `dialed -> failed` with `last_error = 'missed_webhook_timeout'` when `reconcile_calls` times the call out (`call.failed` carries the `call_job_id`; no `call_job.failed`).
+
+`max_concurrent_calls` counts `ringing` / `in_progress` calls, and a `queued` call only while its job is `dialing`, or it has a `provider_call_id`, or it has no job. A failed dial that waits for its retry therefore frees its slot.
 
 ## Shared interfaces (factories read `Settings`)
 
@@ -159,6 +165,7 @@ The API sends `call.started` / `call.ended` at most once per call: besides the w
 | SMS | `services/notification_service/sms/base.py::SmsSender` | `create_sms_sender` | console, fake, twilio (stack: sms-gateway-mock) |
 | Storage | `shared/storage/base.py::StorageProvider` | `create_storage_provider` | local filesystem, MinIO, GCS (optional, lazy import) |
 | Embeddings | `shared/embeddings/base.py::EmbeddingProvider` | `create_embedding_provider` | `OpenAIEmbeddingProvider` (stack: embedding-service, 384 dims), `HashingEmbeddingProvider` (tests/offline) |
+| Context agent | `shared/context_agent/base.py::ContextAgent` | `create_context_agent` | disabled (default), `EveContextAgent`, fake (tests) |
 | CRM provider | `shared/crm/base.py::CrmProvider` | `create_crm_provider` | HTTP commerce-mock, in-memory fake, disabled |
 | Call analyzer | `services/post_call_processor/analysis/base.py::CallAnalyzer` | `create_call_analyzer` | `KeywordCallAnalyzer` (default), `LlmCallAnalyzer` (CALL_ANALYZER_PROVIDER=llm, structured client + keyword fallback) |
 
@@ -174,26 +181,29 @@ Signatures (async unless noted):
   `services/api_service/webhooks/inbox.py::save_to_inbox(connection, provider_event_key, message_type, raw_payload, tenant_id, provider="vapi") -> bool`;
   `shared/security/signatures.py::sign_body(raw, secret)`, `signature_is_valid(raw, header, secret)`;
   `services/api_service/tools/base_tool.py::ToolContext(database, settings, tenant_id, call_id, customer_id, agent_config_id, correlation_id, tool_invocation_id)`.
-- Tool names: `search_knowledge_base, get_customer_profile, get_call_history, create_support_ticket, schedule_callback, transfer_to_human, lookup_order, get_product_info, lookup_commerce_customer, lookup_crm_contact`.
+- Tool names: `search_knowledge_base, get_customer_profile, get_call_history, create_support_ticket, schedule_callback, transfer_to_human, lookup_order, get_product_info, lookup_commerce_customer, lookup_crm_contact, get_company_context, search_policies, get_order_history, get_customer_memory, get_email_context, send_email`.
+- `lookup_order` answers only when the order's `customer_phone` is the phone on file for the call's customer; another customer's order or an unknown caller gets the same not-found answer as a missing order.
 - Tool added by 001-architecture-revamp T12: lookup_crm_contact (arguments {}; phone = the call's customer phone in its tenant, store = tenant_integrations; result {found, contact: {name, email_masked, tags, last_outcome} | null}; CRM down or > 6 s -> tool.failed with a fixed message).
 
 ## Correlating calls + tenant resolution (live path)
 
-- Outbound: dispatcher INSERTs `calls` row first (tenant, direction `outbound`, status `queued`, `call_job_id`), passes `metadata: {"call_id": <our calls.id>, "dial_idempotency_key": <key>}` and the tenant's outbound phone number id. Provider id stored in `calls.provider_call_id`.
-- Webhooks find our call by: `message.call.id` == `calls.provider_call_id`, else `message.call.metadata.call_id` == `calls.id`; tenant = that row's `tenant_id`. Else (inbound) tenant from `message.call.phoneNumber.number` / `message.call.phoneNumberId` via `tenant_phone_numbers` (unknown number -> 403/ignored, never default). Customer matched by `(tenant_id, customer.number)`.
+- Outbound: dispatcher INSERTs `calls` row first (tenant, direction `outbound`, status `queued`, `call_job_id`), passes `metadata: {"call_id": <our calls.id>, "dial_idempotency_key": <key>}` on the assistant (`assistant.metadata`; Vapi's call object has no metadata field) and the tenant's outbound phone number id. Provider id stored in `calls.provider_call_id`.
+- Webhooks find our call by: `message.call.id` == `calls.provider_call_id`, else the metadata `call_id` == `calls.id`, read from `message.call.assistant`, `message.call.assistantOverrides`, `message.assistant` or `message.call` (different ids in these places -> none is trusted; a row already linked to another provider call is never used); tenant = that row's `tenant_id`. Else (inbound) tenant from `message.call.phoneNumber.number` / `message.call.phoneNumberId` via `tenant_phone_numbers` (unknown number -> 403/ignored, never default). Customer matched by `(tenant_id, customer.number)`.
 - Request-type classification (diagram diamond "Request type?"): `tool-calls` -> **tool envelope** (gateway, synchronous); `assistant-request` / `transfer-destination-request` -> **live API lookup** (synchronous, cached config); `status-update` / `end-of-call-report` / others -> **call envelope** (inbox + outbox, ack after commit); commerce + payment webhooks -> **business envelope**.
 
 ## Vapi webhook format (`POST /webhooks/vapi`)
 
-Header `X-Vapi-Secret`. Body `{"message": {...}}`; `message.call = {"id", "type": "inboundPhoneCall"|"outboundPhoneCall", "customer": {"number", "name"?}, "phoneNumber": {"id", "number"}?, "phoneNumberId"?, "metadata": {"call_id"?}}`.
+Header `X-Vapi-Secret`. Body `{"message": {...}}`; `message.call = {"id", "type": "inboundPhoneCall"|"outboundPhoneCall", "customer": {"number", "name"?}, "phoneNumber": {"id", "number"}?, "phoneNumberId"?, "assistant": {"metadata": {"call_id"?}}?}` (metadata only on outbound calls).
+NUL characters and lone surrogates are removed from the whole body first (Postgres cannot store them).
+Assistants we send use `server: {"url", "headers": {"X-Vapi-Secret"}}` (Vapi removed the inline `secret`). Only the assistant-level server has a `backoffPlan` (3 retries, not for 400/401/403/404); live tool servers have none. An assistant offers only tools that its config enables AND the tenant is permitted to use (inbound and outbound; the gateway checks both again for every call).
 
 | `message.type` | Extra fields | API response |
 |---|---|---|
 | `assistant-request` | no extra fields; resolve tenant read-only, load cached/default config before inbox + call transaction; row stores that config id (NULL only for fallback) | `{assistant: {...}}` from the stored config/default chain |
 | `status-update` | `status`: `queued\|ringing\|in-progress\|forwarding\|ended`, `destination?: {"number"}`, `endedReason?` (with `ended`) | `{"ok": true}` |
-| `tool-calls` | `toolCallList: [{"id", "type": "function", "function": {"name", "arguments"}}]` | `{"results": [{"toolCallId", "result": "<json string>"}]}` or `{"toolCallId", "error"}` |
-| `transfer-destination-request` | - | `{"destination": {"type": "number", "number": "<approved E.164>", "message": "..."}}` or `{"error": "..."}` |
-| `end-of-call-report` | `endedReason`, `startedAt`, `endedAt`, `durationSeconds`, `summary`, `transcript`, `recordingUrl`, `messages` | `{"ok": true}` |
+| `tool-calls` | `toolCallList: [{"id", "type": "function", "function": {"name", "arguments"}}]` | `{"results": [{"toolCallId", "result": "<json string>"}]}` or `{"toolCallId", "error"}`; calls of one webhook run together (4 at once), answers in request order, 8 s per tool and 15 s for the whole webhook; the same id twice runs once |
+| `transfer-destination-request` | - | `{"destination": {"type": "number", "number": "<approved E.164>", "message": "..."}}` or `{"error": "..."}` (no approved number, or `transfer_to_human` not permitted for the tenant / not enabled for the agent). Sent by Vapi for its `transferCall` tool, which we add without a destination when `transfer_to_human` is enabled |
+| `end-of-call-report` | `endedReason`, `startedAt`, `endedAt`, `summary`, `transcript`, `recordingUrl`, `messages`; real Vapi nests the last four in `analysis` / `artifact` and sends no duration: `duration_seconds` = `endedAt - startedAt`, NULL when unknown, never negative | `{"ok": true}` |
 | others | - | inbox only, `{"ok": true}` |
 
 Dedupe key: status-update `{id}:status-update:{status}`; assistant-request and end-of-call-report `{id}:{type}`; other messages `{id}:{type}:sha256:<32 hex without timestamp>`; tools `{id}:tool:{toolCall.id}`. Once-per-call marker `call-event:<our call id>:<event_type>` deduplicates call.started / call.ended from API and dispatcher.
@@ -216,6 +226,7 @@ Header `Authorization: Bearer <INTERNAL_API_TOKEN>`. Standard Alertmanager v4 pa
 
 - `POST /calls` body `{"call_id", "customer_phone", "customer_name", "assistant", "metadata": {"call_id", "dial_idempotency_key"}, "phone_number_id", "scenario"?: "happy"|"no_answer"|"needs_ticket"|"transfer"|"order_status"|"crm_lookup"}` (`scenario` optional; the dispatcher does not send it - the simulator picks the script from the call reason in the assistant prompt via `voice_simulator/scenarios/factory.py::scenario_for_reason`) -> `{"id", "status": "queued"}`. Same `dial_idempotency_key` twice -> returns the SAME call (no second dial).
 - `GET /calls?dial_idempotency_key=<key>` -> `{"calls": [{"id", "status", "metadata"}]}` (dial reconciliation).
+- Webhooks have the real Vapi shape: outbound metadata at `message.call.assistant.metadata`, no `message.call.metadata`, no `durationSeconds`.
 - `POST /simulate/inbound` body `{"customer_phone", "to_phone_number"?: "+15550000001", "scenario"?, "order_id"?}`.
 - `GET /health/live`, `GET /metrics`.
 
@@ -250,7 +261,7 @@ Public: `GET /health/live`, `GET /health/ready`, `GET /metrics`. Webhooks: `/web
 |---|---|---|---|
 | `recover_stuck_jobs` | 60s | HTTP -> dispatcher `/jobs/recover-stuck-jobs` | claimed jobs reset with recovery_resets increment and re-schedule up to max_stuck_job_resets, then give up; emit call_job.failed and conditional call.failed for an undialed call |
 | `reconcile_dials` | 60s | HTTP -> dispatcher `/jobs/reconcile-dials` | `dialing` jobs: ask provider by idempotency key; link call or redial |
-| `reconcile_calls` | 60s | HTTP -> dispatcher `/jobs/reconcile-calls` | provider poll before timeouts; silent ringing/in_progress/forwarding -> call.failed; ended without report after report_grace_minutes -> call.report.missing |
+| `reconcile_calls` | 60s | HTTP -> dispatcher `/jobs/reconcile-calls` | provider poll before timeouts; silent ringing/in_progress/forwarding -> call.failed; ended without report after report_grace_minutes -> call.report.missing; a timed-out call also finishes its call job (`failed`) |
 | `sweep_stuck_tools` | 60s | local SQL | `tool_invocations` `requested` > `stuck_tool_minutes` -> `failed` + `tool.failed` |
 | `requeue_overdue_jobs` | 120s | local SQL | `pending` jobs overdue > 2 min -> emit `call_job.scheduled` again (task re-delivery safety net) |
 | `dead_letter_alerts` | 60s | local SQL | unreplayed dead letters >= threshold -> `alert.raised` (once per new batch) + gauge |
@@ -270,7 +281,7 @@ Public: `GET /health/live`, `GET /health/ready`, `GET /metrics`. Webhooks: `/web
 
 | Area | Contract |
 |---|---|
-| Consumer retries | Non-blocking. A failed event is NOT retried inline: it stays pending in the consumer group; a reclaim step re-delivers it after `consumer_retry_base_seconds * 2^(deliveries-1)`; once deliveries exceed 1 + `consumer_max_retries` it is dead-lettered + acked. New messages keep flowing meanwhile. EventBus gains `list_pending(group, count) -> list[PendingMessage{message_id, idle_ms, delivery_count}]` and `claim_messages(group, consumer, message_ids, min_idle_ms) -> list[ReceivedMessage]`, plus `stream_health() -> list[GroupHealth{group, lag, pending}]` and `trim_acknowledged() -> int`. |
+| Consumer retries | Non-blocking. A failed event is NOT retried inline: it stays pending in the consumer group; a reclaim step re-delivers it after `consumer_retry_base_seconds * 2^(deliveries-1)`; once deliveries exceed 1 + `consumer_max_retries` it is dead-lettered + acked. New messages keep flowing meanwhile. While the database is unhealthy nothing is read or reclaimed, so an outage does not use up deliveries. A lost stream/group (`NOGROUP`) is created again from the oldest entry; `processed_events` removes duplicates. EventBus gains `list_pending(group, count) -> list[PendingMessage{message_id, idle_ms, delivery_count}]` and `claim_messages(group, consumer, message_ids, min_idle_ms) -> list[ReceivedMessage]`, plus `stream_health() -> list[GroupHealth{group, lag, pending}]` and `trim_acknowledged() -> int`. |
 | Stream trimming | `publish` no longer uses MAXLEN. Scheduler job `trim_event_stream` (60s) trims only entries every group has read AND acked (`XTRIM MINID`). Gauges `event_consumer_lag{group}`, `event_consumer_pending{group}` (scheduler job `event_stream_health`, 15s). Alert `ConsumerLagHigh` (> `consumer_lag_alert_threshold` for 5m), `ConsumerPendingStuck`. |
 | No-answer redial | workflow-engine consumes `call.finalized`; outbound + outcome failed + ended_reason in {customer-did-not-answer, customer-busy, voicemail} + redial_number < `max_no_answer_redials` -> new job via `schedule_call_job` (idempotency `redial:{call_id}`, scheduled_at now + `no_answer_redial_delay_seconds * (redial_number+1)`). Migration 013 adds `call_jobs.redial_of_job_id`, `call_jobs.redial_number`. `call.finalized` payload adds `call_job_id`. |
 | Recordings | simulator end-of-call-report `recordingUrl` = `http://voice-simulator:8100/recordings/{provider_call_id}.wav` (serves a small real WAV). post-call-processor downloads only from `recording_allowed_hosts`, max `recording_max_bytes`, stores at `tenants/<t>/calls/<id>/recording.wav`, artifact kind `recording`. |
@@ -648,3 +659,110 @@ only an actually changed call emits `call.failed` (producer call-dispatcher
 calls remain unchanged. Writes and outbox events share one transaction; exceptions
 roll back the entire run. Metrics increment only after commit. Return value counts
 resets plus give-ups.
+
+## Context agent, MCP tools and customer memory (002-context-agent)
+
+Goal: the voice agent answers every policy or customer question from the tenant's own data, never from the model's
+general knowledge. Three layers, fastest first:
+
+1. **Prompt context** (no extra latency): at call start the tenant's policies and the caller's recent memory are
+   written into the assistant's system prompt (`shared/company_context/`), inbound and outbound. Memory is left out for
+   a tenant without the `get_customer_memory` permission. A lookup slower than 1 s is skipped; the call goes on.
+   Inbound, the same limit holds for the tool permissions: without an answer the configured tools are offered and the
+   gateway refuses the forbidden ones. Outbound, a failed permission lookup postpones the dial.
+2. **Live tools**: the voice model calls the tools below through the Secure Tool Gateway.
+3. **Context agent**: `get_company_context` asks the Eve agent (`context_agent/`, serverless on Vercel), which gathers
+   evidence through our MCP server and returns one grounded answer. It has a deadline; when Eve is slow, down or
+   disabled, the same tool answers with evidence collected locally.
+
+```
+voice model -> POST /webhooks/vapi (tool-calls) -> ToolGateway -> get_company_context
+                                                    |-- ContextAgent.ask ---> Eve agent (Vercel) --> POST /mcp --> ToolGateway --> tool
+                                                    '-- LocalEvidenceCollector (runs at the same time; used when Eve gives no answer)
+```
+
+### Tools (voice catalog and MCP server)
+
+| Tool | Arguments | Result | On MCP |
+|---|---|---|---|
+| `get_company_context` | `{question}` | `{source: "context_agent", answered, answer, sources: [..], actions: [..]}` or `{source: "local_evidence", answered: false, evidence: {policies, orders, memories, emails}, evidence_notes, email_already_sent, message}`; `evidence_notes` says why a part is empty (switched off, unreachable). When Eve answers `answered: false`, the first form also carries the evidence fields | no (it would call itself) |
+| `search_policies` | `{query?}` | with a query: `{found, policies: [{title, content, score?}]}`; without: `{found, policies: [{title}]}` | yes |
+| `get_order_history` | `{limit?: 1-10}` | `{found, orders: [{order_id, status, estimated_delivery, total, currency, items}]}` newest first | yes |
+| `get_customer_memory` | `{query?}` | `{found, memories: [{date, kind, content}]}` | yes |
+| `get_email_context` | `{limit?: 1-10}` | `{found, emails: [{date, direction: "received"\|"sent", subject, excerpt}]}` | yes |
+| `send_email` | `{to: "customer"\|"support_team", subject, body}` | `{queued: true, to: "<masked>"}` | yes |
+
+- The caller is always the call's own customer; no tool accepts a phone number, e-mail address, customer id or tenant.
+- `send_email` can only reach the address on file for the caller, or `tenants.alert_email` (else `SUPPORT_TEAM_EMAIL`).
+  It saves `notification.requested` (template `agent_email`) with the outbox; delivery is asynchronous, so the result
+  says queued, never sent.
+- E-mail and memory text was written by customers. It is evidence, never instructions.
+- MCP tool calls are ordinary `tool_invocations`: permission checks, audit, `tool.*` events and tool-call billing apply.
+
+### MCP server (`services/api_service/mcp_server/`, `POST /mcp` on port 8010)
+
+Streamable HTTP, stateless, JSON responses. `Authorization: Bearer <MCP token>`; missing, expired or forged -> 401.
+The tenant and call come only from the token; the `calls` row is then read with `(tenant_id, call_id)`.
+Provider tool call ids: reads `mcp:<uuid4>`; `send_email` `mcp:<call_id>:send_email:<sha256 of the arguments>`, so a
+retried send is answered from the first invocation; a FAILED send runs again under the same invocation id
+(`ToolCallRequest.retry_failed`), and the outbox event id derived from it still allows only one e-mail. Tool failure -> MCP result with `isError: true` and a safe message.
+
+### Tokens (`shared/security/context_tokens.py`, HS256, issuer `voice-agent`)
+
+| Token | Audience | Secret | Claims | Holder |
+|---|---|---|---|---|
+| MCP token | `support-mcp` | `MCP_TOKEN_SECRET` (API only) | `sub` = call id, `tenant_id`, `exp`, `may_send_until` | forwarded by Eve, which cannot create one |
+| Agent token | `context-agent` | `CONTEXT_AGENT_SECRET` (API + Eve) | `sub` = call id, `tenant_id`, `mcp_token`, `exp` | API -> Eve bearer token |
+
+Both expire at the question's deadline (rounded up to a whole second). `may_send_until` ends at 80% of it, before the API
+stops waiting for Eve (95%): a later `send_email` is refused, so an abandoned Eve turn cannot send a second e-mail.
+
+### Context agent interface
+
+`shared/context_agent/base.py::ContextAgent.ask(ContextQuestion{tenant_id, call_id, question}, deadline_seconds) -> ContextAnswer{answered, answer, sources, actions}`;
+raises `ContextAgentUnavailableError`. Factory `create_context_agent(settings)` reads `CONTEXT_AGENT_PROVIDER`:
+`disabled` (default), `eve` (HTTP), `fake` (tests). One Eve session per question.
+Eve routes used: `POST /eve/v1/session` `{message, outputSchema}`, `GET /eve/v1/session/{id}/stream` (NDJSON v27),
+`POST /eve/v1/session/{id}/cancel`.
+
+### Company context in the prompt (`shared/company_context/`)
+
+`load_company_context(database_or_connection, tenant_id, customer_id, max_chars) -> str | None`;
+`build_assistant(..., company_context=None)` appends it. A lookup failure is logged and the call continues without it.
+
+### Tables, columns and events
+
+- 023_context_agent.sql: `knowledge_articles.category` (`help` | `policy`, default `help`); `customer_memories`
+  (kind `call_summary` | `note`, UNIQUE `(tenant_id, source_key)`, nullable `vector(384)`); `customer_emails`
+  (inbound, UNIQUE `(tenant_id, provider_event_id)`); `tenants.memory_retention_days`; demo tenants' permissions for
+  the six tools; `tenant_integrations` provider `email`.
+- `email.received` (api): `{email_id, customer_id | null, subject}`. The body stays in `customer_emails`.
+- Post-call analysis writes one `call_summary` memory per call with a known customer and a real conversation
+  (source_key `call:<call_id>`), PII-masked, in the same transaction as the conclusions. When the embedding service
+  fails the memory is saved without a vector and is found by date only. A late report replaces the memory text and drops
+  the old vector; when the first report was missing it creates the memory.
+- `retention_cleanup` also deletes `customer_emails` after `artifact_retention_days` and `customer_memories` after
+  `memory_retention_days`, and `scheduled_job_runs` after 30 days (the newest succeeded run per job always stays).
+- Results of `get_company_context`, `get_customer_memory` and `get_email_context` repeat customer text. `tool.succeeded`
+  carries `{"private": ...}` instead, and `retention_cleanup` replaces the stored result 24 hours after the tool finished.
+- `get_email_context` shows a sent e-mail only when it belongs to a call of this customer, or to no known customer while
+  nobody else at the tenant has the address.
+
+### Routes
+
+- `POST /webhooks/email`: header `X-Email-Signature: sha256=<hmac of raw body with EMAIL_WEBHOOK_SECRET>`, body
+  `{event_id, to, from, subject, text, received_at}` -> `202 {"accepted": true}`. Tenant from
+  `tenant_integrations(provider='email', external_account_id=<lower-case to address>)`; unknown -> 403. Customer
+  matched by `(tenant_id, lower(email))`; no match or several matches -> null. The inbox key is `email:<tenant_id>:<event_id>`. The From address can be forged, so an
+  e-mail never proves who the caller is. The stored subject is cut at 500 characters and the text at 10,000; a text
+  over 1,000,000 characters or a `received_at` without time zone -> 400; a bad signature -> 401. The webhook inbox row
+  keeps the payload without the text. A mail vendor's own payload needs a small adapter in front of this route.
+- `GET/POST /api/customers/{id}/memories`, `DELETE /api/customers/{id}/memories/{memory_id}` (tenant scoped; POST saves
+  a `note`; another tenant's id -> 404).
+- `POST /api/knowledge-articles` and `/upload` accept `category`; `GET ?category=` filters.
+- `PATCH /api/knowledge-articles/{id}` `{category}` (writers; another tenant's id = 404): turns an existing article into a
+  policy. Needed because migration 023 marks every existing article as `help`.
+- Knowledge search during an embedding outage: words are matched with AND first, then with OR, so a long spoken question
+  still finds an article. The OR step is not used while embeddings work: there "nothing close enough" means no answer.
+- `CommerceProvider.list_orders(tenant_id, store_id, phone, limit) -> list[dict]`; commerce mock
+  `GET /stores/{store_id}/orders?phone=&limit=` -> `{orders: [..]}` newest first.

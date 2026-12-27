@@ -14,6 +14,8 @@ import asyncio
 from datetime import datetime, timezone
 from uuid import uuid4
 
+import pytest
+
 from services.api_service.webhooks import call_envelope
 from services.api_service.webhooks.call_envelope import (
     CallEnvelopeProcessor,
@@ -22,6 +24,7 @@ from services.api_service.webhooks.call_envelope import (
     build_call_started_payload,
     iso_to_datetime,
 )
+from services.call_lifecycle.outcome import OUTCOME_COMPLETED, decide_call_outcome
 from shared.events import EventType
 
 TENANT_ID = uuid4()
@@ -147,7 +150,50 @@ def test_report_payload_reads_real_vapi_nested_fields():
     assert payload["summary"] == "Nested summary"
     assert payload["transcript"] == "Nested transcript"
     assert payload["recording_url"] == "http://x/r.wav"
-    assert payload["duration_seconds"] == 0
+    assert payload["duration_seconds"] is None  # no duration and no times: unknown, not "0 seconds"
+
+
+def test_report_without_a_duration_uses_start_and_end():
+    """Real Vapi sends no durationSeconds. Recording 0 made the call "failed" and never billed it."""
+    message = report_message()
+    del message["durationSeconds"]
+    message["startedAt"] = "2026-11-19T22:30:50.903Z"
+    message["endedAt"] = "2026-11-19T22:31:11.254Z"
+
+    duration_seconds = build_call_report_payload(message)["duration_seconds"]
+
+    assert duration_seconds == 20
+    assert decide_call_outcome("customer-ended-call", duration_seconds) == OUTCOME_COMPLETED
+
+
+@pytest.mark.parametrize(
+    "times",
+    [
+        {"startedAt": None},
+        {"endedAt": None},
+        {"startedAt": "not a date"},
+        {"endedAt": "2023-12-31T10:00:00Z"},  # ended before it started
+    ],
+)
+def test_unknown_duration_stays_unknown_and_is_never_negative(times):
+    message = {**report_message(), **times}
+    del message["durationSeconds"]
+
+    duration_seconds = build_call_report_payload(message)["duration_seconds"]
+
+    assert duration_seconds is None
+    assert decide_call_outcome("customer-ended-call", duration_seconds) == OUTCOME_COMPLETED
+
+
+@pytest.mark.parametrize("reported", ["soon", -5, float("nan"), float("inf"), None])
+def test_unusable_reported_duration_falls_back_to_the_times(reported):
+    message = {**report_message(), "durationSeconds": reported}
+    assert build_call_report_payload(message)["duration_seconds"] == 120
+
+
+def test_reported_zero_seconds_is_kept():
+    message = {**report_message(), "durationSeconds": 0}
+    assert build_call_report_payload(message)["duration_seconds"] == 0
 
 
 def test_iso_to_datetime():

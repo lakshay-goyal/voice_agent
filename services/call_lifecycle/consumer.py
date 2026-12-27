@@ -186,7 +186,16 @@ class CallLifecycleConsumer(BaseEventConsumer):
 
         # Re-read so the finalizer sees the report we just saved.
         updated_call = await repository.lock_call(connection, tenant_id, event.call_id)
-        outcome = decide_call_outcome(ended_reason, duration_seconds)
+        if duration_seconds is None:
+            # The column stays NULL; call.finalized says 0, so usage metering bills no talk time.
+            logger.warning(
+                "report has no known duration, talk time is not billed",
+                extra={"tenant_id": tenant_id, "call_id": event.call_id},
+            )
+        had_conversation = bool(
+            updated_call["started_at"] or payload.get("transcript") or payload.get("messages")
+        )
+        outcome = decide_call_outcome(ended_reason, duration_seconds, had_conversation)
         await self.finalizer.finalize(event, connection, updated_call, outcome, ended_reason)
 
     async def handle_call_report_missing(self, event: DomainEvent, connection: asyncpg.Connection) -> None:
@@ -349,7 +358,10 @@ class CallLifecycleConsumer(BaseEventConsumer):
 
 
 def _to_int_or_none(value) -> int | None:
-    """Durations may arrive as 12.7 or "12"; the database column is an INT."""
+    """Durations may arrive as 12.7 or "12"; the database column is an INT. Unreadable = unknown."""
     if value is None or value == "":
         return None
-    return int(round(float(value)))
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None

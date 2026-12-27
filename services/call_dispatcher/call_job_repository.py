@@ -152,6 +152,33 @@ async def reset_claimed_job(
     return dict(row) if row is not None else None
 
 
+async def fail_dialed_job(
+    tenant_id: str | UUID,
+    connection: asyncpg.Connection,
+    job_id: str | UUID,
+    call_id: str | UUID,
+    error: str,
+) -> bool:
+    """
+    Finish the 'dialed' job of a call that failed. Returns False if there was nothing to finish.
+
+    `call_id` must still be the job's current call: an older call of the same job may time
+    out while the job is already waiting for, or running, a newer dial.
+    """
+    finished_job_id = await connection.fetchval(
+        """
+        UPDATE call_jobs SET status = 'failed', last_error = $4, updated_at = now()
+        WHERE id = $1 AND tenant_id = $2 AND call_id = $3 AND status = 'dialed'
+        RETURNING id
+        """,
+        job_id,
+        tenant_id,
+        call_id,
+        error,
+    )
+    return finished_job_id is not None
+
+
 async def fail_undialed_call(
     tenant_id: str | UUID,
     connection: asyncpg.Connection,

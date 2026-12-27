@@ -40,6 +40,25 @@ async def insert_tool_invocation(
     )
 
 
+async def reopen_failed_invocation(
+    connection: asyncpg.Connection, tenant_id: UUID, provider_tool_call_id: str
+) -> UUID | None:
+    """
+    Give a failed tool call another try under the SAME invocation id; None when it did not fail.
+    The status check makes sure that only one of several simultaneous retries runs.
+    """
+    return await connection.fetchval(
+        """
+        UPDATE tool_invocations
+        SET status = 'requested', error_message = NULL, finished_at = NULL, started_at = now()
+        WHERE tenant_id = $1 AND provider_tool_call_id = $2 AND status = 'failed'
+        RETURNING id
+        """,
+        tenant_id,
+        provider_tool_call_id,
+    )
+
+
 async def mark_tool_succeeded(
     connection: asyncpg.Connection, tenant_id: UUID, invocation_id: UUID, result: dict
 ) -> bool:
@@ -164,6 +183,55 @@ async def list_finalized_calls(
         tenant_id,
         customer_id,
         exclude_call_id,
+        limit,
+    )
+
+
+async def get_tenant_alert_email(database: Database, tenant_id: UUID) -> str | None:
+    """The tenant's own support mailbox (None = use the platform's SUPPORT_TEAM_EMAIL)."""
+    return await database.fetchval("SELECT alert_email FROM tenants WHERE id = $1", tenant_id)
+
+
+async def list_emails_sent_to_customer(
+    database: Database, tenant_id: UUID, customer_id: UUID, limit: int
+) -> list[asyncpg.Record]:
+    """
+    E-mails that really left, to this customer's own address, newest first.
+
+    Two customers may share an address (a family, a company), so the address alone proves
+    nothing: the e-mail must come from a call of THIS customer. An e-mail that belongs to no
+    known customer's call counts only when nobody else at the tenant has the address.
+    """
+    return await database.fetch(
+        """
+        SELECT notification.subject, notification.body,
+               COALESCE(notification.sent_at, notification.created_at) AS sent_at
+        FROM notifications notification
+        JOIN customers customer
+          ON customer.tenant_id = notification.tenant_id
+         AND lower(trim(customer.email)) = lower(trim(notification.recipient))
+        LEFT JOIN calls call
+          ON call.tenant_id = notification.tenant_id AND call.id = notification.call_id
+        WHERE notification.tenant_id = $1
+          AND customer.id = $2
+          AND notification.channel = 'email'
+          AND notification.status = 'sent'
+          AND (
+              call.customer_id = customer.id
+              OR (
+                  call.customer_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM customers other
+                      WHERE other.tenant_id = $1 AND other.id <> customer.id
+                        AND lower(trim(other.email)) = lower(trim(customer.email))
+                  )
+              )
+          )
+        ORDER BY COALESCE(notification.sent_at, notification.created_at) DESC, notification.id
+        LIMIT $3
+        """,
+        tenant_id,
+        customer_id,
         limit,
     )
 

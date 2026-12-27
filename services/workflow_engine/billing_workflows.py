@@ -1,10 +1,11 @@
 """
 Billing workflow: `payment.failed` -> e-mail to the tenant's billing contact.
 
-Billing itself only records the failed payment (and retries it with the same
-idempotency key via the `reconcile_payments` scheduler job). Telling a human
-is a separate concern, so it lives here as a workflow and goes out through
-the notification service like every other message.
+Billing itself only records the failed payment. 'failed' is a final answer of the
+payment provider and is NOT charged again: the `reconcile_payments` scheduler job
+only repeats 'pending' payments (no answer yet). So a human has to act. Telling
+that human is a separate concern, so it lives here as a workflow and goes out
+through the notification service like every other message.
 """
 
 import asyncpg
@@ -28,7 +29,8 @@ def build_payment_failed_email(payload: dict) -> dict:
     body = (
         f"We could not collect the payment of {amount} {currency} for invoice {invoice_id}.\n"
         f"Reason: {error}\n\n"
-        "We will retry automatically. Please check the payment method on file."
+        "We will not try this charge again automatically. "
+        "Please check the payment method on file and contact us to settle the invoice."
     )
     return {
         "channel": "email",

@@ -24,6 +24,7 @@ Read the [codebase guide](../../docs/CODEBASE_GUIDE.md) and
 | [routes.py](routes.py) | HTTP endpoints of the simulator. They mimic the parts of the Vapi API we use (docs/CONTRACTS.md). |
 | [webhook_client.py](webhook_client.py) | Sends Vapi-shaped webhooks to our api service (POST /webhooks/vapi). |
 | [scenarios/](scenarios/) | Focused scenarios implementations and contracts |
+| [scenarios/policy_question.py](scenarios/policy_question.py) | Refund policy question answered through `get_company_context`. |
 | [scenarios/crm_lookup.py](scenarios/crm_lookup.py) | Contact lookup conversation and graceful CRM-unavailable sentence. |
 
 ## Run and verify

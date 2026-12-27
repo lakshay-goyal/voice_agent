@@ -3,6 +3,7 @@ HTTP endpoints of the fake store (see docs/CONTRACTS.md, "Commerce mock API").
 
 Lookups (used live by the agent's tools through MockHttpCommerceProvider):
     GET  /stores/{store_id}/orders/{order_id}
+    GET  /stores/{store_id}/orders?phone=&limit=
     GET  /stores/{store_id}/products/{product_id}
     GET  /stores/{store_id}/products?query=
     GET  /stores/{store_id}/customers?phone=
@@ -20,7 +21,7 @@ Routes stay thin: data lives in StoreData, sending lives in CommerceWebhookSende
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from services.commerce_mock.metrics import COMMERCE_MOCK_CALL_OUTCOMES, COMMERCE_MOCK_LOOKUPS
@@ -98,6 +99,18 @@ async def get_order(store_id: str, order_id: str, request: Request) -> dict:
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
+
+
+@router.get("/stores/{store_id}/orders")
+async def list_orders(
+    store_id: str, phone: str, request: Request, limit: int = Query(default=10, ge=1, le=50)
+) -> dict:
+    """One customer's orders, newest first. The phone is required: a store never lists everybody's orders."""
+    store_data = get_store_data(request)
+    require_store(store_data, store_id)
+    orders = store_data.list_orders_for_phone(store_id, phone)[:limit]
+    record_lookup("order_list", len(orders) > 0)
+    return {"orders": orders}
 
 
 @router.get("/stores/{store_id}/products/{product_id}")

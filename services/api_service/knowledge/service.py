@@ -37,13 +37,27 @@ SAFE_FILENAME_PATTERN = re.compile(r"[^A-Za-z0-9._-]")
 MAX_REINDEX_PASSES = 1000
 
 
-async def list_articles(database: Database, tenant_id: UUID, limit: int) -> list[dict]:
-    """List articles without constructing storage or embedding clients for a read."""
-    return [dict(row) for row in await repository.list_articles(database, tenant_id, limit)]
+class ArticleNotFoundError(LookupError):
+    """The article does not exist, or belongs to another tenant."""
 
 
 class KnowledgeUploadError(ValueError):
     """The uploaded file cannot be used (wrong type, too big, not UTF-8 text)."""
+
+
+async def list_articles(
+    database: Database, tenant_id: UUID, limit: int, category: str | None = None
+) -> list[dict]:
+    """List articles without constructing storage or embedding clients for a read."""
+    return [dict(row) for row in await repository.list_articles(database, tenant_id, limit, category)]
+
+
+async def change_category(database: Database, tenant_id: UUID, article_id: UUID, category: str) -> dict:
+    """The text does not change, so the article's chunks and vectors stay valid."""
+    row = await repository.update_article_category(database, tenant_id, article_id, category)
+    if row is None:
+        raise ArticleNotFoundError("Knowledge article not found")
+    return dict(row)
 
 
 @dataclass
@@ -85,7 +99,7 @@ class KnowledgeService:
         self.settings = settings
         self.embedding_provider = embedding_provider
 
-    async def create_article(self, tenant_id: UUID, title: str, content: str):
+    async def create_article(self, tenant_id: UUID, title: str, content: str, category: str = "help"):
         """Save an article typed into the API (no file)."""
         with tracer.start_as_current_span("knowledge create_article") as span:
             span.set_attribute("tenant.id", str(tenant_id))
@@ -93,7 +107,7 @@ class KnowledgeService:
             chunks = await self._prepare_chunks(title, content)
             async with self.database.transaction() as connection:
                 article = await repository.insert_article(
-                    connection, tenant_id, article_id, title, content, None
+                    connection, tenant_id, article_id, title, content, None, category
                 )
                 await self._insert_chunks(connection, tenant_id, article_id, chunks)
             span.set_attribute("knowledge.chunk_count", len(chunks))
@@ -106,6 +120,7 @@ class KnowledgeService:
         declared_content_type: str | None,
         data: bytes,
         title: str | None,
+        category: str = "help",
     ):
         """Store the original file in object storage, then save the article + chunks + event."""
         with tracer.start_as_current_span("knowledge upload_document") as span:
@@ -135,7 +150,7 @@ class KnowledgeService:
             chunks = await self._prepare_chunks(article_title, content)
             async with self.database.transaction() as connection:
                 article = await repository.insert_article(
-                    connection, tenant_id, article_id, article_title, content, storage_key
+                    connection, tenant_id, article_id, article_title, content, storage_key, category
                 )
                 await self._insert_chunks(connection, tenant_id, article_id, chunks)
                 event = DomainEvent(
