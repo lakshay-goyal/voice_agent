@@ -28,6 +28,7 @@ import asyncpg
 
 from shared.events import BaseEventConsumer, DomainEvent, EventType
 from shared.telemetry.logging_setup import get_logger
+from shared.voice.tool_catalog import ALL_TOOL_NAMES
 
 from services.event_telemetry import metrics
 
@@ -36,17 +37,7 @@ logger = get_logger(__name__)
 OTHER_LABEL = "other"
 
 # Known label values (see docs/CONTRACTS.md). Anything else becomes "other".
-KNOWN_TOOL_NAMES = {
-    "search_knowledge_base",
-    "get_customer_profile",
-    "get_call_history",
-    "create_support_ticket",
-    "schedule_callback",
-    "transfer_to_human",
-    "lookup_order",
-    "get_product_info",
-    "lookup_commerce_customer",
-}
+KNOWN_TOOL_NAMES = set(ALL_TOOL_NAMES)  # from the catalog, so a new tool is known here too
 KNOWN_DEFERRED_REASONS = {"outside_calling_hours", "daily_quota_reached", "concurrency_limit"}
 KNOWN_BLOCKED_REASONS = {"do_not_call", "no_consent", "tenant_suspended"}
 KNOWN_CALL_OUTCOMES = {"completed", "failed", "transferred"}

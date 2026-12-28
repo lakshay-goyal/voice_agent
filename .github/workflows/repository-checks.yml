@@ -33,3 +33,23 @@ jobs:
           name: coverage
           path: coverage.xml
           if-no-files-found: ignore
+
+  context-agent-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: context_agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: context_agent/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Check types
+        run: npm run typecheck
+      - name: Run tests with a mock model (no provider key needed)
+        run: npm test

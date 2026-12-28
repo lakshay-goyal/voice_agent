@@ -8,6 +8,9 @@ from shared.config import Settings
 from shared.events import DomainEvent, EventType, save_event_to_outbox
 from shared.telemetry.logging_setup import get_logger
 from services.post_call_processor import repository
+from services.post_call_processor.analysis.base import OUTCOME_COMPLETED, OUTCOME_FAILED
+from services.post_call_processor.call_context import build_conversation_lines
+from services.post_call_processor.call_memory import correct_call_memory, had_real_conversation
 from services.post_call_processor.follow_ups import build_artifacts_requested_payload
 from services.post_call_processor.handoff import parse_uuid_or_none
 from services.post_call_processor.metrics import POST_CALL_LATE_REPORTS
@@ -79,6 +82,8 @@ class LateReportStep:
         summary_registered = summary is not None and await repository.replace_call_summary(
             connection, event.tenant_id, event.call_id, summary
         )
+        if summary_registered:
+            await self._correct_memory(event, connection, row, summary)
         result = late_report_result(artifacts_requested, summary_registered)
         POST_CALL_LATE_REPORTS.labels(result).inc()
         logger.info(
@@ -92,3 +97,17 @@ class LateReportStep:
                 "result": result,
             },
         )
+
+    async def _correct_memory(
+        self, event: DomainEvent, connection: asyncpg.Connection, row: asyncpg.Record, summary: str
+    ) -> None:
+        """The customer's memory must tell the same story as the call it came from."""
+        if row["customer_id"] is None:
+            return
+        messages = await repository.list_call_messages(connection, event.tenant_id, event.call_id)
+        lines = build_conversation_lines(messages, row["transcript"])
+        outcome = OUTCOME_FAILED if row["status"] == "failed" else OUTCOME_COMPLETED
+        if had_real_conversation(outcome, row["ended_reason"], lines):
+            await correct_call_memory(
+                connection, event.tenant_id, event.call_id, row["customer_id"], row["ended_at"], summary
+            )

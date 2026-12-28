@@ -30,13 +30,18 @@ FAILED_ENDED_REASONS = {
 }
 
 
-def decide_call_outcome(ended_reason: str | None, duration_seconds: int | float | None) -> str:
+def decide_call_outcome(
+    ended_reason: str | None, duration_seconds: int | float | None, had_conversation: bool = True
+) -> str:
     """
     Return "transferred", "failed" or "completed" for a finished call.
 
     A call was transferred when Vapi says the assistant forwarded it.
     A call failed when the reason is a known failure reason, when the reason
     starts with "error" (e.g. "error-vapi-timeout"), or when it lasted 0 seconds.
+
+    `duration_seconds` None means "unknown", which is not 0: then `had_conversation`
+    decides (did the call start, or was anything said?).
     """
     reason = (ended_reason or "").strip().lower()
 
@@ -47,7 +52,9 @@ def decide_call_outcome(ended_reason: str | None, duration_seconds: int | float 
         return OUTCOME_FAILED
     if reason.startswith("error"):
         return OUTCOME_FAILED
-    if duration_seconds is not None and duration_seconds == 0:
+    if duration_seconds is None and not had_conversation:
+        return OUTCOME_FAILED
+    if duration_seconds == 0:
         return OUTCOME_FAILED
     return OUTCOME_COMPLETED
 
@@ -71,17 +78,21 @@ def should_finalize(call_status: str | None, event_type: str) -> bool:
 def parse_timestamp(value: object) -> datetime | None:
     """
     Turn an ISO string ("2024-01-01T10:00:00Z") or a millisecond epoch number
-    into a timezone-aware datetime. Returns None for empty values.
+    into a timezone-aware datetime. Returns None for empty and for unreadable values.
 
     WHY: events travel as JSON, so dates arrive as text or numbers, but the
-    database wants real datetime objects.
+    database wants real datetime objects. An unreadable date never becomes readable
+    by retrying, so it counts as unknown instead of sending the whole report to the
+    dead letter.
     """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, (int, float)):
-        return datetime.fromtimestamp(value / 1000, tz=timezone.utc)
-
-    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value / 1000, tz=timezone.utc)
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, OverflowError, OSError):  # the last two: a number far outside the calendar
+        return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)

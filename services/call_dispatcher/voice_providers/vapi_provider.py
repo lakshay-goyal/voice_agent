@@ -6,8 +6,8 @@ Docs: POST https://api.vapi.ai/call with a Bearer API key,
       GET  https://api.vapi.ai/call/{id} reads current status.
 
 Vapi has no "idempotency key" header for calls, so we put our key into the
-call's metadata and, when we are unsure whether a dial worked, search the
-recent calls for it.
+assistant's metadata and, when we are unsure whether a dial worked, search the
+recent calls for it. (Vapi's Call object has no metadata field, its assistant has.)
 """
 
 from datetime import datetime, timedelta, timezone
@@ -31,6 +31,15 @@ RECENT_CALLS_TO_SEARCH = 100
 SEARCH_WINDOW_HOURS = 6  # reconciliation runs within minutes, so a few hours is plenty
 
 
+def read_our_metadata(call: dict) -> dict:
+    """Our metadata on a listed call: normally on its assistant, wherever Vapi returns it."""
+    for owner in (call.get("assistant"), call.get("assistantOverrides"), call):
+        metadata = owner.get("metadata") if isinstance(owner, dict) else None
+        if isinstance(metadata, dict) and metadata.get("dial_idempotency_key"):
+            return metadata
+    return {}
+
+
 class VapiVoiceProvider(VoiceProvider):
     """Start and look up real calls through the Vapi HTTP API."""
 
@@ -52,13 +61,14 @@ class VapiVoiceProvider(VoiceProvider):
         return {"Authorization": f"Bearer {self.api_key}"}
 
     async def start_outbound_call(self, request: OutboundCallRequest) -> str:
+        # Vapi sends the assistant's metadata back in webhooks -> the API can find our call.
+        # The request itself has no metadata field (CreateCallDTO in Vapi's API schema).
+        assistant_metadata = {**(request.assistant.get("metadata") or {}), **request.metadata()}
         body = {
             # The tenant's own number; the global setting is only a fallback.
             "phoneNumberId": request.phone_number_id or self.default_phone_number_id,
             "customer": {"number": request.customer_phone, "name": request.customer_name},
-            "assistant": request.assistant,
-            # Vapi sends this back in every webhook -> the API can find our call.
-            "metadata": request.metadata(),
+            "assistant": {**request.assistant, "metadata": assistant_metadata},
         }
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, transport=self.transport) as client:
             response = await client.post(f"{self.base_url}/call", json=body, headers=self.headers())
@@ -74,7 +84,7 @@ class VapiVoiceProvider(VoiceProvider):
             calls = response.json()
 
         for call in calls:
-            metadata = call.get("metadata") or {}
+            metadata = read_our_metadata(call)
             if metadata.get("dial_idempotency_key") == dial_idempotency_key:
                 return ProviderCall(
                     provider_call_id=call["id"], status=call.get("status", "unknown"), metadata=metadata

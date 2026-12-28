@@ -64,10 +64,17 @@ class MockHttpCommerceProvider(CommerceProvider):
         path = f"/stores/{url_segment(store_id)}/customers"
         return await self._get_json(tenant_id, path, params={"phone": phone})
 
+    async def list_orders(self, tenant_id: UUID, store_id: str, phone: str, limit: int) -> list[dict]:
+        path = f"/stores/{url_segment(store_id)}/orders"
+        body = await self._get_json(tenant_id, path, params={"phone": phone, "limit": limit})
+        if body is None:
+            return []
+        return list(body.get("orders") or [])
+
     async def _get_json(self, tenant_id: UUID, path: str, params: dict | None) -> dict | None:
         """
         GET one resource. Returns the JSON body, None on 404,
-        and raises CommerceUnavailableError when the store is down or slow.
+        and raises CommerceUnavailableError when the store is down, slow or answers nonsense.
         """
         url = self.base_url + path
         with tracer.start_as_current_span("commerce.http_get") as span:
@@ -97,4 +104,22 @@ class MockHttpCommerceProvider(CommerceProvider):
                 raise CommerceUnavailableError(
                     f"The commerce store answered with status {response.status_code}"
                 )
-            return response.json()
+            return self._read_json_object(tenant_id, path, response)
+
+    @staticmethod
+    def _read_json_object(tenant_id: UUID, path: str, response: httpx.Response) -> dict:
+        """
+        A proxy in front of a broken store may answer 200 with an HTML page. The parser's
+        ValueError must not escape: the tool gateway reads ValueError text to the caller.
+        """
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            logger.warning(
+                "Commerce store answered without a JSON object",
+                extra={"tenant_id": str(tenant_id), "path": path},
+            )
+            raise CommerceUnavailableError("The commerce store sent an unreadable answer")
+        return body

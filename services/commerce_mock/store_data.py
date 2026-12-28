@@ -15,6 +15,8 @@ Restarting the service resets everything to these defaults (it is a mock).
 
 import copy
 
+from shared.commerce.order_sorting import newest_orders_first
+
 ACME_STORE_ID = "acme-store"
 GLOBEX_STORE_ID = "globex-store"
 
@@ -85,6 +87,7 @@ def _acme_orders() -> list[dict]:
     return [
         {
             "order_id": "ORD-1001",
+            "placed_at": "2026-11-25",
             "status": "processing",
             "eta": "2026-12-03",
             "customer_phone": "+15550000001",
@@ -93,7 +96,22 @@ def _acme_orders() -> list[dict]:
             "items": [{"product_id": "SKU-100", "name": "Wireless Headphones", "quantity": 1}],
         },
         {
+            # Alice's older order, so an order history has more than one entry.
+            "order_id": "ORD-0987",
+            "placed_at": "2026-10-02",
+            "status": "delivered",
+            "eta": "2026-10-06",
+            "customer_phone": "+15550000001",
+            "total": 73.99,
+            "currency": "USD",
+            "items": [
+                {"product_id": "SKU-200", "name": "Phone Charger", "quantity": 1},
+                {"product_id": "SKU-300", "name": "Laptop Stand", "quantity": 1},
+            ],
+        },
+        {
             "order_id": "ORD-1002",
+            "placed_at": "2026-11-22",
             "status": "shipped",
             "eta": "2026-11-28",
             "customer_phone": "+15550000002",
@@ -108,6 +126,7 @@ def _acme_orders() -> list[dict]:
         },
         {
             "order_id": "ORD-1003",
+            "placed_at": "2026-11-14",
             "status": "delivered",
             "eta": "2026-11-20",
             "customer_phone": "+15550000003",
@@ -117,6 +136,7 @@ def _acme_orders() -> list[dict]:
         },
         {
             "order_id": "ORD-1004",
+            "placed_at": "2026-11-30",
             "status": "delayed",
             "eta": "2026-12-10",
             "customer_phone": "+15550100001",
@@ -152,16 +172,16 @@ def _globex_customers() -> list[dict]:
     return [
         {
             "customer_id": "GX-CUST-1",
-            "name": "Grace Hopper",
-            "phone": "+15550200001",
-            "email": "grace@example.com",
+            "name": "Dan Brown",
+            "phone": "+15550001001",
+            "email": "dan@example.com",
             "loyalty_tier": "standard",
         },
         {
             "customer_id": "GX-CUST-2",
-            "name": "Hank Green",
-            "phone": "+15550200002",
-            "email": "hank@example.com",
+            "name": "Erin Park",
+            "phone": "+15550001002",
+            "email": "erin@example.com",
             "loyalty_tier": "gold",
         },
     ]
@@ -171,18 +191,20 @@ def _globex_orders() -> list[dict]:
     return [
         {
             "order_id": "ORD-2001",
+            "placed_at": "2026-11-27",
             "status": "processing",
             "eta": "2026-12-05",
-            "customer_phone": "+15550200001",
+            "customer_phone": "+15550001001",
             "total": 199.00,
             "currency": "USD",
             "items": [{"product_id": "GX-10", "name": "Smart Thermostat", "quantity": 1}],
         },
         {
             "order_id": "ORD-2002",
+            "placed_at": "2026-11-23",
             "status": "shipped",
             "eta": "2026-11-29",
-            "customer_phone": "+15550200002",
+            "customer_phone": "+15550001002",
             "total": 39.00,
             "currency": "USD",
             "carrier": "FedEx",
@@ -252,14 +274,17 @@ class StoreData:
         result["orders"] = self._order_summaries_for_phone(store_id, phone)
         return result
 
-    def find_latest_order_for_phone(self, store_id: str, phone: str) -> dict | None:
-        """Used by the webhook simulator when no order id is given."""
+    def list_orders_for_phone(self, store_id: str, phone: str) -> list[dict]:
+        """Every order of one customer, newest first."""
         orders_for_phone = [
             order for order in self.orders.get(store_id, {}).values() if order["customer_phone"] == phone
         ]
-        if not orders_for_phone:
-            return None
-        return copy.deepcopy(orders_for_phone[-1])
+        return copy.deepcopy(newest_orders_first(orders_for_phone))
+
+    def find_latest_order_for_phone(self, store_id: str, phone: str) -> dict | None:
+        """Used by the webhook simulator when no order id is given."""
+        orders = self.list_orders_for_phone(store_id, phone)
+        return orders[0] if orders else None
 
     # ----- changing -----
 
@@ -295,13 +320,10 @@ class StoreData:
     # ----- helpers -----
 
     def _order_summaries_for_phone(self, store_id: str, phone: str) -> list[dict]:
-        summaries = []
-        for order in self.orders.get(store_id, {}).values():
-            if order["customer_phone"] == phone:
-                summaries.append(
-                    {"order_id": order["order_id"], "status": order["status"], "eta": order["eta"]}
-                )
-        return summaries
+        return [
+            {"order_id": order["order_id"], "status": order["status"], "eta": order["eta"]}
+            for order in self.list_orders_for_phone(store_id, phone)
+        ]
 
     @staticmethod
     def _with_stock_flag(product: dict) -> dict:

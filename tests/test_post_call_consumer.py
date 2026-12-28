@@ -596,3 +596,72 @@ async def test_tp42_artifacts_read_current_database_not_stale_payload(s):
     )
     assert await s.consumer._handle_once(event) == "success"
     assert {r["kind"] for r in await s.artifacts()} == {"transcript", "recording"}
+
+
+async def saved_memories(s, tenant_id=None):
+    return await s.connection.fetch(
+        "SELECT * FROM customer_memories WHERE tenant_id=$1", tenant_id or s.tenant
+    )
+
+
+@database_case
+async def test_conversation_is_remembered_once_masked_and_with_a_vector(s):
+    await s.connection.execute(
+        """UPDATE calls SET transcript='User: Call me on +15551234567 or bob@example.com',
+                  ended_at='2026-11-01T10:00:00Z' WHERE tenant_id=$1 AND id=$2""",
+        s.tenant,
+        s.call,
+    )
+    event = (await s.finalized())[ANALYSIS]
+    late_twin = event.model_copy(update={"event_id": str(uuid4())})
+    prepared_twin = await s.consumer.prepare(late_twin)  # prepared before the first one commits
+
+    assert await s.consumer._handle_once(event) == "success"
+    assert await s.consumer._handle_once(event) == "duplicate"
+    async with s.database.transaction() as connection:
+        await s.consumer.handle_prepared(late_twin, connection, prepared_twin)
+
+    rows = await saved_memories(s)
+    assert len(rows) == 1
+    memory = rows[0]
+    assert (memory["customer_id"], memory["kind"]) == (s.customer, "call_summary")
+    assert memory["source_key"] == f"call:{s.call}"
+    assert "+1555***4567" in memory["content"] and "b***@example.com" in memory["content"]
+    assert "+15551234567" not in memory["content"] and "bob@" not in memory["content"]
+    assert memory["embedding"] is not None and memory["embedding_model"] == "hashing-384"
+    assert memory["occurred_at"].isoformat() == "2026-11-01T10:00:00+00:00"
+
+
+@database_case
+async def test_memory_is_saved_without_vector_when_the_embedding_service_is_down(s):
+    # A provider without an API key fails at once, like an outage does.
+    s.consumer.analysis_step.settings = Settings(
+        _env_file=None, embedding_provider="openai", openai_api_key=""
+    )
+    await s.analyzed()
+    rows = await saved_memories(s)
+    assert len(rows) == 1 and rows[0]["content"]
+    assert rows[0]["embedding"] is None and rows[0]["embedding_model"] is None
+    assert (await s.stored())["post_processed_at"] is not None
+
+
+@database_case
+async def test_failed_commit_leaves_no_memory_behind(s):
+    event = (await s.finalized())[ANALYSIS]
+
+    async def unavailable(*args):
+        raise RuntimeError("database write unavailable")
+
+    with s.monkeypatch.context() as patch:
+        patch.setattr(repository, "get_tenant_alert_email", unavailable)  # runs after the memory is written
+        with pytest.raises(RuntimeError):
+            await s.consumer._handle_once(event)
+    assert await saved_memories(s) == []
+    assert await s.consumer._handle_once(event) == "success"
+    assert len(await saved_memories(s)) == 1
+
+
+@database_case
+async def test_wrong_tenant_event_never_writes_a_memory(s):
+    await wrong_tenant(s, ANALYSIS)
+    assert await saved_memories(s) == [] and await saved_memories(s, s.other) == []

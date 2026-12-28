@@ -2,7 +2,8 @@
 Fill the api with demo data for BOTH demo tenants (acme + globex).
 
 Per tenant: one default agent config (every catalog tool enabled), a few help
-articles and 3-4 customers. Globex shares ONE phone number with acme
+articles, the company's policies and 3-4 customers. The two companies have clearly
+different policies (30 or 14 days to return something), so a mix-up is easy to see. Globex shares ONE phone number with acme
 (+15550000003) to prove tenant isolation: the same person can be a customer
 of two companies, and each company only sees its own record.
 
@@ -11,7 +12,8 @@ tenant backend would. The tenant comes from the key, never from the body.
 
 Run with:  python -m scripts.seed_data   (the api must be running)
 
-Safe to run again: existing items are reused; old demo configs gain missing tools.
+Safe to run again: existing items are reused, old demo configs gain missing tools, and
+articles seeded before policies existed get their category corrected.
 """
 
 import os
@@ -35,6 +37,8 @@ GLOBEX_API_KEY = os.getenv("GLOBEX_API_KEY", "globex-dev-key")
 
 # One catalog controls both the advertised tools and the seeded permissions.
 DEMO_TOOLS = list(ALL_TOOL_NAMES)
+# Older seeds used this voice for globex, but Vapi does not know it.
+UNKNOWN_VAPI_VOICE = "jennifer"
 
 ACME_SEED = {
     "tenant_id": DEFAULT_TENANT_ID,
@@ -44,7 +48,7 @@ ACME_SEED = {
         "system_prompt": (
             "You are a friendly and patient customer support agent for Acme Retail, an online store. "
             "Keep answers short and clear, because this is a phone call. "
-            "Always search the knowledge base before answering a policy question. "
+            "Always look up the company policies before answering a policy question. "
             "Use the order tools to check order status. "
             "If you cannot solve the problem, create a support ticket and tell the customer "
             "the reference. Offer a callback or a transfer to a human when the customer asks. "
@@ -59,13 +63,37 @@ ACME_SEED = {
     "articles": [
         {
             "title": "Refund policy",
+            "category": "policy",
             "content": "You can request a refund within 30 days of delivery. Refunds go back to the "
             "original payment method and usually arrive within 5-7 business days after approval.",
         },
         {
             "title": "Shipping times",
+            "category": "policy",
             "content": "Standard shipping takes 3-5 business days. Express shipping takes 1-2 business days. "
             "You get a tracking link by email as soon as your order ships.",
+        },
+        {
+            "title": "Returns and exchanges policy",
+            "category": "policy",
+            "content": "Items can be returned or exchanged within 30 days of delivery. They must be unused and in "
+            "the original packaging. Returns are free: we email a prepaid label. An exchange ships as "
+            "soon as the returned item is scanned by the carrier. Gift cards and final sale items "
+            "cannot be returned.",
+        },
+        {
+            "title": "Order cancellation policy",
+            "category": "policy",
+            "content": "An order can be cancelled free of charge until it ships. After it has shipped it cannot be "
+            "cancelled, but it can be returned within 30 days of delivery. A cancelled order is "
+            "refunded in full to the original payment method.",
+        },
+        {
+            "title": "Privacy policy",
+            "category": "policy",
+            "content": "Acme uses customer data only to handle orders and support requests, and never sells it. "
+            "Support calls may be recorded to improve quality. Customers can ask for a copy or the "
+            "deletion of their data at any time; we answer within 30 days.",
         },
         {
             "title": "Password reset",
@@ -117,7 +145,7 @@ GLOBEX_SEED = {
             "create a support ticket for anything you cannot solve. Never invent prices or dates."
         ),
         "first_message": "Hello, this is Globex Electronics support. What can I do for you?",
-        "voice_id": "jennifer",
+        "voice_id": "Elliot",
         "llm_model": "gpt-4o-mini",
         "enabled_tools": DEMO_TOOLS,
         "is_default": True,
@@ -125,8 +153,28 @@ GLOBEX_SEED = {
     "articles": [
         {
             "title": "Warranty",
+            "category": "policy",
             "content": "Every Globex device has a 2 year warranty. Keep your receipt; the serial number "
             "is printed on the back of the device.",
+        },
+        {
+            "title": "Returns and exchanges policy",
+            "category": "policy",
+            "content": "Devices can be returned within 14 days of delivery. Opened devices have a 15 percent "
+            "restocking fee; unopened devices are refunded in full. The customer pays for return "
+            "shipping. A device that arrives broken is exchanged free of charge.",
+        },
+        {
+            "title": "Order cancellation policy",
+            "category": "policy",
+            "content": "An order can be cancelled within 24 hours of placing it. Custom-built devices cannot be "
+            "cancelled once production has started.",
+        },
+        {
+            "title": "Data on returned devices",
+            "category": "policy",
+            "content": "Erase personal data before sending a device to Globex for a return or a repair. Our "
+            "technicians reset every device they receive, so data that was not backed up is lost.",
         },
         {
             "title": "Repair process",
@@ -208,19 +256,39 @@ def create_or_find(client: httpx.Client, path: str, body: dict, match_field: str
     return response.json()
 
 
+def create_or_find_article(client: httpx.Client, article: dict) -> dict:
+    """Reuse the article with this title, and correct its category when an older seed made it 'help'."""
+    saved = create_or_find(client, "/knowledge-articles", article, "title")
+    wanted_category = article.get("category", "help")
+    if saved.get("category") == wanted_category:
+        return saved
+    response = client.patch(f"/knowledge-articles/{saved['id']}", json={"category": wanted_category})
+    response.raise_for_status()
+    return response.json()
+
+
 def missing_tools(config: dict, wanted_tools: list[str]) -> list[str]:
     """Keep seed order when finding tools absent from an older demo config."""
     enabled = config.get("enabled_tools") or []
     return [name for name in wanted_tools if name not in enabled]
 
 
+def outdated_config_fields(config: dict, wanted: dict) -> dict:
+    """Only what an older seed got wrong; other edits made in the dashboard are kept."""
+    changes = {}
+    if missing_tools(config, wanted["enabled_tools"]):
+        changes["enabled_tools"] = wanted["enabled_tools"]
+    if config.get("voice_id") == UNKNOWN_VAPI_VOICE:
+        changes["voice_id"] = wanted["voice_id"]
+    return changes
+
+
 def ensure_default_agent_config(client: httpx.Client, config_body: dict) -> dict:
-    """Upgrade missing demo tools before activating the config, using the versioned API."""
+    """Upgrade an older demo config before activating it, using the versioned API."""
     config = create_or_find(client, "/agent-configs", config_body, "name")
-    if missing_tools(config, config_body["enabled_tools"]):
-        response = client.put(
-            f"/agent-configs/{config['id']}", json={"enabled_tools": config_body["enabled_tools"]}
-        )
+    changes = outdated_config_fields(config, config_body)
+    if changes:
+        response = client.put(f"/agent-configs/{config['id']}", json=changes)
         response.raise_for_status()
         config = response.json()
     if not config.get("is_default"):
@@ -235,10 +303,7 @@ def seed_tenant(tenant_seed: dict) -> dict:
     headers = {"X-Api-Key": tenant_seed["api_key"]}
     with httpx.Client(base_url=f"{API_BASE_URL}/api", headers=headers, timeout=10.0) as client:
         agent_config = ensure_default_agent_config(client, tenant_seed["agent_config"])
-        articles = [
-            create_or_find(client, "/knowledge-articles", article, "title")
-            for article in tenant_seed["articles"]
-        ]
+        articles = [create_or_find_article(client, article) for article in tenant_seed["articles"]]
         customers = [
             create_or_find(client, "/customers", customer, "phone_number")
             for customer in tenant_seed["customers"]

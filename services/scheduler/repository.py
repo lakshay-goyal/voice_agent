@@ -190,7 +190,7 @@ async def summarize_new_dead_letters(database: Database, after_id: int) -> list[
 # ----------------------------------------------------------------------
 async def list_tenant_retention_settings(database: Database) -> list[asyncpg.Record]:
     return await database.fetch(
-        "SELECT id, audit_retention_days, artifact_retention_days FROM tenants ORDER BY id"
+        "SELECT id, audit_retention_days, artifact_retention_days, memory_retention_days FROM tenants ORDER BY id"
     )
 
 
@@ -225,6 +225,78 @@ async def delete_old_processed_events(database: Database, tenant_id: UUID | None
         """,
         tenant_id,
         retention_days,
+    )
+
+
+async def delete_old_customer_emails(database: Database, tenant_id: UUID, retention_days: int) -> str:
+    """Counted from the day WE saved it: received_at comes from the mail vendor and may be wrong."""
+    return await database.execute(
+        "DELETE FROM customer_emails WHERE tenant_id = $1 AND created_at < now() - make_interval(days => $2)",
+        tenant_id,
+        retention_days,
+    )
+
+
+async def delete_old_customer_memories(database: Database, tenant_id: UUID, retention_days: int) -> str:
+    """Counted from the day it happened (the call or the note)."""
+    return await database.execute(
+        "DELETE FROM customer_memories WHERE tenant_id = $1 AND occurred_at < now() - make_interval(days => $2)",
+        tenant_id,
+        retention_days,
+    )
+
+
+async def clear_private_tool_results(
+    database: Database, tenant_id: UUID, tool_names: list[str], replacement: dict, age_hours: int
+) -> str:
+    """Remove copied customer text; the row stays, because usage and audit refer to it."""
+    return await database.execute(
+        """
+        UPDATE tool_invocations
+        SET result = $3
+        WHERE tenant_id = $1 AND tool_name = ANY($2::text[])
+          AND finished_at < now() - make_interval(hours => $4)
+          AND result IS NOT NULL AND result <> $3
+        """,
+        tenant_id,
+        tool_names,
+        replacement,
+        age_hours,
+    )
+
+
+async def delete_old_job_runs(database: Database, retention_days: int, alert_job_name: str) -> str:
+    """
+    Prune the platform's own job history (no tenant), but never what other code still reads:
+      - the newest succeeded run of every job, so a paused job keeps its last known result;
+      - the newest run that remembers `alerted_up_to_dead_letter_id`. Without it the alert
+        job would forget what it already reported and alert again for the same dead letters.
+        (The same condition as fetch_last_alerted_dead_letter_id: only succeeded runs count.)
+    """
+    return await database.execute(
+        """
+        DELETE FROM scheduled_job_runs run
+        WHERE run.started_at < now() - make_interval(days => $1)
+          AND run.id NOT IN (
+                SELECT DISTINCT ON (job_name) id
+                FROM scheduled_job_runs
+                WHERE status = 'succeeded'
+                ORDER BY job_name, started_at DESC, id DESC
+          )
+          AND run.id NOT IN (
+                SELECT id
+                FROM (
+                    SELECT id
+                    FROM scheduled_job_runs
+                    WHERE job_name = $2 AND status = 'succeeded'
+                      AND details ? 'alerted_up_to_dead_letter_id'
+                    ORDER BY started_at DESC, id DESC
+                    LIMIT 1
+                ) AS last_alert
+          )
+        """,
+        retention_days,
+        alert_job_name,
     )
 
 

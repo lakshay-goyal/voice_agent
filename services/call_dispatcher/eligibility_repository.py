@@ -56,12 +56,28 @@ async def count_dials_between(
 
 
 async def count_live_outbound_calls(tenant_id: str | UUID, connection: asyncpg.Connection) -> int:
+    """
+    Calls that use one of the tenant's `max_concurrent_calls` slots right now.
+
+    A failed dial keeps its 'queued' calls row for the next attempt. While its job waits
+    ('pending', 'claimed', ...) nobody is on the phone, so that row must not use a slot:
+    otherwise a few failed dials block the tenant for ever. A 'queued' row still counts when
+        - the job is 'dialing': we are dialing now, or the outcome is uncertain
+          (reconcile-dials moves the job out of 'dialing' once it knows)
+        - the provider gave it a call id: the call is real, whatever the job says
+        - it has no job: we cannot tell, so we stay careful
+    """
     return await connection.fetchval(
         """
         SELECT count(*) FROM calls
-        WHERE tenant_id = $1
-          AND direction = 'outbound'
-          AND status IN ('queued', 'ringing', 'in_progress')
+        LEFT JOIN call_jobs ON call_jobs.id = calls.call_job_id AND call_jobs.tenant_id = calls.tenant_id
+        WHERE calls.tenant_id = $1
+          AND calls.direction = 'outbound'
+          AND calls.status IN ('queued', 'ringing', 'in_progress')
+          AND (calls.status <> 'queued'
+               OR calls.provider_call_id IS NOT NULL
+               OR call_jobs.id IS NULL
+               OR call_jobs.status = 'dialing')
         """,
         tenant_id,
     )

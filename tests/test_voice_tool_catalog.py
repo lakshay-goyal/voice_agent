@@ -97,6 +97,75 @@ EXPECTED_TOOL_DEFINITIONS = {
         "description": "Look up the caller's CRM contact (name, masked e-mail, tags, last call outcome) using the phone number they are calling from.",
         "parameters": {"type": "object", "properties": {}},
     },
+    # --- company context, policies and customer memory (002-context-agent) ---
+    "get_company_context": {
+        "description": (
+            "Get one grounded answer that combines company policies with this customer's orders, e-mails and "
+            "history. Use it when a question needs more than one of those. It can take a few seconds."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "question": {
+                    "type": "string",
+                    "description": "The customer's full question, including details from earlier in the call",
+                }
+            },
+            "required": ["question"],
+        },
+    },
+    "search_policies": {
+        "description": (
+            "Search the company's official policies (refunds, returns, shipping, warranty, privacy). "
+            "Without a query it lists the policy titles."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "What the policy question is about"}},
+        },
+    },
+    "get_order_history": {
+        "description": "List this customer's recent orders with status, delivery date, total and items.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "description": "How many orders (1-10)", "default": 5}
+            },
+        },
+    },
+    "get_customer_memory": {
+        "description": "Recall what we know about this customer: notes and what earlier calls were about.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Topic to recall; empty = most recent"}
+            },
+        },
+    },
+    "get_email_context": {
+        "description": "Read this customer's recent e-mails with the company, received and sent.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "description": "How many e-mails (1-10)", "default": 5}
+            },
+        },
+    },
+    "send_email": {
+        "description": (
+            "Send an e-mail to this customer's address on file, or to the support team. "
+            "Only when the customer asked for it or agreed to it."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "to": {"type": "string", "enum": ["customer", "support_team"]},
+                "subject": {"type": "string"},
+                "body": {"type": "string", "description": "Plain text"},
+            },
+            "required": ["to", "subject", "body"],
+        },
+    },
 }
 
 
@@ -122,7 +191,10 @@ def test_tool_list_keeps_enabled_order_duplicates_and_ignores_unknown_names():
             {
                 "type": "function",
                 "function": {"name": tool_name, **EXPECTED_TOOL_DEFINITIONS[tool_name]},
-                "server": {"url": "https://example.test/webhooks/vapi", "secret": "test-secret"},
+                "server": {
+                    "url": "https://example.test/webhooks/vapi",
+                    "headers": {"X-Vapi-Secret": "test-secret"},
+                },
             }
         )
     assert (
@@ -148,8 +220,23 @@ def test_assistant_keeps_provider_defaults_and_the_existing_payload_shape():
             "tools": [],
         },
         "voice": {"provider": "vapi", "voiceId": "Elliot"},
-        "server": {"url": "url", "secret": "secret"},
-        "serverMessages": ["status-update", "end-of-call-report", "tool-calls", "transcript"],
+        "server": {
+            "url": "url",
+            "headers": {"X-Vapi-Secret": "secret"},
+            "backoffPlan": {
+                "type": "exponential",
+                "maxRetries": 3,
+                "baseDelaySeconds": 1,
+                "excludedStatusCodes": [400, 401, 403, 404],
+            },
+        },
+        "serverMessages": [
+            "status-update",
+            "end-of-call-report",
+            "tool-calls",
+            "transcript",
+            "transfer-destination-request",
+        ],
         "analysisPlan": {"summaryPlan": {"enabled": True}},
     }
 
@@ -196,9 +283,29 @@ def test_registry_rejects_duplicate_implementation_names():
         registry.ToolRegistry([UnadvertisedTool(), UnadvertisedTool()])
 
 
-def test_tp01_crm_catalog_is_last_and_matches_snapshot():
+def test_tp01_crm_catalog_stays_the_tenth_tool_and_matches_snapshot():
     assert TOOL_DEFINITIONS == EXPECTED_TOOL_DEFINITIONS
-    assert ALL_TOOL_NAMES[-1] == "lookup_crm_contact"
+    assert ALL_TOOL_NAMES[9] == "lookup_crm_contact"
+
+
+def test_context_tools_are_added_after_the_existing_ones():
+    assert ALL_TOOL_NAMES[10:] == [
+        "get_company_context",
+        "search_policies",
+        "get_order_history",
+        "get_customer_memory",
+        "get_email_context",
+        "send_email",
+    ]
+
+
+def test_no_context_tool_lets_the_model_choose_whose_data_it_reads():
+    """The caller is always the call's own customer (docs/CONTRACTS.md)."""
+    for tool_name in ALL_TOOL_NAMES[10:]:
+        arguments = set(TOOL_DEFINITIONS[tool_name]["parameters"]["properties"])
+        assert arguments <= {"question", "query", "limit", "to", "subject", "body"}
+    recipients = TOOL_DEFINITIONS["send_email"]["parameters"]["properties"]["to"]["enum"]
+    assert recipients == ["customer", "support_team"]
 
 
 def test_tp02_crm_registry_matches_catalog_order():

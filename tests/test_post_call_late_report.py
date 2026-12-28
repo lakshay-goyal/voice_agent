@@ -457,3 +457,70 @@ async def test_tp22_failure_rolls_back_artifacts_summary_and_claim_then_retries(
     )
     assert await s.consumer._handle_once(event) == "success"
     assert len(await s.events()) == 1 and (await s.stored())["summary"] == "Order late"
+
+
+async def link_customer(s):
+    """Give the call a known customer, so its conversation may be remembered."""
+    customer_id = await s.connection.fetchval(
+        "INSERT INTO customers(tenant_id,full_name,phone_number) VALUES($1,'Late',$2) RETURNING id",
+        s.tenant,
+        "+1" + str(uuid4().int)[:10],
+    )
+    await s.connection.execute(
+        "UPDATE calls SET customer_id=$3 WHERE tenant_id=$1 AND id=$2", s.tenant, s.call, customer_id
+    )
+    return customer_id
+
+
+async def memories(s):
+    rows = await s.connection.fetch(
+        "SELECT content, source_key, embedding::text AS vector, embedding_model, customer_id "
+        "FROM customer_memories WHERE tenant_id=$1",
+        s.tenant,
+    )
+    return [dict(row) for row in rows]
+
+
+@database_case
+async def test_late_summary_replaces_memory_text_and_drops_the_old_vector(s, caplog):
+    customer_id = await link_customer(s)
+    await s.connection.execute(
+        """INSERT INTO customer_memories(tenant_id,customer_id,kind,content,source_key,embedding,embedding_model)
+           VALUES($1,$2,'call_summary','Generated',$3,array_fill(0.1::real, ARRAY[384])::vector,'hashing-384')""",
+        s.tenant,
+        customer_id,
+        f"call:{s.call}",
+    )
+    await s.report_summary("Order late, call back on +15551234567")
+
+    await s.consumer._handle_once(s.event())
+    await s.consumer._handle_once(s.event())  # a replay with a new event id changes nothing
+
+    assert await memories(s) == [
+        {
+            "content": "Order late, call back on +1555***4567",
+            "source_key": f"call:{s.call}",
+            "vector": None,
+            "embedding_model": None,
+            "customer_id": customer_id,
+        }
+    ]
+
+
+@database_case
+async def test_late_report_creates_the_memory_when_the_call_first_looked_empty(s, caplog):
+    customer_id = await link_customer(s)
+    await s.consumer._handle_once(s.event())
+    assert [(m["content"], m["customer_id"]) for m in await memories(s)] == [("Order late", customer_id)]
+
+
+@database_case
+async def test_late_report_of_a_failed_or_anonymous_call_is_not_remembered(s, caplog):
+    await s.consumer._handle_once(s.event())
+    assert await memories(s) == []  # nobody to remember it for
+    await link_customer(s)
+    await s.connection.execute(
+        "UPDATE calls SET status='failed', summary='Generated' WHERE tenant_id=$1 AND id=$2", s.tenant, s.call
+    )
+    await s.consumer._handle_once(s.event())
+    assert await memories(s) == []

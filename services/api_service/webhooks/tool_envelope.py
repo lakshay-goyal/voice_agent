@@ -8,6 +8,7 @@ it only gets clean ToolCallRequest objects from here.
 import json
 
 from services.api_service.tools.gateway import ToolCallRequest
+from services.api_service.webhooks.normalizer import remove_unstorable_characters
 
 
 def build_tool_dedupe_key(provider_call_id: str, tool_call_id: str) -> str:
@@ -25,7 +26,8 @@ def parse_arguments(raw_arguments) -> dict:
         except json.JSONDecodeError:
             return {}
         if isinstance(parsed, dict):
-            return parsed
+            # Cleaning the webhook could not see these: in JSON text a NUL is still written "\u0000".
+            return remove_unstorable_characters(parsed)
     return {}
 
 

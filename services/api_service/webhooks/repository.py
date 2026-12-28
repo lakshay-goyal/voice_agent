@@ -188,7 +188,7 @@ async def insert_call_report(
     ended_reason: str | None,
     started_at: datetime | None,
     ended_at: datetime | None,
-    duration_seconds: int,
+    duration_seconds: int | None,
     summary: str | None,
     transcript: str | None,
     recording_url: str | None,

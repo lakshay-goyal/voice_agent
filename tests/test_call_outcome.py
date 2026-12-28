@@ -39,6 +39,20 @@ def test_missing_reason_and_duration_is_completed():
     assert decide_call_outcome(None, None) == "completed"
 
 
+def test_unknown_duration_is_failed_only_without_a_conversation():
+    assert decide_call_outcome("customer-ended-call", None, had_conversation=True) == "completed"
+    assert decide_call_outcome("customer-ended-call", None, had_conversation=False) == "failed"
+    assert decide_call_outcome("assistant-forwarded-call", None, had_conversation=False) == "transferred"
+    # A known duration does not need the hint.
+    assert decide_call_outcome("customer-ended-call", 95, had_conversation=False) == "completed"
+    assert decide_call_outcome("customer-ended-call", 0, had_conversation=True) == "failed"
+
+
+@pytest.mark.parametrize("value", ["not-a-date", "2026-13-45T10:00:00Z", 10**30, float("nan"), {}, []])
+def test_parse_timestamp_unreadable_is_none(value):
+    assert parse_timestamp(value) is None
+
+
 def test_parse_timestamp_accepts_iso_with_z():
     assert parse_timestamp("2024-01-01T10:00:00Z") == datetime(2024, 1, 1, 10, tzinfo=timezone.utc)
 

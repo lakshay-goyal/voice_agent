@@ -1,0 +1,20 @@
+# Use REAL e-mail, SMS and payment accounts instead of the local mocks:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.real-providers.yml up -d
+#
+# Why a second file: docker-compose.yml always points these services at local mocks, so the
+# demo stack can never send a real e-mail or charge a card by accident. With this file the
+# values come from .env, and a missing one stops the start instead of failing silently later.
+services:
+  notification:
+    environment:
+      NOTIFICATION_PROVIDER: smtp
+      SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMS_PROVIDER: ${SMS_PROVIDER:-console}
+      TWILIO_API_BASE: https://api.twilio.com
+
+  billing:
+    environment:
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-fake}
+      STRIPE_API_BASE: https://api.stripe.com

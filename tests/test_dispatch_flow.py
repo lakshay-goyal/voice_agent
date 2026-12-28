@@ -22,6 +22,18 @@ class FakeDatabase:
         self.in_transaction = False
         self.state = {"status": "pending", "events": [], "quota_alert_saved": False}
         self.fail_outbox = False
+        self.permitted_tools = []
+        self.permissions_error = None
+
+    async def fetch(self, sql, *arguments):
+        """The reads just before the dial; they must not hold the claim transaction open."""
+        assert not self.in_transaction
+        assert arguments[0] == "tenant"
+        if "tenant_tool_permissions" not in sql:
+            return []  # no policies and no caller memory
+        if self.permissions_error:
+            raise self.permissions_error
+        return [{"tool_name": tool_name} for tool_name in self.permitted_tools]
 
     @asynccontextmanager
     async def transaction(self):
@@ -218,6 +230,26 @@ def test_success_commits_before_dial_and_duplicate_delivery_never_dials_again():
     assert event_types(dispatcher) == ["call_job.dialed"]
     (event,) = dispatcher.database.state["events"]
     assert (event["tenant_id"], event["call_id"], event["correlation_id"]) == ("tenant", "call", "call")
+
+
+def test_outbound_assistant_offers_only_tools_the_tenant_may_use():
+    dispatcher = make_dispatcher()
+    dispatcher.repository.agent_config["enabled_tools"] = ["lookup_order", "send_email", "search_policies"]
+    dispatcher.database.permitted_tools = ["search_policies", "lookup_order", "get_order_history"]
+
+    assert dispatch(dispatcher).outcome == "dialed"
+    (request,) = dispatcher.voice_provider.requests
+    offered = [tool["function"]["name"] for tool in request.assistant["model"]["tools"]]
+    assert offered == ["lookup_order", "search_policies"]
+
+
+def test_unreadable_tool_permissions_retry_the_dial_instead_of_guessing():
+    dispatcher = make_dispatcher()
+    dispatcher.database.permissions_error = ConnectionError("database restarted")
+
+    assert dispatch(dispatcher).outcome == "retry_scheduled"
+    assert dispatcher.voice_provider.requests == []
+    assert event_types(dispatcher) == ["call_job.failed"]
 
 
 def test_wrong_tenant_never_reaches_eligibility_or_the_provider():

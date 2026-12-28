@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # 'granted' = may be called, 'revoked' = said no, 'unknown' = never asked
 ConsentStatus = Literal["granted", "revoked", "unknown"]
@@ -42,6 +42,26 @@ class ConsentUpdate(BaseModel):
 
     do_not_call: bool | None = None
     consent_status: ConsentStatus | None = None
+
+
+class MemoryCreate(BaseModel):
+    """A note a colleague wants the voice agent to remember about this customer."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)  # "   " is not a note
+
+    # Short on purpose: memories are written into the assistant's prompt.
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class MemoryOut(BaseModel):
+    """Return one remembered fact and where it came from (a call or a note)."""
+
+    id: UUID
+    customer_id: UUID
+    kind: Literal["call_summary", "note"]
+    content: str
+    occurred_at: datetime
+    created_at: datetime
 
 
 class CustomerOut(BaseModel):

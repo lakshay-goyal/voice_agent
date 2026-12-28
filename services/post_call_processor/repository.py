@@ -11,7 +11,7 @@ import asyncpg
 _FINISHED_CALL_SELECT = """
 
         SELECT calls.id, calls.tenant_id, calls.customer_id, calls.agent_config_id, calls.call_job_id,
-               calls.direction, calls.status, calls.customer_phone, calls.duration_seconds,
+               calls.direction, calls.status, calls.customer_phone, calls.duration_seconds, calls.ended_at,
                COALESCE(calls.ended_reason, call_reports.ended_reason)   AS ended_reason,
                COALESCE(calls.summary, call_reports.summary)             AS summary,
                COALESCE(calls.transcript, call_reports.transcript)       AS transcript,
@@ -228,7 +228,9 @@ async def lock_late_report(
         """SELECT calls.post_processed_at, calls.summary AS call_summary,
                   COALESCE(calls.transcript, call_reports.transcript) AS transcript,
                   COALESCE(calls.recording_url, call_reports.recording_url) AS recording_url,
-                  call_reports.summary AS report_summary
+                  call_reports.summary AS report_summary,
+                  calls.customer_id, calls.status, calls.ended_at,
+                  COALESCE(calls.ended_reason, call_reports.ended_reason) AS ended_reason
            FROM calls
            JOIN call_reports ON call_reports.tenant_id = calls.tenant_id AND call_reports.call_id = calls.id
            WHERE calls.tenant_id = $1 AND calls.id = $2 AND call_reports.id = $3

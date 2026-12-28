@@ -13,6 +13,7 @@ from services.event_telemetry.consumer import (
 )
 from shared.events import DomainEvent, EventType
 from shared.tenancy import DEFAULT_TENANT_ID
+from shared.voice.tool_catalog import ALL_TOOL_NAMES
 
 
 class ConnectionThatMustNotBeUsed:
@@ -187,3 +188,16 @@ def test_every_event_in_the_dispatch_table_bumps_its_counter_without_payload():
         )
         assert after == before + 1, event_type
     assert len(EXTRA_COUNTERS) == 13
+
+
+def test_every_tool_of_the_catalog_keeps_its_own_label():
+    for tool_name in ALL_TOOL_NAMES:
+        before = metric_value("tools_failed_observed_total", {"tool_name": tool_name})
+        record_event_metrics(
+            DomainEvent(
+                event_type=EventType.TOOL_FAILED,
+                tenant_id=DEFAULT_TENANT_ID,
+                payload={"tool_name": tool_name},
+            )
+        )
+        assert metric_value("tools_failed_observed_total", {"tool_name": tool_name}) == before + 1, tool_name

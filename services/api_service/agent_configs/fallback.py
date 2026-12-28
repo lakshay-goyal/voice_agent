@@ -11,11 +11,12 @@ FALLBACK_AGENT_CONFIG = {
     "name": "Default Support Agent",
     "system_prompt": (
         "You are a friendly and concise customer support agent. "
-        "Use the tools to look up the customer, search help articles, "
-        "create support tickets or schedule a callback when needed."
+        "Use the tools to look up the customer, search company policies and help articles, "
+        "create support tickets or schedule a callback when needed. "
+        "Never guess a company policy: look it up, or say that you do not know."
     ),
     "first_message": "Hello! Thanks for calling. How can I help you today?",
-    "voice_id": "jennifer",
+    "voice_id": "Elliot",
     "llm_provider": DEFAULT_LLM_PROVIDER,
     "voice_provider": DEFAULT_VOICE_PROVIDER,
     "llm_model": "gpt-4o-mini",

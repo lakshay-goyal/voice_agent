@@ -191,6 +191,20 @@ class Settings(BaseSettings):
     # Lifetime resets allowed before an abandoned claimed job is failed.
     max_stuck_job_resets: int = 3
 
+    # --- context agent, MCP server and customer memory (002-context-agent) ---
+    # "disabled" answers from local evidence only; "eve" asks the serverless agent in context_agent/.
+    context_agent_provider: str = "disabled"
+    context_agent_url: str = "http://localhost:2000"
+    # Shared with the Eve deployment (it verifies our requests). At least 32 characters for HS256.
+    context_agent_secret: str = "change-me-context-agent-secret-32-chars"
+    # Must stay below the tool gateway's 8 s limit, so the local fallback still reaches the caller.
+    context_agent_timeout_seconds: float = 6.0
+    # Never shared with Eve: it can forward an MCP token but not create one.
+    mcp_token_secret: str = "change-me-mcp-token-secret-32-characters"
+    email_webhook_secret: str = "change-me-email-webhook-secret"
+    # Upper size of the policies + memory block in the assistant's system prompt.
+    company_context_max_chars: int = 6000
+
 
 @lru_cache
 def get_settings() -> Settings:

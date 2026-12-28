@@ -16,6 +16,10 @@ opentelemetry-instrumentation-httpx==0.50b0
 minio==7.2.10
 python-multipart==0.0.20
 PyJWT==2.10.1
+# MCP server SDK (services/api_service/mcp_server). 1.12.x is the newest line that accepts our pydantic pin.
+mcp==1.12.4
+# Needed by mcp; pinned because newer ones need a newer starlette and pip would try each of them.
+sse-starlette==3.0.3
 # Embedding service: sentence-transformer model run with ONNX (no PyTorch). numpy/onnxruntime pinned for python 3.12.
 fastembed==0.4.2
 onnxruntime==1.19.2

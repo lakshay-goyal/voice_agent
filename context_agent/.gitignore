@@ -1,0 +1,8 @@
+node_modules/
+.eve/
+.output/
+.vercel/
+.nitro/
+*.tsbuildinfo
+.env*
+!.env.example

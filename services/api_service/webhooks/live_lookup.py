@@ -11,21 +11,29 @@ caller never hears silence. Assistant selection runs before inbox + call registr
 the answer follows the stored config id, including when an insert loses a race.
 """
 
+import asyncio
 from uuid import UUID
 
 import asyncpg
 
 from services.api_service.agent_configs import repository as agent_configs_repository
 from services.api_service.agent_configs.fallback import FALLBACK_AGENT_CONFIG
+from services.api_service.tools.authorization import ToolAuthorizer
 from services.api_service.transfers import service as transfer_service
 from services.api_service.webhooks import repository
 from services.api_service.webhooks.normalizer import ProviderCallInfo
+from shared.company_context import load_company_context_or_none
 from shared.config import Settings
+from shared.database.connection import Database
 from shared.telemetry import get_logger
+from shared.voice.assistant_builder import TRANSFER_TOOL_NAME
+from shared.voice.permitted_tools import keep_permitted_tools
 
 logger = get_logger(__name__)
 
+PERMISSION_LOOKUP_TIMEOUT_SECONDS = 1.0  # the caller hears silence until we answer
 TRANSFER_REASON_FROM_PROVIDER = "Voice runtime asked where to transfer the caller"
+TRANSFER_NOT_ALLOWED_ERROR = "This business does not transfer calls. Offer a callback instead."
 
 
 class LiveLookupHandler:
@@ -87,6 +95,30 @@ class LiveLookupHandler:
                 return customer["full_name"]
         return call_info.customer_name
 
+    async def keep_permitted_tools(self, database: Database, tenant_id: UUID, agent_config: dict) -> dict:
+        """
+        Offer only tools this tenant may use; the same rule as for outbound calls.
+
+        An outbound dial can be tried again later, but this caller is waiting. So when the
+        permissions cannot be read in time we offer the configured tools: the tool gateway
+        checks the permission again and refuses a forbidden one.
+        """
+        try:
+            async with asyncio.timeout(PERMISSION_LOOKUP_TIMEOUT_SECONDS):
+                return await keep_permitted_tools(database, tenant_id, agent_config)
+        except Exception as error:  # noqa: BLE001 - no lookup problem may cost us the call
+            logger.warning(
+                "Tool permissions unavailable, offering the configured tools",
+                extra={"tenant_id": str(tenant_id), "error_type": type(error).__name__},
+            )
+            return agent_config
+
+    async def load_company_context(self, database: Database, tenant_id: UUID, call: dict) -> str | None:
+        """Policies and caller memory for the prompt; None when they cannot be read in time."""
+        return await load_company_context_or_none(
+            database, tenant_id, call.get("customer_id"), self.settings.company_context_max_chars
+        )
+
     # ------------------------------------------------------------------
     # transfer-destination-request
     # ------------------------------------------------------------------
@@ -97,7 +129,23 @@ class LiveLookupHandler:
         """
         New webhook  -> create/re-use the call's open transfer (+ call.transfer_requested).
         Duplicate    -> answer the same number again without writing anything.
+        Same rule as for the transfer_to_human tool: tenant and agent must both allow it.
         """
+        # On `connection`, not the pool: we are inside the webhook's transaction.
+        decision = await ToolAuthorizer(connection).authorize(
+            tenant_id, call.get("agent_config_id"), TRANSFER_TOOL_NAME
+        )
+        if not decision.allowed:
+            logger.warning(
+                "Transfer not authorized",
+                extra={
+                    "tenant_id": str(tenant_id),
+                    "call_id": str(call["id"]),
+                    "reason": decision.reason,
+                },
+            )
+            return {"error": TRANSFER_NOT_ALLOWED_ERROR}
+
         if is_new_webhook:
             try:
                 result = await transfer_service.request_transfer(

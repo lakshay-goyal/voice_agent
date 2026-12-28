@@ -87,7 +87,10 @@ class CallScenario(ABC):
         duration_seconds: float,
         has_recording: bool,
     ) -> None:
-        """The final webhook: everything the api needs to finish the call (no recording if nobody answered)."""
+        """
+        The final webhook: everything the api needs to finish the call (no recording if nobody answered).
+        Like real Vapi it has no duration field; the api works it out from startedAt and endedAt.
+        """
         ended_at = call_session.started_at.timestamp() + duration_seconds
         await webhook_client.send(
             call_session,
@@ -96,7 +99,6 @@ class CallScenario(ABC):
                 "endedReason": ended_reason,
                 "startedAt": call_session.started_at.isoformat(),
                 "endedAt": datetime.fromtimestamp(ended_at, tz=timezone.utc).isoformat(),
-                "durationSeconds": duration_seconds,
                 "summary": summary,
                 "transcript": call_session.transcript,
                 "recordingUrl": recording_url_for(call_session.provider_call_id) if has_recording else None,

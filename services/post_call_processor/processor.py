@@ -26,6 +26,12 @@ from services.post_call_processor.call_context import (
     build_finished_call,
     callback_booked_during_call,
 )
+from services.post_call_processor.call_memory import (
+    PreparedMemory,
+    had_real_conversation,
+    prepare_call_memory,
+    save_call_memory,
+)
 from services.post_call_processor.callbacks import (
     decide_callback,
     no_answer_redial_expected,
@@ -48,9 +54,10 @@ logger = get_logger(__name__)
 
 @dataclass(frozen=True)
 class PreparedAnalysis:
-    """Conclusions computed outside the lock; None means already processed."""
+    """Conclusions computed outside the lock; analysis None means already processed."""
 
     analysis: CallAnalysis | None
+    memory: PreparedMemory | None = None  # None = nothing worth remembering
 
 
 class PostCallProcessor:
@@ -71,8 +78,12 @@ class PostCallProcessor:
         messages = await repository.list_call_messages(self.database, event.tenant_id, event.call_id)
         tools = await repository.list_tool_uses(self.database, event.tenant_id, event.call_id)
         call = build_finished_call(row, event.payload)
-        facts = build_call_facts(call, build_conversation_lines(messages, call.transcript), tools)
-        return PreparedAnalysis(await self.analyzer.analyze(facts))
+        lines = build_conversation_lines(messages, call.transcript)
+        analysis = await self.analyzer.analyze(build_call_facts(call, lines, tools))
+        memory = None
+        if call.customer_id is not None and had_real_conversation(call.outcome, call.ended_reason, lines):
+            memory = await prepare_call_memory(self.settings, analysis.summary)
+        return PreparedAnalysis(analysis, memory)
 
     async def handle_prepared(self, event: DomainEvent, connection, prepared: PreparedAnalysis) -> None:
         if not isinstance(prepared, PreparedAnalysis):
@@ -96,6 +107,10 @@ class PostCallProcessor:
         await repository.save_post_call_conclusions(
             connection, event.tenant_id, event.call_id, analysis.intent, resolution, analysis.summary
         )
+        if prepared.memory is not None and call.customer_id is not None:
+            await save_call_memory(
+                connection, event.tenant_id, call.call_id, call.customer_id, call.ended_at, prepared.memory
+            )
         crm_requested = await self.request_crm_update(
             event, connection, call, analysis.intent, resolution, analysis.summary
         )

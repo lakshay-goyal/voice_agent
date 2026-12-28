@@ -7,7 +7,9 @@ from services.call_dispatcher.dial_models import DialPlan, NoAgentConfigError
 from services.call_dispatcher.voice_providers.base import OutboundCallRequest
 
 
-def build_outbound_request(settings: Settings, plan: DialPlan) -> OutboundCallRequest:
+def build_outbound_request(
+    settings: Settings, plan: DialPlan, company_context: str | None = None
+) -> OutboundCallRequest:
     """Attach the tenant assistant, caller id, and the attempt's stable metadata."""
     if plan.agent_config is None:
         raise NoAgentConfigError("tenant has no agent config - create one first")
@@ -19,6 +21,7 @@ def build_outbound_request(settings: Settings, plan: DialPlan) -> OutboundCallRe
         webhook_secret=settings.vapi_webhook_secret,
         customer_name=plan.customer["full_name"],
         call_reason=job["reason"],
+        company_context=company_context,
     )
     extra_metadata = {}
     order_id = find_order_id(job["reason"])

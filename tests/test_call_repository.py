@@ -197,6 +197,19 @@ async def test_tp32_report_marking_respects_the_batch_limit(connection):
     assert sum(row["report_missing_at"] is not None for row in marked) <= 2
 
 
+@database_test
+async def test_batch_limit_holds_when_postgres_reruns_the_subquery(connection):
+    # Leave only the plan that evaluates a subquery once per row; statistics can pick it any day.
+    for method in ["hashjoin", "mergejoin", "material", "hashagg", "sort", "indexscan", "bitmapscan"]:
+        await connection.execute(f"SET LOCAL enable_{method} = off")
+    for _ in range(5):
+        await insert_call(connection)
+        await insert_call(connection, status="in_progress", age=61)
+    assert len(await mark(connection, limit=2)) == 2
+    failed = await call_repository.fail_calls_missing_webhooks(connection, 10, 60, "timeout", 2)
+    assert len(failed) == 2
+
+
 def test_tp33_concurrent_marking_skips_locked_call_and_emits_it_once():
     """Use a disposable schema: committed fixture metadata never reaches live business tables."""
 

@@ -17,6 +17,9 @@ SECRET_FIELDS = (
     "commerce_webhook_secret",
     "payment_webhook_secret",
     "jwt_secret",
+    "context_agent_secret",
+    "mcp_token_secret",
+    "email_webhook_secret",
 )
 STRONG_SECRETS = {name: f"configured-{name}" for name in SECRET_FIELDS}
 

@@ -5,8 +5,9 @@ LIVE note in the diagram: "Resolve tenant from trusted number / call mapping".
 We look at TRUSTED data only, in this order (docs/CONTRACTS.md):
 
   1. our calls row with provider_call_id == message.call.id
-  2. our calls row with id == message.call.metadata.call_id
-     (outbound: our dispatcher created the row and sent its id to the provider)
+  2. our calls row with id == the call_id in the assistant's metadata
+     (outbound: our dispatcher created the row and sent its id to the provider,
+      see normalizer.read_our_call_id)
   3. inbound: the tenant line that was dialled, via tenant_phone_numbers
      (message.call.phoneNumber.number, then the phoneNumberId)
 

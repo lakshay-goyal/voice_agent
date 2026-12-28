@@ -4,6 +4,10 @@ from uuid import UUID
 import asyncpg
 
 # These fixed fragments are reused by reads and locked writes to prevent drift.
+#
+# The locked writes use `id = ANY(ARRAY(SELECT ... LIMIT n FOR UPDATE SKIP LOCKED))`, not
+# `id IN (SELECT ...)`: with some query plans Postgres runs an IN subquery again for every
+# row, skips the rows it just updated, and so updates more than n rows.
 SILENT_CALL_RULE = """
             FROM calls
             LEFT JOIN call_jobs ON call_jobs.id = calls.call_job_id AND call_jobs.tenant_id = calls.tenant_id
@@ -71,10 +75,10 @@ async def fail_calls_missing_webhooks(
 ) -> list[dict]:
     """Fail eligible silent calls, optionally rechecking one tenant's candidate under a lock."""
     rows = await connection.fetch(
-        "UPDATE calls SET status = 'failed', ended_reason = $3, updated_at = now() WHERE id IN (SELECT calls.id "
+        "UPDATE calls SET status = 'failed', ended_reason = $3, updated_at = now() WHERE id = ANY(ARRAY(SELECT calls.id "
         + SILENT_CALL_RULE
         + " AND ($5::uuid IS NULL OR calls.tenant_id = $5::uuid) AND ($6::uuid IS NULL OR calls.id = $6::uuid) "
-        + " LIMIT $4 FOR UPDATE OF calls SKIP LOCKED) RETURNING id, tenant_id, call_job_id, provider_call_id",
+        + " LIMIT $4 FOR UPDATE OF calls SKIP LOCKED)) RETURNING id, tenant_id, call_job_id, provider_call_id",
         waiting_minutes,
         in_progress_minutes,
         reason,
@@ -107,10 +111,10 @@ async def mark_reports_missing(
 ) -> list[dict]:
     """Claim report timeouts once while preserving status and the original hang-up clock."""
     rows = await connection.fetch(
-        "UPDATE calls SET report_missing_at = now() WHERE id IN (SELECT calls.id "
+        "UPDATE calls SET report_missing_at = now() WHERE id = ANY(ARRAY(SELECT calls.id "
         + MISSING_REPORT_RULE
         + " AND ($3::uuid IS NULL OR calls.tenant_id = $3::uuid) AND ($4::uuid IS NULL OR calls.id = $4::uuid) "
-        + " LIMIT $2 FOR UPDATE OF calls SKIP LOCKED) RETURNING id, tenant_id, call_job_id, started_at, ended_at, ended_reason",
+        + " LIMIT $2 FOR UPDATE OF calls SKIP LOCKED)) RETURNING id, tenant_id, call_job_id, started_at, ended_at, ended_reason",
         grace_minutes,
         limit,
         tenant_id,

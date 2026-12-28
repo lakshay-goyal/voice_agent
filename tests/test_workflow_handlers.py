@@ -62,6 +62,13 @@ def test_payment_failed_email():
     assert "declined" in payload["body"]
 
 
+def test_payment_failed_email_does_not_promise_a_retry():
+    """reconcile_payments repeats only 'pending' payments; a 'failed' one needs a human."""
+    body = build_payment_failed_email({"invoice_id": "inv-1"})["body"]
+    assert "will retry" not in body.lower()
+    assert "will not try this charge again automatically" in body
+
+
 def test_classify_campaign_customer():
     assert (
         classify_campaign_customer(customer_found_in_tenant=False, do_not_call=False)

@@ -30,7 +30,7 @@ import time
 
 import httpx
 
-from shared.embeddings.base import EmbeddingProvider
+from shared.embeddings.base import EmbeddingProvider, EmbeddingProviderError
 from shared.embeddings.metrics import EMBEDDING_API_LATENCY_SECONDS, EMBEDDING_API_REQUESTS_TOTAL
 from shared.telemetry import get_logger, get_tracer
 
@@ -40,10 +40,7 @@ tracer = get_tracer(__name__)
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 AUTHENTICATION_STATUS_CODES = {401, 403}
 MAX_RETRY_AFTER_SECONDS = 30.0
-
-
-class EmbeddingProviderError(RuntimeError):
-    """The embeddings API could not give us vectors (after all retries)."""
+DEFAULT_MAX_ATTEMPTS = 4
 
 
 class EmbeddingAuthenticationError(EmbeddingProviderError):
@@ -61,7 +58,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         dimensions: int,
         timeout_seconds: float = 10.0,
         max_batch_size: int = 64,
-        max_attempts: int = 4,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         retry_base_seconds: float = 0.5,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
@@ -122,7 +119,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
                 if response.status_code == 200:
                     EMBEDDING_API_REQUESTS_TOTAL.labels(outcome="ok").inc()
                     EMBEDDING_API_LATENCY_SECONDS.observe(time.perf_counter() - started_at)
-                    return parse_embedding_response(response.json(), len(batch), self._dimensions)
+                    return parse_embedding_response(read_json_body(response), len(batch), self._dimensions)
                 if response.status_code in AUTHENTICATION_STATUS_CODES:
                     EMBEDDING_API_REQUESTS_TOTAL.labels(outcome="auth_error").inc()
                     raise EmbeddingAuthenticationError(
@@ -177,6 +174,17 @@ def split_into_batches(texts: list[str], max_batch_size: int) -> list[list[str]]
     for start in range(0, len(texts), max_batch_size):
         batches.append(texts[start : start + max_batch_size])
     return batches
+
+
+def read_json_body(response: httpx.Response) -> dict:
+    """A 200 that is not JSON (e.g. a proxy's HTML page) is a provider failure like any other."""
+    try:
+        body = response.json()
+    except ValueError as error:
+        raise EmbeddingProviderError("the embeddings API answered with something that is not JSON") from error
+    if not isinstance(body, dict):
+        raise EmbeddingProviderError("the embeddings API answered with an unexpected JSON shape")
+    return body
 
 
 def parse_embedding_response(body: dict, expected_count: int, expected_dimensions: int) -> list[list[float]]:

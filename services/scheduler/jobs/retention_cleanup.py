@@ -4,8 +4,13 @@ retention_cleanup - delete data we are no longer allowed (or need) to keep.
 Per tenant (each tenant chooses its own retention in the `tenants` table):
     audit_log        older than tenants.audit_retention_days
     call_artifacts   older than tenants.artifact_retention_days (only once the table exists)
+    customer_emails    older than tenants.artifact_retention_days
+    customer_memories  older than tenants.memory_retention_days
+    tool_invocations   only the result text of tools that read e-mails or memories, after a day
+                       (a repeated webhook may ask for the stored answer until then)
 Platform bookkeeping (fixed 30 days):
-    inbox_events, processed_events
+    inbox_events, processed_events, scheduled_job_runs
+    (job runs that other code still reads are kept, see repository.delete_old_job_runs)
 
 Why 30 days for processed_events is safe: consumers only need it to skip
 REDELIVERED events, and the event bus never redelivers anything that old.
@@ -25,9 +30,11 @@ from shared.database.connection import Database
 from shared.storage.base import StorageProvider
 from shared.storage.factory import create_storage_provider
 from shared.telemetry import get_logger, get_tracer
+from shared.voice.tool_catalog import PRIVATE_RESULT, PRIVATE_RESULT_TOOL_NAMES
 
 from services.scheduler import repository
 from services.scheduler.jobs.base import JobContext, ScheduledJob
+from services.scheduler.jobs.dead_letter_alerts import DeadLetterAlertsJob
 from services.scheduler.metrics import SCHEDULER_RETENTION_ROWS_DELETED
 
 logger = get_logger(__name__)
@@ -35,6 +42,8 @@ tracer = get_tracer(__name__)
 
 INBOX_RETENTION_DAYS = 30
 PROCESSED_EVENTS_RETENTION_DAYS = 30
+JOB_RUNS_RETENTION_DAYS = 30
+PRIVATE_TOOL_RESULT_HOURS = 24
 MAX_ARTIFACTS_PER_TENANT_PER_RUN = 500
 OBJECT_DELETE_TIMEOUT_SECONDS = 10.0
 MAX_CONSECUTIVE_OBJECT_FAILURES = 5
@@ -107,7 +116,7 @@ async def cleanup_expired_call_artifacts(
 
 
 def parse_deleted_count(status_text: str) -> int:
-    """asyncpg returns a status like 'DELETE 42'. Pure function."""
+    """asyncpg returns a status like 'DELETE 42' or 'UPDATE 42'. Pure function."""
     last_word = status_text.split()[-1] if status_text else "0"
     return int(last_word) if last_word.isdigit() else 0
 
@@ -118,7 +127,9 @@ class RetentionCleanupJob(ScheduledJob):
     name = "retention_cleanup"
     interval_seconds = 3600
     kind = "local_sql"
-    description = "audit_log / inbox / processed_events / artifacts past tenant retention"
+    description = (
+        "audit_log / inbox / processed_events / artifacts / e-mails / memories / tool results / job runs"
+    )
 
     def __init__(self, storage_provider: StorageProvider | None = None):
         self._storage_provider = storage_provider
@@ -131,7 +142,16 @@ class RetentionCleanupJob(ScheduledJob):
 
     async def run(self, context: JobContext) -> dict:
         database = context.database
-        deleted_per_table = {"audit_log": 0, "inbox_events": 0, "processed_events": 0, "call_artifacts": 0}
+        deleted_per_table = {
+            "audit_log": 0,
+            "inbox_events": 0,
+            "processed_events": 0,
+            "call_artifacts": 0,
+            "customer_emails": 0,
+            "customer_memories": 0,
+            "tool_results": 0,
+            "scheduled_job_runs": 0,
+        }
         artifacts_table_ready = await repository.call_artifacts_table_is_ready(database)
         # Fail configuration before any deletion, including bookkeeping retention.
         storage = self.storage_provider(context.settings) if artifacts_table_ready else None
@@ -153,6 +173,25 @@ class RetentionCleanupJob(ScheduledJob):
                         database, tenant_id, PROCESSED_EVENTS_RETENTION_DAYS
                     )
                 )
+                deleted_per_table["customer_emails"] += parse_deleted_count(
+                    await repository.delete_old_customer_emails(
+                        database, tenant_id, tenant["artifact_retention_days"]
+                    )
+                )
+                deleted_per_table["customer_memories"] += parse_deleted_count(
+                    await repository.delete_old_customer_memories(
+                        database, tenant_id, tenant["memory_retention_days"]
+                    )
+                )
+                deleted_per_table["tool_results"] += parse_deleted_count(
+                    await repository.clear_private_tool_results(
+                        database,
+                        tenant_id,
+                        list(PRIVATE_RESULT_TOOL_NAMES),
+                        PRIVATE_RESULT,
+                        PRIVATE_TOOL_RESULT_HOURS,
+                    )
+                )
                 if storage is not None and not cleanup_aborted:
                     result = await cleanup_expired_call_artifacts(
                         database, storage, tenant_id, tenant["artifact_retention_days"]
@@ -167,6 +206,11 @@ class RetentionCleanupJob(ScheduledJob):
             )
             deleted_per_table["processed_events"] += parse_deleted_count(
                 await repository.delete_old_processed_events(database, None, PROCESSED_EVENTS_RETENTION_DAYS)
+            )
+            deleted_per_table["scheduled_job_runs"] = parse_deleted_count(
+                await repository.delete_old_job_runs(
+                    database, JOB_RUNS_RETENTION_DAYS, DeadLetterAlertsJob.name
+                )
             )
 
         for table_name, deleted_count in deleted_per_table.items():

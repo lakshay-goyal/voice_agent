@@ -138,3 +138,20 @@ def test_t16_tp06_lock_and_write_sql_preserve_overlap_and_tenant_guards():
     assert "ORDER BY claimed_at" in lock and "LIMIT $2" in lock and "FOR UPDATE SKIP LOCKED" in lock
     assert "tenant_id = $2" in reset and "status = 'claimed'" in reset
     assert "tenant_id = $2" in fail and "status IN ('queued', 'ringing')" in fail
+
+
+@database_test
+async def test_only_the_dialed_job_of_this_tenant_and_call_is_failed(connection):
+    await recovery_tables(connection)
+    dialed = await recovery_job(connection, status="dialed", call_status="failed")
+    other_call = uuid4()
+    assert await jobs.fail_dialed_job(GLOBEX, connection, dialed["id"], dialed["call_id"], "x") is False
+    assert await jobs.fail_dialed_job(ACME, connection, dialed["id"], other_call, "x") is False
+    assert await job_state(connection, dialed) == dialed
+    assert await jobs.fail_dialed_job(ACME, connection, dialed["id"], dialed["call_id"], "timeout") is True
+    stored = await job_state(connection, dialed)
+    assert (stored["status"], stored["last_error"]) == ("failed", "timeout")
+    for status in ("pending", "claimed", "dialing", "completed"):
+        job = await recovery_job(connection, status=status, call_status="failed")
+        assert await jobs.fail_dialed_job(ACME, connection, job["id"], job["call_id"], "x") is False
+        assert (await job_state(connection, job))["status"] == status

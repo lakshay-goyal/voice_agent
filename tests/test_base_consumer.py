@@ -9,7 +9,10 @@ from uuid import UUID
 
 os.environ.setdefault("TELEMETRY_ENABLED", "false")
 
+import pytest
 from prometheus_client import REGISTRY
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ResponseError
 
 from services.audit_writer.consumer import AuditWriterConsumer
 from shared.config import Settings
@@ -424,3 +427,163 @@ def test_tp25_reclaim_exhausts_preparation_retries_before_dead_lettering():
     asyncio.run(consumer.reclaim_pending_messages())
     assert len(database.dead_letters) == 1 and "provider down" in database.dead_letters[0][4]
     assert bus.acknowledged == ["1-0"]
+
+
+class SimulatedWorld:
+    """
+    One event, a database that is down for a while, and a clock that needs no real waiting.
+    Every loop step (read, or a look at the database that is down) takes 2 simulated seconds.
+    """
+
+    def __init__(self, outage_seconds, max_seconds=600):
+        self.now = 0.0
+        self.outage_seconds = outage_seconds
+        self.max_seconds = max_seconds
+        self.consumer = None
+
+    def database_is_down(self):
+        # The outage starts just after the loop checked the database for the first time.
+        return 0 < self.now < self.outage_seconds
+
+    def tick(self):
+        self.now += 2
+        if self.now >= self.max_seconds:
+            self.consumer.stop()
+
+
+class OutageDatabase(FakeDatabase):
+    def __init__(self, world):
+        super().__init__()
+        self.world = world
+
+    async def is_healthy(self):
+        if self.world.database_is_down():
+            self.world.tick()
+            return False
+        return True
+
+    @asynccontextmanager
+    async def transaction(self):
+        if self.world.database_is_down():
+            raise OSError("db down")
+        async with super().transaction() as connection:
+            yield connection
+
+
+class OneEventBus(FakeEventBus):
+    """Redis delivery rules for one message: it stays pending, and a claim adds one delivery."""
+
+    def __init__(self, world, event):
+        super().__init__()
+        self.world = world
+        self.message = message_for(event)
+        self.deliveries = 0
+        self.delivered_at = 0.0
+
+    async def create_consumer_group(self, group_name):
+        pass
+
+    async def read_new_messages(self, *arguments, **options):
+        self.world.tick()
+        if self.deliveries:
+            return []
+        return self.deliver()
+
+    def deliver(self):
+        self.deliveries += 1
+        self.delivered_at = self.world.now
+        return [self.message]
+
+    async def list_pending(self, *arguments):
+        if not self.deliveries or self.acknowledged:
+            return []
+        idle_ms = int((self.world.now - self.delivered_at) * 1000)
+        return [PendingMessage(self.message.message_id, idle_ms, self.deliveries, "")]
+
+    async def claim_messages(self, *arguments):
+        return self.deliver()
+
+    async def acknowledge(self, group_name, message_id):
+        await super().acknowledge(group_name, message_id)
+        self.world.consumer.stop()
+
+
+def run_simulated_consumer(kind, outage_seconds):
+    world = SimulatedWorld(outage_seconds)
+    database = OutageDatabase(world)
+    bus = OneEventBus(world, make_event())
+    world.consumer = kind(database, bus, Settings(consumer_max_retries=3, consumer_retry_base_seconds=1.0))
+    world.consumer.reclaim_interval_seconds = 0
+    world.consumer.error_pause_seconds = 0
+    asyncio.run(asyncio.wait_for(world.consumer.run_forever(), 10))
+    return database, bus
+
+
+class PoisonConsumer(LegacyConsumer):
+    async def handle_event(self, event, connection):
+        raise RuntimeError("this event always fails")
+
+
+@pytest.mark.parametrize("outage_seconds", [0, 4, 20, 300])
+def test_database_outage_does_not_dead_letter_a_healthy_event(outage_seconds):
+    database, bus = run_simulated_consumer(LegacyConsumer, outage_seconds)
+    assert database.dead_letters == [] and bus.dead_letters == []
+    assert len(database.rows) == 1 and bus.acknowledged == ["1-0"]
+
+
+@pytest.mark.parametrize("outage_seconds", [0, 20])
+def test_poison_event_is_still_dead_lettered_after_its_retries(outage_seconds):
+    database, bus = run_simulated_consumer(PoisonConsumer, outage_seconds)
+    assert len(database.dead_letters) == 1 and "always fails" in database.dead_letters[0][4]
+    assert database.rows == [] and bus.acknowledged == ["1-0"]
+
+
+class LosingEventBus(FakeEventBus):
+    """Raise one Redis error on every read until the consumer group is created again."""
+
+    def __init__(self, event, error, failing_creations=0):
+        super().__init__()
+        self.message = message_for(event)
+        self.error = error
+        self.failing_creations = failing_creations
+        self.created_groups = []
+        self.reads = 0
+        self.consumer = None
+
+    async def create_consumer_group(self, group_name):
+        if self.created_groups and self.failing_creations:
+            self.failing_creations -= 1
+            raise RedisConnectionError("redis is still starting")
+        self.created_groups.append(group_name)
+
+    async def read_new_messages(self, *arguments, **options):
+        self.reads += 1
+        if self.reads > 10:
+            self.consumer.stop()
+        if len(self.created_groups) < 2:
+            raise self.error
+        self.consumer.stop()
+        return [self.message]
+
+
+def run_losing_consumer(error, failing_creations=0):
+    database = OutageDatabase(SimulatedWorld(outage_seconds=0))
+    bus = LosingEventBus(make_event(), error, failing_creations)
+    bus.consumer = LegacyConsumer(database, bus, Settings())
+    bus.consumer.error_pause_seconds = 0
+    asyncio.run(asyncio.wait_for(bus.consumer.run_forever(), 10))
+    return database, bus
+
+
+@pytest.mark.parametrize("failing_creations", [0, 2])
+def test_consumer_recovers_when_redis_lost_its_group(failing_creations):
+    error = ResponseError("NOGROUP No such key 'domain-events' or consumer group 'spec04-legacy'")
+    database, bus = run_losing_consumer(error, failing_creations)
+    assert bus.created_groups == ["spec04-legacy", "spec04-legacy"]
+    assert len(database.rows) == 1 and bus.acknowledged == ["1-0"]
+
+
+@pytest.mark.parametrize("error", [ResponseError("WRONGTYPE bad key"), RedisConnectionError("NOGROUP")])
+def test_other_redis_errors_do_not_create_the_group_again(error):
+    database, bus = run_losing_consumer(error)
+    assert bus.created_groups == ["spec04-legacy"] and database.rows == []

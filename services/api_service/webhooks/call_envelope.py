@@ -22,6 +22,7 @@ CallEnvelopeProcessor applies them inside the webhook's transaction, so the inbo
 and the events are committed together ("Commit inbox + outbox").
 """
 
+import math
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -80,6 +81,35 @@ def iso_to_datetime(value) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _read_whole_seconds(value) -> int | None:
+    """A reported duration, or None when it is missing, not a number or negative."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return int(seconds)
+
+
+def read_duration_seconds(message: dict) -> int | None:
+    """
+    How long the call lasted, or None when nobody can tell.
+
+    Vapi's report has no durationSeconds, only startedAt and endedAt. Unknown must stay
+    None and never become 0: "0 seconds" means a failed call that is not billed.
+    """
+    reported_seconds = _read_whole_seconds(message.get("durationSeconds"))
+    if reported_seconds is not None:
+        return reported_seconds
+
+    started_at = iso_to_datetime(message.get("startedAt"))
+    ended_at = iso_to_datetime(message.get("endedAt"))
+    if started_at is None or ended_at is None or ended_at < started_at:
+        return None
+    return round((ended_at - started_at).total_seconds())
+
+
 def build_call_ended_payload(message: dict, ended_at: datetime) -> dict:
     """Payload of the call.ended event (docs/CONTRACTS.md): only the hang-up facts, no report yet."""
     return {
@@ -102,7 +132,7 @@ def build_call_report_payload(message: dict) -> dict:
         "ended_reason": message.get("endedReason"),
         "started_at": message.get("startedAt"),
         "ended_at": message.get("endedAt"),
-        "duration_seconds": int(float(message.get("durationSeconds") or 0)),
+        "duration_seconds": read_duration_seconds(message),
         "summary": message.get("summary") or analysis.get("summary"),
         "transcript": message.get("transcript") or artifact.get("transcript"),
         "recording_url": message.get("recordingUrl") or artifact.get("recordingUrl"),
