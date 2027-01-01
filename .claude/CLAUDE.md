@@ -8,7 +8,7 @@ Rules live once. The service contract — golden rules, events, payloads, ports,
 - `services/<name>/main.py` — one process per service. Event workers start with `run_worker(lambda database, event_bus, settings: XConsumer(...))` (`shared/worker_runner.py`, health on :8080, optional `worker.http_router`). HTTP apps run uvicorn: `api_service` (:8010), `voice_simulator`, `commerce_mock`, `embedding_service`, `sms_gateway_mock`.
 - `shared/` — `config.py` (pydantic-settings `Settings`), `database/`, `events/` (envelope, outbox, `BaseEventConsumer`, retry, bus), swappable systems (`commerce/`, `storage/`, `embeddings/`, `task_queue/`), `security/`, `telemetry/`, `tenancy.py`.
 - `db/migrations/NNN_name.sql` — applied in name order by `python -m shared.database.migrate`.
-- `docs/CONTRACTS.md` (contract) · `docs/ARCHITECTURE_REVIEW.md` (diagram traceability, findings S1-S18, gaps G1-G9) · README §7 (known limitations).
+- `docs/CONTRACTS.md` (contract) · `docs/ARCHITECTURE_REVIEW.md` (diagram traceability, findings S1-S18, gaps G1-G9) · `docs/REFERENCE.md` §7 (known limitations).
 - `services/README.md` and each service's README — ownership, entry points, reference tests. `shared/README.md` — reusable infrastructure. `tests/README.md` — navigation, not coverage claims.
 
 ## Layers

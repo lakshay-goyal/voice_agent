@@ -75,7 +75,7 @@ Work in `/Users/lakshay.goyal/Desktop/Learning/profile/voice_agent`.
 | Observability (logs / traces / alerts) | JSON logs, traces across all services, Prometheus metrics | **Alerting rules** (Prometheus rules or Alertmanager), a Grafana dashboard, event metrics consumed by observability; operational telemetry kept separate from the audit ledger |
 | Event contract | `event_id, call_id, tool_invocation_id, correlation_id, causation_id, event_type, occurred_at, schema_version` | **`tenant_id`** is missing. Add it everywhere and handle schema-version upgrades |
 | Event types | call.*, call_job.*, tool.*, call.finalized, notification.*, usage.recorded | `commerce.*`, `payment.*`, `config.*`, `call.transfer` / report, invoice events |
-| RELIABILITY note | At-least-once delivery, idempotent inbox/outbox, retry/DLQ/replay | Consent enforcement, quotas, tenant scope, reconciliation of uncertain dial outcomes (README §7) |
+| RELIABILITY note | At-least-once delivery, idempotent inbox/outbox, retry/DLQ/replay | Consent enforcement, quotas, tenant scope, reconciliation of uncertain dial outcomes (`docs/REFERENCE.md` §7) |
 
 Treat this table as a starting point, not the final answer. Find anything else the diagram shows that the table misses.
 
@@ -138,7 +138,7 @@ Follow the patterns that already exist. Do not invent a second way of doing the 
    - Billing consumes **only** rated `usage.recorded` events.
    - Never count a call twice.
    - Invoice and payment status are stored in the same Postgres database.
-8. **Fix the known limitations in README §7:**
+8. **Fix the known limitations in `docs/REFERENCE.md` §7:**
    - duplicate-dial risk
    - tool rows stuck in `requested`
    - poison outbox rows
