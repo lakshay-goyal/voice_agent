@@ -166,6 +166,17 @@ EXPECTED_TOOL_DEFINITIONS = {
             "required": ["to", "subject", "body"],
         },
     },
+    "ask_shopify_store": {
+        "description": (
+            "Ask this tenant's Shopify store about public products, policies or services. "
+            "Use a general question without customer details, order numbers or other private data."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"question": {"type": "string", "description": "A public store question"}},
+            "required": ["question"],
+        },
+    },
 }
 
 
@@ -296,6 +307,7 @@ def test_context_tools_are_added_after_the_existing_ones():
         "get_customer_memory",
         "get_email_context",
         "send_email",
+        "ask_shopify_store",
     ]
 
 

@@ -151,6 +151,9 @@ class Settings(BaseSettings):
     crm_provider: str = "mock_http"
     crm_base_url: str = "http://localhost:8130"
 
+    # Public UCP profile for the Shopify Ask tool. Empty disables the upstream request.
+    shopify_ask_profile_url: str = ""
+
     # --- user accounts / JWT ---
     jwt_secret: str = "change-me-jwt-secret"
     jwt_ttl_minutes: int = 60

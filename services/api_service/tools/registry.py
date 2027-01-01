@@ -7,6 +7,7 @@ add it to TOOL_CLASSES below. Describe its public schema in the shared voice
 tool catalog. The factory checks that the implementations match that catalog.
 """
 
+from services.api_service.tools.ask_shopify_store import AskShopifyStoreTool
 from services.api_service.tools.base_tool import Tool
 from services.api_service.tools.create_support_ticket import CreateSupportTicketTool
 from services.api_service.tools.get_call_history import GetCallHistoryTool
@@ -45,6 +46,7 @@ TOOL_CLASSES: list[type[Tool]] = [
     GetCustomerMemoryTool,
     GetEmailContextTool,
     SendEmailTool,
+    AskShopifyStoreTool,
 ]
 
 

@@ -47,6 +47,7 @@ Fixed demo tenants (`shared/tenancy.py`): acme `00000000-0000-0000-0000-00000000
 globex `00000000-0000-0000-0000-000000000002`. Dev API keys: `acme-dev-key`, `globex-dev-key` (only SHA-256 stored).
 Tenant lines: acme `+15550000001` (`sim-phone-acme`), globex `+15550000002` (`sim-phone-globex`).
 Integrations: commerce store `acme-store` / `globex-store`, payment account `acct_acme` / `acct_globex`.
+The live `ask_shopify_store` tool reads the tenant's `shopify_ask` integration. Its external account ID is the Shopify `*.myshopify.com` hostname. `SHOPIFY_ASK_PROFILE_URL` configures the public UCP agent profile used by the application. The tool sends a public store question, with no call or customer fields, to that shop's read-only `ask_business` capability and returns `{found, answer?, message?}`.
 
 ## Migrations (reserved numbers)
 
@@ -181,7 +182,7 @@ Signatures (async unless noted):
   `services/api_service/webhooks/inbox.py::save_to_inbox(connection, provider_event_key, message_type, raw_payload, tenant_id, provider="vapi") -> bool`;
   `shared/security/signatures.py::sign_body(raw, secret)`, `signature_is_valid(raw, header, secret)`;
   `services/api_service/tools/base_tool.py::ToolContext(database, settings, tenant_id, call_id, customer_id, agent_config_id, correlation_id, tool_invocation_id)`.
-- Tool names: `search_knowledge_base, get_customer_profile, get_call_history, create_support_ticket, schedule_callback, transfer_to_human, lookup_order, get_product_info, lookup_commerce_customer, lookup_crm_contact, get_company_context, search_policies, get_order_history, get_customer_memory, get_email_context, send_email`.
+- Tool names: `search_knowledge_base, get_customer_profile, get_call_history, create_support_ticket, schedule_callback, transfer_to_human, lookup_order, get_product_info, lookup_commerce_customer, lookup_crm_contact, get_company_context, search_policies, get_order_history, get_customer_memory, get_email_context, send_email, ask_shopify_store`.
 - `lookup_order` answers only when the order's `customer_phone` is the phone on file for the call's customer; another customer's order or an unknown caller gets the same not-found answer as a missing order.
 - Tool added by 001-architecture-revamp T12: lookup_crm_contact (arguments {}; phone = the call's customer phone in its tenant, store = tenant_integrations; result {found, contact: {name, email_masked, tags, last_outcome} | null}; CRM down or > 6 s -> tool.failed with a fixed message).
 

@@ -41,6 +41,13 @@ Use the Compose service/port mapping in the contracts for a complete local runti
 
 Run `python scripts/verify_repository.py` for the common checks.
 
+The read-only `ask_shopify_store` voice tool uses Shopify Ask MCP. Register the
+store's `*.myshopify.com` hostname as a `shopify_ask` row in `tenant_integrations`,
+set `SHOPIFY_ASK_PROFILE_URL` to a public UCP agent profile that declares
+`dev.ucp.common.ask`, then grant the tool to the tenant and its active assistant.
+Shopify's example profile is suitable for a local smoke test. Host your own
+profile for a deployed integration. This capability covers public store questions.
+
 Start with [test_admin_dead_letter_replay.py](../../tests/test_admin_dead_letter_replay.py), [test_agent_config_cache.py](../../tests/test_agent_config_cache.py), [test_agent_configuration_updates.py](../../tests/test_agent_configuration_updates.py), [test_alertmanager_webhook.py](../../tests/test_alertmanager_webhook.py).
 See the [test navigation index](../../tests/README.md) for additional directly related tests.
 

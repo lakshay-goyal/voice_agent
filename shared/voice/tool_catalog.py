@@ -157,6 +157,17 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
             "required": ["to", "subject", "body"],
         },
     },
+    "ask_shopify_store": {
+        "description": (
+            "Ask this tenant's Shopify store about public products, policies or services. "
+            "Use a general question without customer details, order numbers or other private data."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"question": {"type": "string", "description": "A public store question"}},
+            "required": ["question"],
+        },
+    },
 }
 
 ALL_TOOL_NAMES = list(TOOL_DEFINITIONS.keys())

@@ -11,6 +11,19 @@ import asyncpg
 
 from shared.database.connection import Database
 
+
+async def find_shopify_ask_hostname(tenant_id: UUID, database: Database) -> str | None:
+    """Read the Shopify hostname configured for this tenant's public support tool."""
+    return await database.fetchval(
+        """
+        SELECT external_account_id FROM tenant_integrations
+        WHERE tenant_id = $1 AND provider = 'shopify_ask'
+        ORDER BY created_at LIMIT 1
+        """,
+        tenant_id,
+    )
+
+
 # ----------------------------------------------------------------------
 # tool_invocations
 # ----------------------------------------------------------------------
